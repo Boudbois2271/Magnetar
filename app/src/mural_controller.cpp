@@ -47,6 +47,7 @@ MuralController::MuralController(Backend &backend, const QString &settingsFile, 
     m_backgroundBrightness = std::clamp(m_file.value("backgroundBrightness", 10).toInt(), 0, akko::kMaxBrightness);
     m_settings.backgroundLevel = double(m_backgroundBrightness) / akko::kMaxBrightness;
     m_shared->visualiser.setSettings(m_settings);
+    m_curve = m_file.value("curve", true).toBool();
     m_on = m_file.value("on", false).toBool();
 
     connect(&m_backend, &Backend::stateChanged, this, &MuralController::followBoard);
@@ -74,6 +75,15 @@ void MuralController::setOn(bool on)
     m_on = on;
     m_file.setValue("on", on);
     apply();
+    emit settingsChanged();
+}
+
+void MuralController::setCurve(bool on)
+{
+    if (on == m_curve)
+        return;
+    m_curve = on;
+    m_file.setValue("curve", on);
     emit settingsChanged();
 }
 
@@ -182,6 +192,10 @@ void MuralController::apply()
             m_colors.clear();
             emit colorsChanged();
         }
+        if (!m_levels.isEmpty()) {
+            m_levels.clear();
+            emit levelsChanged();
+        }
         return;
     }
     const auto shared = m_shared;
@@ -211,6 +225,7 @@ void MuralController::apply()
 void MuralController::tick()
 {
     std::vector<akko::KeyColor> colors;
+    QVariantList levels;
     {
         std::lock_guard lock(m_shared->mutex);
         // No samples lately (a suspended output sends none): that is silence, let the bars fall.
@@ -221,6 +236,12 @@ void MuralController::tick()
             return;
         m_shown = m_shared->sequence;
         colors = m_shared->colors;
+        for (const double level : m_shared->visualiser.levels())
+            levels.append(level);
+    }
+    if (levels != m_levels) {
+        m_levels = levels;
+        emit levelsChanged();
     }
     QVariantMap map;
     for (const auto &c : colors)

@@ -14,6 +14,7 @@
 #include <QObject>
 #include <QSettings>
 #include <QTimer>
+#include <QVariantList>
 #include <QVariantMap>
 
 #include <memory>
@@ -34,6 +35,11 @@ class MuralController : public QObject {
     Q_PROPERTY(bool hearing READ hearing NOTIFY hearingChanged)
     // What is being sent: key id (string) → "#rrggbb", every key while on, empty while off.
     Q_PROPERTY(QVariantMap colors READ colors NOTIFY colorsChanged)
+    // The spectrum the bars come from: Visualiser::kBands heights, 0…1 (1 = all six rows), low
+    // notes first; empty while off. Not dimmed by the board's brightness.
+    Q_PROPERTY(QVariantList levels READ levels NOTIFY levelsChanged)
+    // The app draws that spectrum as a curve over its keyboard drawings (nothing sent).
+    Q_PROPERTY(bool curve READ curve WRITE setCurve NOTIFY settingsChanged)
 
 public:
     MuralController(Backend &backend, const QString &settingsFile, AudioCaptureFactory audio = pulseCapture(),
@@ -54,6 +60,9 @@ public:
     void setBackgroundBrightness(int level);  // clamped to 0…maxBrightness
     bool hearing() const { return m_hearing; }
     QVariantMap colors() const { return m_colors; }
+    QVariantList levels() const { return m_levels; }
+    bool curve() const { return m_curve; }
+    void setCurve(bool on);
 
     // How often the page's preview follows, and how long without samples counts as silence
     // (a suspended output sends none).
@@ -64,6 +73,7 @@ signals:
     void settingsChanged();
     void hearingChanged();
     void colorsChanged();
+    void levelsChanged();
 
 private:
     struct Shared;
@@ -80,6 +90,8 @@ private:
     int m_backgroundBrightness = 10;  // m_settings.backgroundLevel on the board's scale
     bool m_hearing = false;
     QVariantMap m_colors;
+    QVariantList m_levels;
+    bool m_curve = true;
     double m_brightness = 1;
     unsigned m_shown = 0;  // sequence number of the colours in m_colors
     QTimer m_tick;

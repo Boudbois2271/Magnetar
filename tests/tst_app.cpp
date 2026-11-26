@@ -1437,6 +1437,48 @@ private slots:
         QCOMPARE(again.backgroundBrightness(), 20);
     }
 
+    void muralControllerSharesTheSpectrum()
+    {
+        FakeBoard board;
+        FakeAudio audio;
+        QTemporaryDir dir;
+        Backend b(fakeSessions(board), dir.filePath("state.json"));
+        QTRY_VERIFY(b.ready());
+        {
+            MuralController m(b, dir.filePath("settings.ini"), audio.factory());
+            QSignalSpy changed(&m, &MuralController::levelsChanged);
+            QVERIFY(m.levels().isEmpty());
+            QVERIFY(m.curve());
+
+            // On: one height per band, nothing in silence.
+            m.setOn(true);
+            QTRY_COMPARE(m.levels().size(), qsizetype(Visualiser::kBands));
+            for (const auto &level : m.levels())
+                QCOMPARE(level.toDouble(), 0.0);
+
+            // A low note: the low bands rise, the high ones stay down.
+            audio.play(sineWave(100, 0.3));
+            QTRY_VERIFY(m.levels().value(2).toDouble() > 0.5);
+            QVERIFY(m.levels().value(Visualiser::kBands - 1).toDouble() < 0.1);
+            QVERIFY(changed.size() >= 2);
+
+            // The board's brightness dims the colours, not the spectrum.
+            b.setBrightness(10);
+            QTRY_COMPARE(b.brightness(), 10);
+            audio.play(sineWave(100, 0.3));
+            QTRY_VERIFY(m.levels().value(2).toDouble() > 0.5);
+
+            m.setCurve(false);
+            QVERIFY(!m.curve());
+            QCOMPARE(m.levels().size(), qsizetype(Visualiser::kBands));  // the curve is the page's to hide
+
+            m.setOn(false);
+            QVERIFY(m.levels().isEmpty());
+        }
+        MuralController again(b, dir.filePath("settings.ini"), audio.factory());
+        QVERIFY(!again.curve());
+    }
+
     void visualiserBarsFollowThePitch()
     {
         const auto sine = [](double hz, double seconds, double amplitude = 0.5) {
