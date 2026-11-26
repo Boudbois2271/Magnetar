@@ -151,9 +151,7 @@ reflected in `akko-protocol.md`.
   The vendor app's recorder takes real mouse clicks but not volume keys (they act on the system).
 - Macros page: steps use keyboard usages or a mouse button: every one the Action tab offers (left,
   right, middle, back, forward; not shortcuts, not nothing). Left click (`20`/`a0` button `01`) is SEEN in
-  `akko-capture13.txt`, run on the board 2026-11-26. Right/middle/back/forward (`02`–`05`, the keymap's
-  numbering) are a GUESS, only tested against the fake device: **Ilan must test them on the board**
-  (save a macro with each, run it, check the click). Clicks aren't recorded (add them by hand); the vendor's
+  `akko-capture13.txt`; all five buttons (`01`–`05`, the keymap's numbering) run on the board 2026-11-26. Clicks aren't recorded (add them by hand); the vendor's
   recorder takes them. Steps of unknown kinds are shown as "Unknown step" and kept on save. The
   vendor recorder has no media steps either. A step's key is changed from its row's list, along with
   its press or release partner (the next release / last press of that key); keys the list doesn't
