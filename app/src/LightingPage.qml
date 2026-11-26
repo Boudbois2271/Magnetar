@@ -205,6 +205,13 @@ Item {
                 selectedKeys: page.selection
                 onKeyClicked: (id, modifiers) => page.click(id, modifiers)
                 onBoxSelected: (ids, modifiers) => page.box(ids, modifiers)
+
+                SpectrumCurve {
+                    objectName: "spectrumCurve"
+                    anchors.fill: parent
+                    view: preview
+                    levels: page.visualiserOn && mural.curve ? mural.levels : []
+                }
             }
 
             // Attached under the plate, on the same surface.
@@ -249,8 +256,22 @@ Item {
                         font.features: { "tnum": 1 }
                     }
 
-                    // Key colours only show under the Custom effect.
+                    // Key colours only show under the Custom effect. Under the Visualiser with no
+                    // key picked, the switch for its curve over the drawing (the app's own).
                     trailing: [
+                        Label {
+                            visible: page.visualiserOn && !page.perKey
+                            text: qsTr("Spectrum curve")
+                        },
+                        AppSwitch {
+                            objectName: "curveSwitch"
+                            visible: page.visualiserOn && !page.perKey
+                            checked: mural.curve
+                            onToggled: {
+                                mural.curve = checked
+                                checked = Qt.binding(() => mural.curve)
+                            }
+                        },
                         Label {
                             objectName: "customHint"
                             visible: page.perKey && !page.customOn

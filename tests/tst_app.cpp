@@ -2690,6 +2690,25 @@ private slots:
         QTRY_VERIFY(!fill(0x43).isEmpty());
         QTRY_VERIFY(lastMuralFrame(w.board)[*muralLed(0x43)] != 0);
 
+        // The spectrum as a curve over the drawing, higher on the left for a low note; its
+        // switch on the drawing's bar hides it.
+        auto *curve = w.item("spectrumCurve");
+        auto *curveSwitch = w.item("curveSwitch");
+        QVERIFY(curveSwitch->isVisible() && curveSwitch->property("checked").toBool());
+        QTRY_VERIFY(curve->isVisible());
+        const auto path = curve->property("path").toList();
+        QCOMPARE(path.size(), (Visualiser::kBands - 1) * 8 + 3);
+        QCOMPARE(path.first().toPointF().x(), preview->property("inset").toReal());
+        QVERIFY(path[2 * 8 + 1].toPointF().y() < path[15 * 8 + 1].toPointF().y());
+        QMetaObject::invokeMethod(curveSwitch, "toggle");
+        QMetaObject::invokeMethod(curveSwitch, "toggled");
+        QVERIFY(!w.mural.curve());
+        QVERIFY(!curve->isVisible());
+        QMetaObject::invokeMethod(curveSwitch, "toggle");
+        QMetaObject::invokeMethod(curveSwitch, "toggled");
+        QVERIFY(w.mural.curve());
+        QTRY_VERIFY(curve->isVisible());
+
         // Rainbow and colour go to the visualiser, not to the board.
         QCOMPARE(rainbow->property("checked").toBool(), w.mural.rainbow());
         const bool wasRainbow = w.mural.rainbow();
@@ -2723,6 +2742,7 @@ private slots:
         auto *mural = w.item("muralPreview");
         w.audio.play(sineWave(100, 0.3));
         QTRY_VERIFY(!findItem(mural, "key_67")->property("fill").toString().isEmpty());
+        QTRY_VERIFY(w.item("muralCurve")->isVisible());
 
         // A board effect stops it: capture stops, the drawing goes back to the board's colour.
         w.show("lightingPage");
@@ -2733,6 +2753,7 @@ private slots:
         QTRY_COMPARE(box->property("currentIndex").toInt(), 2);
         QTRY_VERIFY(!note->isVisible());
         QVERIFY(speed->isVisible());
+        QVERIFY(!curve->isVisible() && !curveSwitch->isVisible());
         QTRY_COMPARE(findItem(preview, "key_67")->property("color").value<QColor>(), QColor(boardColor));
 
         QVERIFY2(w.warnings.isEmpty(), qPrintable(w.warningText()));

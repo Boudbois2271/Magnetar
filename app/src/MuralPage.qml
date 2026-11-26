@@ -56,6 +56,13 @@ Item {
                 return backend.keymapReady ? names.capName(backend.keymap[0][String(id)]) : ""
             }
             colorFor: function (id) { return page.capColor(id) }
+
+            SpectrumCurve {
+                objectName: "muralCurve"
+                anchors.fill: parent
+                view: preview
+                levels: mural.curve ? mural.levels : []
+            }
         }
         Item { Layout.fillHeight: true }
     }

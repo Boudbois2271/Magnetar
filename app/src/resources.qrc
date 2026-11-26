@@ -22,6 +22,7 @@
         <file alias="ActionTab.qml">ActionTab.qml</file>
         <file alias="TravelTab.qml">TravelTab.qml</file>
         <file alias="KeyboardView.qml">KeyboardView.qml</file>
+        <file alias="SpectrumCurve.qml">SpectrumCurve.qml</file>
         <file alias="KeyNames.qml">KeyNames.qml</file>
         <file alias="ActionPicker.qml">ActionPicker.qml</file>
         <file alias="MmSlider.qml">MmSlider.qml</file>
