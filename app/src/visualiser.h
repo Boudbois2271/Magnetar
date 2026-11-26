@@ -2,7 +2,9 @@
 // The Mural audio visualiser: mono samples in, one colour per key out. Spectrum bars across the
 // board, low notes on the left and high ones on the right, each key placed by where it sits on
 // the board (not by its LED column, whose rows are skewed), so the bars stand straight. A bar is
-// 0–6 rows tall from the bottom row; the top key of a bar is lit in part. Plain C++, no Qt.
+// 0–6 rows tall from the bottom row; the top key of a bar is lit in part. Under the bars, an
+// optional background: every key a base colour, which a bar replaces where it lights a key (the
+// top key of a bar mixes the two). Plain C++, no Qt.
 #pragma once
 
 #include "keyboard.h"
@@ -15,6 +17,9 @@
 struct VisualiserSettings {
     bool rainbow = true;       // a rainbow across the board, else one colour
     std::array<std::uint8_t, 3> color{255, 255, 255};
+    bool background = true;    // keys without a bar show backgroundColor, else they are black
+    std::array<std::uint8_t, 3> backgroundColor{255, 255, 255};
+    double backgroundLevel = 0.5;  // 0…1, on its own: the board's brightness only sets the bars
 };
 
 class Visualiser {
@@ -32,7 +37,8 @@ public:
 
     void setSettings(const VisualiserSettings &settings) { settings_ = settings; }
     const VisualiserSettings &settings() const { return settings_; }
-    // The board's brightness, 0…1: Mural frames are shown as sent, so the colours carry it.
+    // The board's brightness, 0…1: Mural frames are shown as sent, so the bars carry it. The
+    // background has its own level, but goes dark too at 0 (the lights off).
     void setBrightness(double brightness) { brightness_ = brightness; }
 
     // Adds samples (-1…1). True when at least one new spectrum came out of them.

@@ -33,6 +33,9 @@ reflected in `akko-protocol.md`.
   changing the default output while it runs is not followed until it is turned off and on.
   The board shows Mural frames as sent, ignoring its brightness: the app scales the colours by
   the board's brightness itself (linearly; the board's own curve for effects is not known).
+  The Visualiser background has its own brightness on the same 0–20 scale, also linear and not
+  checked against how bright the board's own effects look at that level; it goes dark only with
+  the lights off. Unverified on the board as of 2026-11-26.
   Visualiser is an app effect, not the board's: `akkoctl` and the bar widget show the board's own
   effect underneath while it runs, and setting an effect there doesn't stop it.
 - **DKS stage bits** (`02` down, `04` hold, `08` up) fit five captured cases (captures 10, 11).

@@ -1368,7 +1368,21 @@ private slots:
             audio.status(true);
             QTRY_VERIFY(m.hearing());
             QTRY_COMPARE(m.colors().size(), qsizetype(layout().size()));
-            QCOMPARE(m.colors().value("67").toString(), QString("#000000"));  // LCtrl, silence
+            // Silence: the background, white at 10 / 20 by default.
+            QVERIFY(m.background());
+            QCOMPARE(m.backgroundColor(), QString("#ffffff"));
+            QCOMPARE(m.backgroundBrightness(), 10);
+            QCOMPARE(m.colors().value("67").toString(), QString("#808080"));  // LCtrl
+            m.setBackgroundColor("#0000ff");
+            m.setBackgroundBrightness(20);
+            QCOMPARE(m.colors().value("67").toString(), QString("#0000ff"));
+            QTRY_COMPARE(lastMuralFrame(board)[*muralLed(0x43)], rgb565(0, 0, 0xff));
+            m.setBackgroundBrightness(99);
+            QCOMPARE(m.backgroundBrightness(), 20);
+            m.setBackgroundColor("not a colour");
+            QCOMPARE(m.backgroundColor(), QString("#0000ff"));
+            m.setBackground(false);
+            QCOMPARE(m.colors().value("67").toString(), QString("#000000"));
 
             // A low note: the bottom-left key lights, on the page and on the board.
             audio.play(sineWave(100, 0.3));
@@ -1418,6 +1432,9 @@ private slots:
         QCOMPARE(audio.open, 1);
         QVERIFY(!again.rainbow());
         QCOMPARE(again.color(), QString("#ff0000"));
+        QVERIFY(!again.background());
+        QCOMPARE(again.backgroundColor(), QString("#0000ff"));
+        QCOMPARE(again.backgroundBrightness(), 20);
     }
 
     void visualiserBarsFollowThePitch()
@@ -1435,7 +1452,8 @@ private slots:
         const std::uint16_t leftCtrl = 0x43, right = 0x4d;
 
         Visualiser v;
-        // Every key gets a colour, once; silence leaves them all dark.
+        v.setSettings({.background = false});
+        // Every key gets a colour, once; silence leaves them all dark (no background).
         QVERIFY(!v.feed(std::vector<float>(Visualiser::kHop - 1)));
         QVERIFY(v.feed(std::vector<float>(Visualiser::kRate)));
         auto colors = v.colors();
@@ -1493,7 +1511,7 @@ private slots:
         QVERIFY2(hues.size() > 5, "a rainbow across the board");
 
         Visualiser red;
-        red.setSettings({false, {255, 0, 0}});
+        red.setSettings({false, {255, 0, 0}, false});
         red.feed(noise);
         bool lit = false;
         for (const auto &c : red.colors()) {
@@ -1505,6 +1523,63 @@ private slots:
 
         rainbow.reset();
         QCOMPARE(total(rainbow), 0.0);
+    }
+
+    // Keys without a bar show the background; a bar replaces it; the board's brightness sets the
+    // bars only, but the lights off darken everything.
+    void visualiserBackground()
+    {
+        std::vector<float> low(Visualiser::kRate / 2);
+        for (std::size_t i = 0; i < low.size(); ++i)
+            low[i] = float(0.5 * std::sin(2 * M_PI * 100 * double(i) / Visualiser::kRate));
+        const auto colorOf = [](const Visualiser &v, std::uint16_t key) {
+            for (const auto &c : v.colors())
+                if (c.key == key)
+                    return c.rgb;
+            return std::array<std::uint8_t, 3>{1, 2, 3};
+        };
+        using Rgb = std::array<std::uint8_t, 3>;
+        const std::uint16_t leftCtrl = 0x43, insert = 0x62;
+
+        // Silence (or muted): the whole board is the background, white at half by default.
+        Visualiser v;
+        QVERIFY(v.settings().background);
+        for (const auto &c : v.colors())
+            QCOMPARE(c.rgb, (Rgb{128, 128, 128}));
+
+        // A low note: its bar replaces the background; the high keys keep it.
+        v.setSettings({false, {255, 0, 0}, true, {0, 0, 255}, 0.2});
+        v.feed(low);
+        const Rgb lit = colorOf(v, leftCtrl);
+        QVERIFY(lit[0] >= 240);  // near full: the fixed gain is under 1
+        QCOMPARE(int(lit[1]), 0);
+        QCOMPARE(int(lit[2]), int(std::lround(51 * (1 - lit[0] / 255.0))));  // what the bar leaves
+        QCOMPARE(colorOf(v, insert), (Rgb{0, 0, 51}));
+
+        // The board's brightness: the bars at half, the background as it was.
+        v.setBrightness(0.5);
+        QVERIFY(std::abs(colorOf(v, leftCtrl)[0] - lit[0] / 2.0) <= 1);
+        QCOMPARE(colorOf(v, leftCtrl)[2], lit[2]);
+        QCOMPARE(colorOf(v, insert), (Rgb{0, 0, 51}));
+        // The lights off: all dark.
+        v.setBrightness(0);
+        for (const auto &c : v.colors())
+            QCOMPARE(c.rgb, (Rgb{}));
+        v.setBrightness(1);
+
+        // The top key of a bar mixes the bar and the background, never brighter than either.
+        bool mixed = false;
+        for (const auto &c : v.colors()) {
+            QVERIFY(c.rgb[1] == 0);
+            QVERIFY(c.rgb[2] <= 51);
+            mixed = mixed || (c.rgb[0] > 0 && c.rgb[0] < 255 && c.rgb[2] > 0);
+        }
+        QVERIFY(mixed);
+
+        // Background off: keys without a bar are black.
+        v.setSettings({false, {255, 0, 0}, false, {0, 0, 255}, 0.2});
+        QCOMPARE(colorOf(v, insert), (Rgb{}));
+        QCOMPARE(colorOf(v, leftCtrl), (Rgb{lit[0], 0, 0}));
     }
 
     void actionInfoDescribesEveryKind()
@@ -2540,18 +2615,33 @@ private slots:
         QCOMPARE(visualiser, 0x14);
         QVERIFY(!note->isVisible() && speed->isVisible());
 
-        // Picked from the list: on, with its note; no speed; until the sound opens, it says so.
+        // Picked from the list: on; no speed; until the sound opens, it says so, then its note.
         const int effectWrites = w.board.writesOf(0x04, 0x01);
         QMetaObject::invokeMethod(box, "activated", Q_ARG(int, visualiser));
         QVERIFY(w.mural.on());
         QCOMPARE(w.audio.open, 1);
         QTRY_COMPARE(box->property("currentIndex").toInt(), visualiser);
-        QTRY_VERIFY(note->isVisible());
         QVERIFY(!speed->isVisible());
-        QTRY_COMPARE(fill(0x43), QString());  // silence: the board's Steady colour is gone
         QTRY_VERIFY(w.item("visualiserNoSound")->isVisible());
+        QVERIFY(!note->isVisible());
         w.audio.status(true);
         QTRY_VERIFY(!w.item("visualiserNoSound")->isVisible());
+        QVERIFY(note->isVisible());
+
+        // Silence: every key shows the background, its brightness beside its switch.
+        auto *background = w.item("backgroundSwitch");
+        auto *backgroundLevel = w.item("backgroundBrightnessSlider");
+        QVERIFY(background->isVisible() && background->property("checked").toBool());
+        QVERIFY(backgroundLevel->isVisible());
+        QCOMPARE(w.item("backgroundBrightnessValue")->property("text").toString(), QString("10 / 20"));
+        QTRY_VERIFY(!fill(0x43).isEmpty());
+        QCOMPARE(fill(0x43), fill(0x62));
+        // Off: the board's Steady colour is gone, the keys without a bar are dark.
+        QMetaObject::invokeMethod(background, "toggle");
+        QMetaObject::invokeMethod(background, "toggled");
+        QVERIFY(!w.mural.background());
+        QVERIFY(!backgroundLevel->isVisible());
+        QTRY_COMPARE(fill(0x43), QString());
 
         // A low note lights the bottom-left key on the drawing, and on the board.
         w.audio.play(sineWave(100, 0.3));
@@ -2566,6 +2656,20 @@ private slots:
         QCOMPARE(w.mural.rainbow(), !wasRainbow);
         QMetaObject::invokeMethod(page, "apply", Q_ARG(QVariant, "#00ff00"));
         QCOMPARE(w.mural.color(), QString("#00ff00"));
+        QCOMPARE(page->property("shownColor").toString(), QString("#00ff00"));
+        // With the background on, the picker's Background tab sets its colour instead.
+        auto *tabs = w.item("colorTabs");
+        QVERIFY(!tabs->isVisible());
+        QMetaObject::invokeMethod(background, "toggle");
+        QMetaObject::invokeMethod(background, "toggled");
+        QVERIFY(w.mural.background());
+        QTRY_VERIFY(tabs->isVisible());
+        page->setProperty("colorTab", 1);
+        QCOMPARE(page->property("shownColor").toString(), w.mural.backgroundColor());
+        QMetaObject::invokeMethod(page, "apply", Q_ARG(QVariant, "#0000ff"));
+        QCOMPARE(w.mural.backgroundColor(), QString("#0000ff"));
+        QCOMPARE(w.mural.color(), QString("#00ff00"));
+        page->setProperty("colorTab", 0);
         QCOMPARE(page->property("shownColor").toString(), QString("#00ff00"));
         QTest::qWait(100);
         QVERIFY(!w.backend.rainbow());
@@ -3265,6 +3369,9 @@ private slots:
         call(w.item("lightingPage"), "select", QVariantList{});
         w.mural.setOn(true);  // the Visualiser effect, not hearing yet: the warning shows
         check("lighting, visualiser, no sound");
+        w.item("lightingPage")->setProperty("colorTab", 1);  // the picker on the background's colour
+        check("lighting, visualiser, background colour");
+        w.item("lightingPage")->setProperty("colorTab", 0);
         w.show("muralPage");
         check("mural");
         w.mural.setOn(false);

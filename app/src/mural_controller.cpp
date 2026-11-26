@@ -6,6 +6,7 @@
 
 #include <QColor>
 
+#include <algorithm>
 #include <chrono>
 #include <mutex>
 
@@ -39,6 +40,12 @@ MuralController::MuralController(Backend &backend, const QString &settingsFile, 
     const QColor c(m_file.value("color", "#ffffff").toString());
     if (c.isValid())
         m_settings.color = {std::uint8_t(c.red()), std::uint8_t(c.green()), std::uint8_t(c.blue())};
+    m_settings.background = m_file.value("background", true).toBool();
+    const QColor back(m_file.value("backgroundColor", "#ffffff").toString());
+    if (back.isValid())
+        m_settings.backgroundColor = {std::uint8_t(back.red()), std::uint8_t(back.green()), std::uint8_t(back.blue())};
+    m_backgroundBrightness = std::clamp(m_file.value("backgroundBrightness", 10).toInt(), 0, akko::kMaxBrightness);
+    m_settings.backgroundLevel = double(m_backgroundBrightness) / akko::kMaxBrightness;
     m_shared->visualiser.setSettings(m_settings);
     m_on = m_file.value("on", false).toBool();
 
@@ -88,10 +95,47 @@ void MuralController::setColor(const QString &color)
     changed();
 }
 
+QString MuralController::backgroundColor() const
+{
+    const auto &c = m_settings.backgroundColor;
+    return QString::asprintf("#%02x%02x%02x", c[0], c[1], c[2]);
+}
+
+void MuralController::setBackground(bool on)
+{
+    if (on == m_settings.background)
+        return;
+    m_settings.background = on;
+    changed();
+}
+
+void MuralController::setBackgroundColor(const QString &color)
+{
+    const QString hex = ColorPalette::normalized(color);
+    if (hex.isEmpty() || hex == backgroundColor())
+        return;
+    const QColor c(hex);
+    m_settings.backgroundColor = {std::uint8_t(c.red()), std::uint8_t(c.green()), std::uint8_t(c.blue())};
+    changed();
+}
+
+void MuralController::setBackgroundBrightness(int level)
+{
+    level = std::clamp(level, 0, akko::kMaxBrightness);
+    if (level == m_backgroundBrightness)
+        return;
+    m_backgroundBrightness = level;
+    m_settings.backgroundLevel = double(level) / akko::kMaxBrightness;
+    changed();
+}
+
 void MuralController::changed()
 {
     m_file.setValue("rainbow", m_settings.rainbow);
     m_file.setValue("color", color());
+    m_file.setValue("background", m_settings.background);
+    m_file.setValue("backgroundColor", backgroundColor());
+    m_file.setValue("backgroundBrightness", m_backgroundBrightness);
     {
         std::lock_guard lock(m_shared->mutex);
         m_shared->visualiser.setSettings(m_settings);

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // A colour picker under its title: a saturation (x) / brightness (y) field and a hue strip, then
 // a hex field, a row of classic colours and two rows of saved colours. `compact` (a short window)
-// puts the hex field on the title's row. It shows `color` (what the board
+// puts the hex field on the title's row. `tabs` (labels) adds a choice after the title, of what
+// the colour is for: it shows `tab` and reports a click through `tabActivated`. It shows `color` (what the board
 // reported) and reports a choice through `picked`, once per choice: when the field or the strip
 // is let go, or a moment after the last arrow key. While a choice is under way, `dragging` is
 // true and `liveColor` is the colour under the marker.
@@ -17,7 +18,10 @@ GridLayout {
     property string color  // "#rrggbb", or "" when there is no one colour to show (mixed keys)
     property var classics: []
     property bool markCurrent: true  // outline the swatch of the current colour
+    property var tabs: []
+    property int tab: 0
     signal picked(string color)
+    signal tabActivated(int index)
 
     // The colour under the marker. A grey keeps its hue, so the strip doesn't jump.
     property real h: 0
@@ -88,19 +92,32 @@ GridLayout {
     readonly property real naturalHeight: 2 * picker.rowHeight + picker.rowSpacing + 2 * 8 * ui.unit + picker.rowsHeight(1)
                                           + picker.rowsHeight(Math.ceil(colorPalette.slotCount / 10))
 
-    Label {
-        objectName: "colorLabel"
+    RowLayout {
         Layout.row: 0
         Layout.column: 0
         Layout.columnSpan: picker.compact ? 2 : 3
         Layout.fillWidth: true
         Layout.minimumHeight: picker.rowHeight
         Layout.maximumHeight: picker.rowHeight
-        verticalAlignment: Text.AlignVCenter
-        text: picker.title
-        elide: Text.ElideRight
-        font.pixelSize: ui.section
-        font.weight: Font.DemiBold
+        spacing: 12 * ui.unit
+        Label {
+            objectName: "colorLabel"
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            Layout.fillHeight: true
+            verticalAlignment: Text.AlignVCenter
+            text: picker.title
+            elide: Text.ElideRight
+            font.pixelSize: ui.section
+            font.weight: Font.DemiBold
+        }
+        Segmented {
+            objectName: "colorTabs"
+            visible: picker.tabs.length > 0
+            model: picker.tabs
+            currentIndex: picker.tab
+            onActivated: (index) => picker.tabActivated(index)
+        }
     }
 
     // ---- saturation / brightness -------------------------------------------

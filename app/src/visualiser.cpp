@@ -146,19 +146,24 @@ void Visualiser::analyse()
 std::vector<akko::KeyColor> Visualiser::colors() const
 {
     std::vector<akko::KeyColor> out;
+    const double boardLevel = std::clamp(brightness_, 0.0, 1.0);
+    const double backLevel = std::clamp(settings_.backgroundLevel, 0.0, 1.0);
     for (const auto &k : akko::layout()) {
         const double f = std::clamp((k.x + k.w / 2.0 - kFirstCentre) / (kLastCentre - kFirstCentre), 0.0, 1.0);
         const double p = f * (kBands - 1);
         const int b = std::min(int(p), kBands - 2);
         const double level = levels_[b] + (levels_[b + 1] - levels_[b]) * (p - b);
         const int fromBottom = kRows - 1 - rowOf(k.y);
-        const double lit = std::clamp(level * kRows - fromBottom, 0.0, 1.0) * std::clamp(brightness_, 0.0, 1.0);
-        const std::array<double, 3> base = settings_.rainbow
+        const double lit = std::clamp(level * kRows - fromBottom, 0.0, 1.0);  // how much of the key the bar covers
+        const std::array<double, 3> bar = settings_.rainbow
             ? hue(f * 0.8)  // red on the left to violet on the right
             : std::array<double, 3>{settings_.color[0] / 255.0, settings_.color[1] / 255.0, settings_.color[2] / 255.0};
         akko::KeyColor c{k.id, {}};
-        for (int i = 0; i < 3; ++i)
-            c.rgb[i] = static_cast<std::uint8_t>(std::lround(base[i] * lit * 255));
+        for (int i = 0; i < 3; ++i) {
+            const double back = settings_.background && boardLevel > 0
+                ? settings_.backgroundColor[i] / 255.0 * backLevel : 0.0;
+            c.rgb[i] = static_cast<std::uint8_t>(std::lround((bar[i] * boardLevel * lit + back * (1 - lit)) * 255));
+        }
         out.push_back(c);
     }
     return out;

@@ -4,7 +4,8 @@
 // Nothing is stored on the board: when it stops (off, or the app quits) the board goes back to
 // its own effect. The settings are app preferences, kept in the settings file (QSettings), on/off
 // included, so the visualiser comes back with the app. The board shows Mural frames as sent, so
-// the colours follow its brightness (Lighting): dimmer with it, dark with the lights off.
+// the bars follow its brightness (Lighting): dimmer with it, dark with the lights off. The
+// background has its own brightness, but goes dark with the lights off too.
 #pragma once
 
 #include "audio_capture.h"
@@ -24,6 +25,11 @@ class MuralController : public QObject {
     Q_PROPERTY(bool on READ on WRITE setOn NOTIFY settingsChanged)
     Q_PROPERTY(bool rainbow READ rainbow WRITE setRainbow NOTIFY settingsChanged)
     Q_PROPERTY(QString color READ color WRITE setColor NOTIFY settingsChanged)
+    // Under the bars: every key this colour at this brightness (0…maxBrightness, the board's
+    // scale), where no bar lights it.
+    Q_PROPERTY(bool background READ background WRITE setBackground NOTIFY settingsChanged)
+    Q_PROPERTY(QString backgroundColor READ backgroundColor WRITE setBackgroundColor NOTIFY settingsChanged)
+    Q_PROPERTY(int backgroundBrightness READ backgroundBrightness WRITE setBackgroundBrightness NOTIFY settingsChanged)
     // The desktop's audio is open (false while off, or when the sound server can't be reached).
     Q_PROPERTY(bool hearing READ hearing NOTIFY hearingChanged)
     // What is being sent: key id (string) → "#rrggbb", every key while on, empty while off.
@@ -40,6 +46,12 @@ public:
     void setRainbow(bool on);
     QString color() const;
     void setColor(const QString &color);  // ignored if it isn't a colour
+    bool background() const { return m_settings.background; }
+    void setBackground(bool on);
+    QString backgroundColor() const;
+    void setBackgroundColor(const QString &color);  // ignored if it isn't a colour
+    int backgroundBrightness() const { return m_backgroundBrightness; }
+    void setBackgroundBrightness(int level);  // clamped to 0…maxBrightness
     bool hearing() const { return m_hearing; }
     QVariantMap colors() const { return m_colors; }
 
@@ -65,6 +77,7 @@ private:
     QSettings m_file;
     bool m_on = false;
     VisualiserSettings m_settings;
+    int m_backgroundBrightness = 10;  // m_settings.backgroundLevel on the board's scale
     bool m_hearing = false;
     QVariantMap m_colors;
     double m_brightness = 1;

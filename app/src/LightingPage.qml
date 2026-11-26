@@ -5,7 +5,9 @@
 // dragged or edited keeps the user's value until they let go.
 // Visualiser, last in the effect list, is not the board's: it is the Mural visualiser (`mural`),
 // streamed by the app while it is open; rainbow and colour then set its colours. The board keeps
-// its own effect underneath and goes back to it when another effect is picked.
+// its own effect underneath and goes back to it when another effect is picked. Its background
+// (every key a colour where no bar lights it) has a switch, a brightness of its own and a colour:
+// the picker's Background tab.
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
@@ -55,8 +57,14 @@ Item {
     // The colour every selected key has, or "" when they differ.
     readonly property var picked: page.selection.map(id => page.keyColors[String(id)]).filter(c => c !== undefined)
     readonly property string shared: page.picked.length > 0 && page.picked.every(c => c === page.picked[0]) ? page.picked[0] : ""
+    // With the visualiser's background on, what the picker sets: 0 the bars, 1 the background.
+    property int colorTab: 0
+    readonly property bool backgroundTabs: page.visualiserOn && mural.background && !page.perKey
+    readonly property bool editingBackground: page.backgroundTabs && page.colorTab === 1
     // What the colour controls show: the selected keys' colour, or the board's.
-    readonly property string shownColor: page.perKey ? page.shared : page.visualiserOn ? mural.color : backend.color
+    readonly property string shownColor: page.perKey ? page.shared
+        : page.editingBackground ? mural.backgroundColor
+        : page.visualiserOn ? mural.color : backend.color
     readonly property bool shownRainbow: page.visualiserOn ? mural.rainbow : backend.rainbow
 
     // A colour for the selected keys, or for the whole board when none is selected.
@@ -65,7 +73,10 @@ Item {
             return backend.setKeyColors(page.selection, color)
         if (!page.visualiserOn)
             return backend.setColor(color)
-        mural.color = color
+        if (page.editingBackground)
+            mural.backgroundColor = color
+        else
+            mural.color = color
         return true
     }
 
@@ -403,10 +414,60 @@ Item {
                         }
                     }
                 }
-                // The visualiser runs in the app, not on the board.
+                // The visualiser's background: a switch, then its own brightness on the same row.
+                RowLayout {
+                    visible: page.visualiserOn
+                    Layout.minimumHeight: page.rowHeight
+                    Layout.maximumHeight: page.rowHeight
+                    spacing: 0
+                    Label {
+                        Layout.preferredWidth: page.labelWidth
+                        text: qsTr("Background")
+                    }
+                    AppSwitch {
+                        id: backgroundSwitch
+                        objectName: "backgroundSwitch"
+                        Layout.maximumHeight: page.rowHeight
+                        Layout.leftMargin: -indicator.x  // the track lines up with the other controls
+                        checked: mural.background
+                        onToggled: {
+                            mural.background = checked
+                            checked = Qt.binding(() => mural.background)
+                        }
+                    }
+                    Slider {
+                        id: backgroundBrightness
+                        FocusRing {}
+                        objectName: "backgroundBrightnessSlider"
+                        visible: mural.background
+                        Layout.preferredWidth: page.sliderWidth
+                        Layout.preferredHeight: page.rowHeight
+                        Layout.leftMargin: 12 * ui.unit - leftPadding - handle.width / 2
+                        from: 0
+                        to: page.levels.length - 1
+                        readonly property int level: page.levels[Math.round(value)]
+                        // No stepSize: Material would draw a tick dot per step.
+                        onMoved: mural.backgroundBrightness = level
+                        Binding on value {
+                            when: !backgroundBrightness.pressed
+                            value: page.nearestLevel(mural.backgroundBrightness)
+                            restoreMode: Binding.RestoreNone
+                        }
+                    }
+                    Label {
+                        objectName: "backgroundBrightnessValue"
+                        visible: mural.background
+                        Layout.leftMargin: 12 * ui.unit
+                        text: (backgroundBrightness.pressed ? backgroundBrightness.level : mural.backgroundBrightness)
+                              + " / " + backend.maxBrightness
+                        font.features: { "tnum": 1 }
+                    }
+                }
+                // The visualiser runs in the app, not on the board. While it can't hear, the
+                // warning takes this row (a short window has no room for both).
                 Label {
                     objectName: "visualiserNote"
-                    visible: page.visualiserOn
+                    visible: page.visualiserOn && mural.hearing
                     Layout.minimumHeight: page.rowHeight
                     Layout.maximumHeight: page.rowHeight
                     verticalAlignment: Text.AlignVCenter
@@ -436,8 +497,11 @@ Item {
                 compact: options.squeezed
                 color: page.shownColor
                 classics: page.swatches
+                tabs: page.backgroundTabs ? [qsTr("Bars"), qsTr("Background")] : []
+                tab: page.colorTab
+                onTabActivated: (index) => page.colorTab = index
                 // With rainbow on, the board's colour is the one it goes back to.
-                markCurrent: page.perKey || !page.shownRainbow
+                markCurrent: page.perKey || page.editingBackground || !page.shownRainbow
                 onPicked: (color) => { if (!page.apply(color)) picker.sync() }
             }
         }
