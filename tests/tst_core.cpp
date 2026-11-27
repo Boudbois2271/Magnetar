@@ -145,6 +145,34 @@ std::vector<Bytes> longMacroFrames(const std::string &name)
     return fixtureSection("vendor-macros-long.txt", name);
 }
 
+// 40 Release keys and one SOCD pair: 42 IDs, more than one list packet holds (28).
+std::vector<AdvancedKey> fillPast28(FakeKeyboard &board)
+{
+    const auto order = keyReadOrder();
+    std::vector<AdvancedKey> want;
+    for (std::size_t i = 0; i < 40; ++i) {
+        AdvancedKey a = makeAdvanced(AdvancedType::Release, order[i]);
+        a.action = Action{0x00, 0x00, 0x00, 0x04};
+        board.advanced[a.key] = {0x06, encodeAdvanced(a)};
+        want.push_back(a);
+    }
+    AdvancedKey socd = makeAdvanced(AdvancedType::Socd, order[50]);
+    socd.key2 = order[51];
+    socd.mode = SocdMode::LastInput;
+    board.advanced[socd.key] = board.advanced[socd.key2] = {0x04, encodeAdvanced(socd)};
+    want.push_back(socd);
+    return want;
+}
+
+bool sameIds(std::vector<std::uint16_t> ids, const FakeKeyboard &board)
+{
+    std::vector<std::uint16_t> stored;
+    for (const auto &[id, rec] : board.advanced)
+        stored.push_back(id);
+    std::sort(ids.begin(), ids.end());
+    return ids == stored;
+}
+
 // A transport that answers the n-th write with the n-th frame given (report ID added).
 void replay(FakeTransport &t, std::vector<Bytes> answers)
 {
@@ -1764,32 +1792,93 @@ private slots:
         QVERIFY_THROWS_EXCEPTION(Error, kb.setAdvanced(advancedOf(advancedFrames("end-4", true)[0])));
     }
 
-    void advancedListFollowsExtraPackets()
+    void advancedListPacketsLikeTheVendorApp()
     {
-        // The oldest capture answered the list read with 4 packets; we ask for the rest and
-        // skip what isn't a key.
+        // akko-capture6b.txt: the list answer said one packet but len d8 (108 IDs); the app asked
+        // for packets 1-3 of 4 and got the rest. Zeros and IDs that aren't keys are skipped.
         FakeTransport t;
-        t.respond = [](const Bytes &w) -> std::vector<Bytes> {
-            Bytes r(kReportLen, 0);
-            std::copy_n(w.begin(), 6, r.begin());
-            if (w[6] != 0) {
-                r[6] = 2;
-                r[7] = w[7];
-                r[8] = w[8];  // no advanced key
-                return {r};
-            }
-            r[4] = 0x02;
-            r[6] = 6;
-            const std::uint8_t first[] = {0x00, 0x01, 0x00, 0x00, 0x00, 0x50}, second[] = {0x00, 0x0e, 0x00, 0x01, 0x00, 0x00};
-            std::copy_n(w[5] == 0 ? first : second, 6, r.begin() + 7);
-            return {r};
-        };
+        replay(t, fixtureSection("vendor-advanced.txt", "list-216-in"));
         Keyboard kb(t);
-        QVERIFY(kb.advancedKeyList() == std::vector<std::uint16_t>({0x01, 0x0e}));
+        auto ids = kb.advancedKeyList();
+        const auto out = fixtureSection("vendor-advanced.txt", "list-216-out");
+        QCOMPARE(t.written.size(), out.size());
+        for (std::size_t i = 0; i < out.size(); ++i)
+            QCOMPARE(sent(t, i), out[i]);
+        QCOMPARE(ids.size(), keyReadOrder().size());
+        std::sort(ids.begin(), ids.end());
+        std::vector<std::uint16_t> keys(keyReadOrder().begin(), keyReadOrder().end());
+        std::sort(keys.begin(), keys.end());
+        QVERIFY(ids == keys);
+    }
+
+    void advancedListPast28()
+    {
+        // The board keeps one on every key (80 tried); past 28 IDs the list goes on in packets.
+        FakeTransport t;
+        FakeKeyboard board;
+        t.respond = std::ref(board);
+        const auto want = fillPast28(board);
+        Keyboard kb(t);
+
+        QVERIFY(sameIds(kb.advancedKeyList(), board));
         QCOMPARE(t.written.size(), std::size_t(2));
         QCOMPARE(sent(t, 1)[3], std::uint8_t(0x02));
         QCOMPARE(sent(t, 1)[4], std::uint8_t(0x01));
-        QVERIFY(kb.readAdvancedKeys().empty());
+
+        t.written.clear();
+        const auto got = kb.readAdvancedKeys();
+        QCOMPARE(got.size(), want.size());
+        for (const auto &a : want)
+            QVERIFY(std::find(got.begin(), got.end(), a) != got.end());
+        QCOMPARE(t.written.size(), std::size_t(2 + want.size()));  // the pair is read once
+
+        // Saving and removing past the 28th key work (they used to report "kept another").
+        AdvancedKey last = makeAdvanced(AdvancedType::Release, keyReadOrder()[60]);
+        last.action = Action{0x00, 0x00, 0x00, 0x05};
+        auto after = kb.setAdvanced(last);
+        QVERIFY(std::find(after.begin(), after.end(), last) != after.end());
+        after = kb.clearAdvanced(keyReadOrder()[39]);
+        QCOMPARE(after.size(), want.size());
+        QVERIFY(!board.advanced.contains(keyReadOrder()[39]));
+    }
+
+    void advancedListPast28WithoutPacketsReadsEachKey()
+    {
+        // If the further packets don't carry the rest (they repeat the first IDs), every key the
+        // first packet didn't show is read on its own.
+        FakeTransport t;
+        FakeKeyboard board;
+        board.listPacketsRepeat = true;
+        t.respond = std::ref(board);
+        const auto want = fillPast28(board);
+        Keyboard kb(t);
+
+        QVERIFY(sameIds(kb.advancedKeyList(), board));
+        QCOMPARE(t.written.size(), std::size_t(2 + keyReadOrder().size() - 28));
+
+        t.written.clear();
+        const auto got = kb.readAdvancedKeys();
+        QCOMPARE(got.size(), want.size());
+        for (const auto &a : want)
+            QVERIFY(std::find(got.begin(), got.end(), a) != got.end());
+    }
+
+    void advancedListThatDoesntAddUpThrows()
+    {
+        // A list that counts more keys than the per-key reads find is an error, not a short list.
+        FakeTransport t;
+        FakeKeyboard board;
+        board.listPacketsRepeat = true;
+        fillPast28(board);
+        t.respond = [&](const Bytes &w) {
+            auto out = board(w);
+            if (w[1] == 0x92 && w[5] == 0 && w[6] == 0)
+                out[0][6] += 2;
+            return out;
+        };
+        Keyboard kb(t);
+        QVERIFY_THROWS_EXCEPTION(Error, kb.advancedKeyList());
+        QVERIFY_THROWS_EXCEPTION(Error, kb.readAdvancedKeys());
     }
 
     // ---- device discovery and lock ---------------------------------------

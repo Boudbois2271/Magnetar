@@ -553,22 +553,62 @@ bool onBoard(std::uint16_t id)
 
 std::vector<std::uint16_t> Keyboard::advancedKeyList()
 {
-    std::vector<std::uint16_t> ids;
+    std::vector<AdvancedKey> found;
+    return listAdvanced(found);
+}
+
+std::vector<std::uint16_t> Keyboard::listAdvanced(std::vector<AdvancedKey> &found)
+{
+    std::vector<std::uint16_t> ids, raw;
+    std::size_t received = 0;
     auto collect = [&](const Frame &r) {
         const std::size_t len = std::min<std::size_t>(r[5], kMaxPayload);
+        received += len;
         for (std::size_t at = kPayloadOffset; at + 2 <= kPayloadOffset + len; at += 2) {
             const std::uint16_t id = be16(r, at);
-            // 0 and IDs that aren't keys are skipped: the oldest capture answered this read
-            // with the layout table, padded with zeros.
+            if (id != 0)
+                raw.push_back(id);
+            // 0 and IDs that aren't keys are skipped: akko-capture.txt and akko-capture6b.txt
+            // answered this read with a 108-ID layout table, padded with zeros.
             if (onBoard(id) && std::find(ids.begin(), ids.end(), id) == ids.end())
                 ids.push_back(id);
         }
     };
     const Frame first = transact(0x92, 0x00);
     collect(first);
-    // More packets than one: ask for the rest, as the vendor app does (92 00 00 nn ii).
-    for (std::uint8_t p = 1; p < first[3]; ++p)
-        collect(transactPacket(0x92, 0x00, first[3], p));
+    const std::size_t total = first[5];
+    if (total <= kMaxPayload)
+        return ids;
+    // More than 28 IDs: the answer still says one packet, but its len counts them all. The vendor
+    // app then asks for the rest as packets 1.. of ceil(len / 56) (92 00 00 nn ii), and each
+    // answer carries the next IDs (akko-capture6b.txt, a 216 B list).
+    const auto packets = static_cast<std::uint8_t>((total + kMaxPayload - 1) / kMaxPayload);
+    for (std::uint8_t p = 1; p < packets; ++p)
+        collect(transactPacket(0x92, 0x00, packets, p));
+    std::vector<std::uint16_t> sorted = raw;
+    std::sort(sorted.begin(), sorted.end());
+    if (received == total && std::adjacent_find(sorted.begin(), sorted.end()) == sorted.end())
+        return ids;
+    // The packets don't add up to the list (or repeat IDs): read every key the first packet didn't
+    // show on its own (92 00 key, which sees them all), and check the count against the list's.
+    ids.clear();
+    raw.clear();
+    received = 0;
+    collect(first);
+    const std::size_t listed = total / 2;
+    for (auto id : keyReadOrder()) {
+        if (std::find(ids.begin(), ids.end(), id) != ids.end())
+            continue;
+        AdvancedKey a = readAdvanced(id);
+        if (a.type == AdvancedType::None)
+            continue;
+        ids.push_back(id);
+        if (std::none_of(found.begin(), found.end(), [&](const AdvancedKey &k) { return covers(k, id); }))
+            found.push_back(std::move(a));
+    }
+    if (ids.size() != listed)
+        throw Error("the advanced key list counts " + std::to_string(listed) + " keys, per-key reads found " +
+                    std::to_string(ids.size()));
     return ids;
 }
 
@@ -590,11 +630,12 @@ AdvancedKey Keyboard::readAdvanced(std::uint16_t key)
 
 std::vector<AdvancedKey> Keyboard::readAdvancedKeys()
 {
-    std::vector<AdvancedKey> out;
-    for (auto id : advancedKeyList()) {
+    std::vector<AdvancedKey> out, found;
+    for (auto id : listAdvanced(found)) {
         if (std::any_of(out.begin(), out.end(), [&](const AdvancedKey &a) { return covers(a, id); }))
             continue;  // the other key of a SOCD pair already read
-        AdvancedKey a = readAdvanced(id);
+        const auto known = std::find_if(found.begin(), found.end(), [&](const AdvancedKey &a) { return covers(a, id); });
+        AdvancedKey a = known != found.end() ? *known : readAdvanced(id);
         if (a.type != AdvancedType::None)
             out.push_back(std::move(a));
     }
