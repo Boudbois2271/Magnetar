@@ -29,8 +29,10 @@ reflected in `akko-protocol.md`.
   by eye (1–3 s; about 4 s on video after a kill, 2026-11-25), and there is no stop command, so
   after another effect is picked or the app quits the board keeps the last frame that long before its own effect comes back; frames more than 6 packets long can't happen (83 LEDs × 4 B at most). Between
   ~1 s streaming sessions the board gets no frames for ~60 ms (longer while an action runs), far
-  under that fallback. Audio comes from `@DEFAULT_MONITOR@`, resolved when capture opens:
-  changing the default output while it runs is not followed until it is turned off and on.
+  under that fallback. Audio comes from `@DEFAULT_MONITOR@`, resolved when capture opens; a
+  change of default output (server event, libpulse subscribe) reopens it on the new one. Only
+  checked live without a change (opens, stops, no spurious reopen): switching the default output
+  while it runs is untried on the desktop.
   The board shows Mural frames as sent, ignoring its brightness: the app scales the colours by
   the board's brightness itself (linearly; the board's own curve for effects is not known).
   The Visualiser background has its own brightness on the same 0–20 scale, also linear and not

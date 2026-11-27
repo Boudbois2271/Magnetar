@@ -1437,6 +1437,22 @@ private slots:
         QCOMPARE(again.backgroundBrightness(), 20);
     }
 
+    // The capture opened on the default output's monitor reopens when another sink becomes the
+    // default; other server changes (the default input) and a moment without a default don't.
+    void defaultOutputChangeReopensTheCapture()
+    {
+        DefaultSinkFollower follow;
+        QVERIFY(!follow.update("speakers"));  // the sink the capture opened on
+        QVERIFY(!follow.update("speakers"));  // the default input changed
+        QVERIFY(follow.update("headset"));
+        QVERIFY(!follow.update("headset"));
+        QVERIFY(!follow.update(""));          // the headset went, no default yet
+        QVERIFY(follow.update("speakers"));
+        DefaultSinkFollower none;
+        QVERIFY(!none.update(""));
+        QVERIFY(!none.update("speakers"));    // first known default: the one opened on
+    }
+
     void muralControllerSharesTheSpectrum()
     {
         FakeBoard board;
