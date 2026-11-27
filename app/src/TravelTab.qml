@@ -16,6 +16,8 @@ ColumnLayout {
     readonly property var limits: backend.travelLimits
     readonly property bool french: translator.language.indexOf("fr") === 0
 
+    KeyNames { id: names }
+
     // ---- values of the selected keys --------------------------------------
     function values(field) {
         return page.selection.map(id => page.travel[String(id)]).filter(t => t !== undefined).map(t => t[field])
@@ -47,13 +49,15 @@ ColumnLayout {
         const s = Number(v).toFixed(decimals)
         return page.french ? s.replace(".", ",") : s
     }
-    function capLabel(id) {
+    // The key's name (its Default layer action, as on the Advanced tab), its actuation point under it.
+    function labelFor(id) {
+        const layer = backend.keymapReady && backend.keymap.length > 0 ? backend.keymap[0] : ({})
+        return names.capName(layer[String(id)])
+    }
+    function valueFor(id) {
         const t = page.travel[String(id)]
         return t === undefined ? "" : page.mm(t.actuation, 2)
     }
-
-    readonly property var labelFor: page.capLabel
-    readonly property bool uniformLabels: true  // the numbers read as a set: one size on every cap
     // The actuation point as a share of the deepest one the board takes: 0.30 mm stands out.
     readonly property var depthFor: function (id) {
         const t = page.travel[String(id)]

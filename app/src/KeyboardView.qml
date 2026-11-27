@@ -23,9 +23,10 @@ Item {
     property var depthFor: function (id) { return -1 }  // 0..1 of the travel, filled from the top; < 0: none
     property var badgeFor: function (id) { return "" }  // short text at the cap's foot
     property var legendColorFor: function (id) { return "" }  // the legend lit in this colour when not ""
-    // Every legend one size, the largest at which the longest fits a 1u cap (beside the depth
-    // gauge): for legends read as a set, like Travel's numbers. Off: each shrinks on its own.
-    property bool uniformLabels: false
+    // A value under the legend, like Travel's numbers. Read as a set, they are all one size: the
+    // largest at which the longest fits a 1u cap (beside the depth gauge). With one, the legend
+    // keeps to one line.
+    property var valueFor: function (id) { return "" }
     property var selectedKeys: []
     property bool interactive: true
     property bool squareBottom: false  // the plate goes on below it (a bar attached under it)
@@ -112,7 +113,7 @@ Item {
     // The legend size, as a key's size goes: about a quarter of the cap's height, like printed
     // legends, so it grows with the drawing.
     readonly property int labelPixelSize: Math.max(Math.round(9 * ui.unit), Math.round(unit * 1.1))
-    // A 1u cap's legend room (as laid out in the delegate), and the uniform size that fits it.
+    // A 1u cap's legend room (as laid out in the delegate), and the values' size that fits it.
     readonly property real capHeight: 4 * unit - gap
     readonly property real gaugeRoom: Math.max(2, capHeight * 0.08) + Math.max(3, unit * 0.35) + 1  // up to the gauge
     readonly property real oneUnitRoom: capHeight - 2 * Math.max(1, capHeight * 0.08) - Math.max(1, capHeight * 0.06)
@@ -120,10 +121,11 @@ Item {
     readonly property int uniformPixelSize: widest.text === "" ? labelPixelSize
         : Math.max(1, Math.min(labelPixelSize, Math.floor(widest.font.pixelSize * oneUnitRoom / widest.implicitWidth)))
     Label {
-        id: widest  // measures the longest legend in the legends' own font
+        id: widest  // measures the longest value in the values' own font
         visible: false
         font.pixelSize: 100
-        text: view.uniformLabels ? view.keys.reduce((a, k) => { const t = view.labelFor(k.id); return t.length > a.length ? t : a }, "") : ""
+        font.features: { "tnum": 1 }
+        text: view.keys.reduce((a, k) => { const t = view.valueFor(k.id); return t.length > a.length ? t : a }, "")
     }
 
     Rectangle {
@@ -148,6 +150,7 @@ Item {
             readonly property string lit: view.legendColorFor(keyId)
             readonly property real depth: view.depthFor(keyId)
             readonly property string badge: view.badgeFor(keyId)
+            readonly property string value: view.valueFor(keyId)
             // A cap with its own colour or a lit legend keeps it when selected: a ring marks it.
             readonly property bool ringed: fill !== "" || lit !== ""
             // A lit legend on a light theme sits on a dark cap, as LEDs show through dark caps:
@@ -177,8 +180,10 @@ Item {
                 z: 1
                 anchors.fill: face
                 anchors.margins: Math.max(1, cap.height * 0.06)
-                // A long word may run to the face's edge, or to the depth gauge.
-                anchors.rightMargin: cap.depth >= 0 ? view.gaugeRoom : 1
+                // A long word may run to the face's edge, or to the depth gauge (which stays
+                // beside the value when there is one, leaving the legend the whole width but the
+                // marking dot's).
+                anchors.rightMargin: cap.depth >= 0 && (cap.value === "" || view.markedFor(cap.keyId)) ? view.gaugeRoom : 1
                 text: view.labelFor(cap.keyId)
                 // On a coloured cap, the cap shows the LED colour as it is and the legend is
                 // neutral ink; a lit legend keeps its hue, lifted (or darkened) until it reads.
@@ -189,13 +194,13 @@ Item {
                 // Names break between words only: a word too long for the cap shrinks to fit,
                 // down to the smallest legend (the drawing's minimumWidth is where the longest
                 // word on a 1u cap still fits at that size).
-                font.pixelSize: view.uniformLabels ? view.uniformPixelSize : view.labelPixelSize
-                fontSizeMode: view.uniformLabels ? Text.FixedSize : Text.HorizontalFit
+                font.pixelSize: view.labelPixelSize
+                fontSizeMode: Text.HorizontalFit
                 minimumPixelSize: Math.round(7 * ui.unit)
                 horizontalAlignment: Text.AlignLeft
                 verticalAlignment: Text.AlignTop
-                wrapMode: Text.WordWrap
-                maximumLineCount: 2
+                wrapMode: cap.value !== "" ? Text.NoWrap : Text.WordWrap
+                maximumLineCount: cap.value !== "" ? 1 : 2
                 elide: Text.ElideRight
             }
 
@@ -219,7 +224,8 @@ Item {
                 color: cap.color
 
                 // How deep the key acts: a gauge at the right edge, filled from the top like the
-                // key going down, ending on a tick at the actuation point.
+                // key going down, ending on a tick at the actuation point. With a value, it runs
+                // beside the value only.
                 Item {
                     objectName: "depth"
                     visible: cap.depth >= 0
@@ -228,6 +234,7 @@ Item {
                     anchors.top: parent.top
                     anchors.bottom: parent.bottom
                     anchors.margins: Math.max(2, cap.height * 0.08)
+                    anchors.topMargin: cap.value !== "" ? valueLabel.y - face.y : Math.max(2, cap.height * 0.08)
                     width: Math.max(3, view.unit * 0.35)
                     Rectangle {  // the whole travel
                         anchors.fill: parent
@@ -241,6 +248,22 @@ Item {
                         color: parent.ink
                     }
                 }
+            }
+
+            Label {
+                id: valueLabel
+                objectName: "value"
+                visible: cap.value !== ""
+                z: 1
+                anchors.left: face.left
+                anchors.right: face.right
+                anchors.bottom: face.bottom
+                anchors.margins: Math.max(1, cap.height * 0.06)
+                anchors.rightMargin: cap.depth >= 0 ? view.gaugeRoom : 1
+                text: cap.value
+                color: cap.selected && !cap.ringed ? theme.accentForeground : Material.foreground
+                font.pixelSize: view.uniformPixelSize
+                font.features: { "tnum": 1 }
             }
 
             Label {
@@ -297,8 +320,9 @@ Item {
                 anchors.top: face.top
                 anchors.right: face.right
                 anchors.margins: Math.max(2, cap.height * 0.08)
-                // Left of the depth gauge when there is one.
-                anchors.rightMargin: cap.depth >= 0 ? 2 * Math.max(2, cap.height * 0.08) + Math.max(3, view.unit * 0.35)
+                // Left of the depth gauge when there is one beside it (with a value, the gauge
+                // starts lower: the dot sits above it, as on caps without one).
+                anchors.rightMargin: cap.depth >= 0 && cap.value === "" ? 2 * Math.max(2, cap.height * 0.08) + Math.max(3, view.unit * 0.35)
                                                     : Math.max(2, cap.height * 0.08)
                 width: Math.max(4, cap.height * 0.12)
                 height: width

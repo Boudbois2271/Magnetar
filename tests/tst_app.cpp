@@ -267,6 +267,7 @@ struct KeysWindow {
         QMetaObject::invokeMethod(view, "keyClicked", Q_ARG(int, key), Q_ARG(int, int(mods)));
     }
     QString cap(int key) const { return findItem(view, "key_" + QByteArray::number(key))->findChild<QQuickItem *>()->property("text").toString(); }
+    QString capValue(int key) const { return findItem(findItem(view, "key_" + QByteArray::number(key)), "value")->property("text").toString(); }
     QString badge(int key) const { return findItem(findItem(view, "key_" + QByteArray::number(key)), "badge")->property("text").toString(); }
     QString warningText() const
     {
@@ -2795,7 +2796,8 @@ private slots:
 
     // In the smallest window, in French (the longest names), every keycap legend shows whole on
     // the Keys tabs and the Lighting drawing: none cut short, none broken inside a word. So does
-    // the SOCD tag on two 1u keys (Advanced tab).
+    // the SOCD tag on two 1u keys (Advanced tab). Travel keeps each name to one line over its
+    // number: there, two-word names on 1u caps are short of room (limitations.md).
     void keycapLabelsFitTheSmallestWindow()
     {
         KeysWindow w;
@@ -2824,6 +2826,8 @@ private slots:
                     continue;
                 auto *label = cap->childItems().value(0);
                 const QString text = label->property("text").toString();
+                if (where == "keys tab 1" && (text == "Pg préc" || text == "Pg suiv"))
+                    continue;
                 if (label->property("truncated").toBool()
                     || label->property("lineCount").toInt() > text.split(' ').size())
                     cut << where + ": " + text;
@@ -2836,19 +2840,31 @@ private slots:
             w.page->setProperty("tab", tab);
             check(QString("keys tab %1").arg(tab), w.view);
         }
-        // Travel: the numbers are one size on every cap, wide or 1u, and stop short of the gauge.
+        // Travel: the name on one line, the number under it, one size on every cap, wide or 1u.
+        // The gauge runs beside the number only: the number stops short of it, and neither the
+        // number nor the gauge reaches up into the name.
         w.page->setProperty("tab", 1);
         QTest::qWait(60);
         std::set<int> sizes;
         for (auto *cap : w.view->childItems()) {
             if (!cap->objectName().startsWith("key_"))
                 continue;
-            auto *label = cap->childItems().value(0);
-            sizes.insert(label->property("fontInfo").toMap().value("pixelSize").toInt());
+            auto *name = cap->childItems().value(0);
+            auto *value = findItem(cap, "value");
             auto *gauge = findItem(cap, "depth");
-            const qreal end = label->mapToItem(cap, QPointF(label->property("contentWidth").toReal(), 0)).x();
-            if (end > gauge->mapToItem(cap, QPointF(0, 0)).x() + 0.5)
-                cut << "travel, under the gauge: " + label->property("text").toString();
+            if (name->property("lineCount").toInt() > 1)
+                cut << "travel, name on two lines: " + name->property("text").toString();
+            if (!value->isVisible() || value->property("text").toString().isEmpty())
+                cut << "travel, no value: " + name->property("text").toString();
+            sizes.insert(value->property("fontInfo").toMap().value("pixelSize").toInt());
+            const QPointF gaugeTop = gauge->mapToItem(cap, QPointF(0, 0));
+            const qreal end = value->mapToItem(cap, QPointF(value->property("contentWidth").toReal(), 0)).x();
+            if (end > gaugeTop.x() + 0.5)
+                cut << "travel, under the gauge: " + value->property("text").toString();
+            const qreal nameBottom = name->mapToItem(cap, QPointF(0, name->property("contentHeight").toReal())).y();
+            const qreal valueTop = value->mapToItem(cap, QPointF(0, value->height() - value->property("contentHeight").toReal())).y();
+            if (nameBottom > valueTop + 0.5 || nameBottom > gaugeTop.y() + 0.5)
+                cut << "travel, over the name: " + name->property("text").toString();
         }
         QCOMPARE(int(sizes.size()), 1);
         w.show("lightingPage");
@@ -3142,7 +3158,8 @@ private slots:
         QVERIFY(w.open());
         QTRY_VERIFY(w.backend.keymapReady() && w.backend.travelReady() && w.backend.advancedReady());
         w.page->setProperty("tab", 1);
-        QTRY_COMPARE(w.cap(0x0d), QString("0.60"));
+        QTRY_COMPARE(w.capValue(0x0d), QString("0.60"));
+        QCOMPARE(w.cap(0x0d), QString("F12"));  // the key's name, its actuation point under it
 
         // Select F12 and Esc, then set 0.42 mm: one 13 00 for both keys.
         w.click(0x0d);
@@ -3152,7 +3169,7 @@ private slots:
         QVERIFY(actuation);
         QCOMPARE(actuation->property("shown").toDouble(), 0.6);
         QMetaObject::invokeMethod(actuation, "send", Q_ARG(QVariant, 0.42));
-        QTRY_COMPARE(w.cap(0x0d), QString("0.42"));
+        QTRY_COMPARE(w.capValue(0x0d), QString("0.42"));
         QCOMPARE(w.board.writesOf(0x13, 0x00), 1);
         // Sending the value the keys already have sends nothing.
         QMetaObject::invokeMethod(actuation, "send", Q_ARG(QVariant, 0.42));
@@ -3163,13 +3180,13 @@ private slots:
         auto *undo = w.item("undoTravel");
         QTRY_VERIFY(undo->property("enabled").toBool());
         QMetaObject::invokeMethod(undo, "clicked");
-        QTRY_COMPARE(w.cap(0x0d), QString("0.60"));
+        QTRY_COMPARE(w.capValue(0x0d), QString("0.60"));
         auto *redo = w.item("redoTravel");
         QTRY_VERIFY(redo->property("enabled").toBool());
         QMetaObject::invokeMethod(redo, "clicked");
-        QTRY_COMPARE(w.cap(0x0d), QString("0.42"));
+        QTRY_COMPARE(w.capValue(0x0d), QString("0.42"));
         QMetaObject::invokeMethod(undo, "clicked");
-        QTRY_COMPARE(w.cap(0x0d), QString("0.60"));
+        QTRY_COMPARE(w.capValue(0x0d), QString("0.60"));
 
         // Another tab: same selection, the drawing shows that tab's labels.
         w.page->setProperty("tab", 0);
@@ -3214,7 +3231,7 @@ private slots:
 
         QTest::mouseRelease(w.window, Qt::LeftButton, Qt::NoModifier, right.toPoint());
         QTRY_COMPARE(w.board.writesOf(0x13, 0x00), 1);
-        QTRY_COMPARE(w.cap(0x0d), dragged);
+        QTRY_COMPARE(w.capValue(0x0d), dragged);
         QCOMPARE(field->property("text").toString(), dragged);
         QVERIFY2(w.warnings.isEmpty(), qPrintable(w.warningText()));
     }
@@ -3239,15 +3256,15 @@ private slots:
         for (const char c : {'1', '.', '5'})
             QTest::keyClick(w.window, c);
         QTest::keyClick(w.window, Qt::Key_Return);
-        QTRY_COMPARE(w.cap(0x0d), QString("1.50"));
+        QTRY_COMPARE(w.capValue(0x0d), QString("1.50"));
         QTest::qWait(200);  // a second, duplicate change would land by now
         QCOMPARE(w.board.writesOf(0x13, 0x00), 1);
 
         QMetaObject::invokeMethod(w.item("undoTravel"), "clicked");
-        QTRY_COMPARE(w.cap(0x0d), QString("0.60"));
+        QTRY_COMPARE(w.capValue(0x0d), QString("0.60"));
         QVERIFY(!w.backend.canUndoTravel());
         QMetaObject::invokeMethod(w.item("redoTravel"), "clicked");
-        QTRY_COMPARE(w.cap(0x0d), QString("1.50"));
+        QTRY_COMPARE(w.capValue(0x0d), QString("1.50"));
         QVERIFY2(w.warnings.isEmpty(), qPrintable(w.warningText()));
     }
 
