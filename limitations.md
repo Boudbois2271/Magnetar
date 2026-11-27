@@ -141,9 +141,8 @@ reflected in `akko-protocol.md`.
   held in memory only (gone when the app closes) and cleared on a profile switch; a new save or
   removal drops what is left to redo. No keyboard shortcuts. Several undos in a row worked on the
   board (2026-11-26), and so did Redo.
-- Advanced tab: from the minimum window size up the SOCD, DKS and Multi tags show whole on 1u
-  keys; the longer Mod-Tap, Toggle and Release tags are cut there ("Mod…") until the window is
-  wider. Shorter tag names would fix it (a wording choice, not made).
+- Advanced tab: keycap tags are short (MT, TG, RL, Multi, DKS, SOCD, the same in French) so they
+  fit 1u keys from the minimum window size up; the editor and key list keep the full names.
 - Advanced tab: the keyboard is drawn smaller than on Action and Travel (the key list sits beside
   it, and the editor under it is taller), so the keys shift when switching to that tab. In a narrow
   window the key list keeps 220 px (at 14 px text) and the keyboard gets small; the action picker

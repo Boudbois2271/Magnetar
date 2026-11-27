@@ -37,9 +37,9 @@ ColumnLayout {
     // The name on the cap: as short as a keycap can take.
     function typeTag(t) {
         switch (t) {
-        case "modTap": return qsTr("Mod-Tap")
-        case "toggle": return qsTr("Toggle")
-        case "release": return qsTr("Release")
+        case "modTap": return "MT"
+        case "toggle": return "TG"
+        case "release": return "RL"
         case "multiPoint": return qsTr("Multi")
         case "dks": return "DKS"
         case "socd": return "SOCD"

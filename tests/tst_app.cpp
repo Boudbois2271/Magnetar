@@ -2335,7 +2335,7 @@ private slots:
         QMetaObject::invokeMethod(tab, "setSlot", Q_ARG(QVariant, 1), Q_ARG(QVariant, w.backend.keyCode(0x17)));
         QTRY_VERIFY(save->property("enabled").toBool());
         QMetaObject::invokeMethod(save, "clicked");
-        QTRY_COMPARE(w.badge(0x26), QString("Mod-Tap"));
+        QTRY_COMPARE(w.badge(0x26), QString("MT"));
         QCOMPARE(w.cap(0x26), QString("P"));  // the key keeps its name
         // The read-back becomes the draft: nothing left to save.
         QTRY_VERIFY(!tab->property("dirty").toBool());
@@ -2349,7 +2349,7 @@ private slots:
         QMetaObject::invokeMethod(tab, "setSlot", Q_ARG(QVariant, 1), Q_ARG(QVariant, w.backend.keyCode(0x17)));
         QTRY_VERIFY(save->property("enabled").toBool());
         QMetaObject::invokeMethod(save, "clicked");
-        QTRY_VERIFY(w.badge(0x31) == "Mod-Tap" && w.badge(0x38) == "Mod-Tap");
+        QTRY_VERIFY(w.badge(0x31) == "MT" && w.badge(0x38) == "MT");
         QCOMPARE(w.backend.advancedKeys().size(), 3);
         // Now they share one record: the editor shows it, nothing to save.
         QTRY_VERIFY(!tab->property("saved").isNull());
@@ -2375,8 +2375,14 @@ private slots:
         QTRY_VERIFY(remove->property("visible").toBool());
         QMetaObject::invokeMethod(remove, "clicked");
         QTRY_COMPARE(w.backend.advancedKeys().size(), 2);
-        QCOMPARE(w.badge(0x38), QString("Mod-Tap"));
+        QCOMPARE(w.badge(0x38), QString("MT"));
         QCOMPARE(w.badge(0x26), QString());
+
+        // Toggle and Release get their short tags too.
+        QVERIFY(w.backend.saveAdvanced({QVariantMap{{"type", "toggle"}, {"key", 0x26}, {"action", "00 00 00 0e"}, {"holdMs", 200}},
+                                        QVariantMap{{"type", "release"}, {"key", 0x2d}, {"action", "00 00 00 22"}}}));
+        QTRY_COMPARE(w.badge(0x26), QString("TG"));
+        QCOMPARE(w.badge(0x2d), QString("RL"));
 
         QVERIFY2(w.warnings.isEmpty(), qPrintable(w.warningText()));
     }
