@@ -152,10 +152,9 @@ reflected in `akko-protocol.md`.
   board (2026-11-26), and so did Redo.
 - Advanced tab: keycap tags are short (MT, TG, RL, Multi, DKS, SOCD, the same in French) so they
   fit 1u keys from the minimum window size up; the editor and key list keep the full names.
-- Travel tab: each key shows its name (one line) over its actuation point, the depth gauge beside
-  the number only. In the smallest window, two-word names on 1u keys don't fit and end in "…"
-  ("Pg préc", "Pg suiv" in French), as do long names on keys with Rapid Trigger or dead zones on
-  (their dot takes the room). Whole from the default window size up.
+- Travel tab: each key shows its name (one line) over its actuation point, beside the full-height
+  depth gauge. In the smallest window at small text sizes, a few French names on 1u keys end in "…"
+  (Échap, Suppr, Début, Pg préc, Pg suiv, Alt Gr); whole at the default window size.
 - Advanced tab: the keyboard is drawn smaller than on Action and Travel (the key list sits beside
   it, and the editor under it is taller), so the keys shift when switching to that tab. In a narrow
   window the key list keeps 220 px (at 14 px text) and the keyboard gets small; the action picker

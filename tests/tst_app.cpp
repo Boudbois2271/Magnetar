@@ -2797,7 +2797,8 @@ private slots:
     // In the smallest window, in French (the longest names), every keycap legend shows whole on
     // the Keys tabs and the Lighting drawing: none cut short, none broken inside a word. So does
     // the SOCD tag on two 1u keys (Advanced tab). Travel keeps each name to one line over its
-    // number: there, two-word names on 1u caps are short of room (limitations.md).
+    // number, beside the depth gauge: there, the longest names on 1u caps are short of room
+    // (limitations.md).
     void keycapLabelsFitTheSmallestWindow()
     {
         KeysWindow w;
@@ -2826,7 +2827,8 @@ private slots:
                     continue;
                 auto *label = cap->childItems().value(0);
                 const QString text = label->property("text").toString();
-                if (where == "keys tab 1" && (text == "Pg préc" || text == "Pg suiv"))
+                if (where == "keys tab 1"
+                    && QStringList{"Échap", "Suppr", "Début", "Pg préc", "Pg suiv", "Alt Gr"}.contains(text))
                     continue;
                 if (label->property("truncated").toBool()
                     || label->property("lineCount").toInt() > text.split(' ').size())
@@ -2841,8 +2843,7 @@ private slots:
             check(QString("keys tab %1").arg(tab), w.view);
         }
         // Travel: the name on one line, the number under it, one size on every cap, wide or 1u.
-        // The gauge runs beside the number only: the number stops short of it, and neither the
-        // number nor the gauge reaches up into the name.
+        // Both stop short of the gauge, and the number stays clear of the name.
         w.page->setProperty("tab", 1);
         QTest::qWait(60);
         std::set<int> sizes;
@@ -2857,14 +2858,16 @@ private slots:
             if (!value->isVisible() || value->property("text").toString().isEmpty())
                 cut << "travel, no value: " + name->property("text").toString();
             sizes.insert(value->property("fontInfo").toMap().value("pixelSize").toInt());
-            const QPointF gaugeTop = gauge->mapToItem(cap, QPointF(0, 0));
-            const qreal end = value->mapToItem(cap, QPointF(value->property("contentWidth").toReal(), 0)).x();
-            if (end > gaugeTop.x() + 0.5)
-                cut << "travel, under the gauge: " + value->property("text").toString();
+            const qreal gaugeLeft = gauge->mapToItem(cap, QPointF(0, 0)).x() + 0.5;
+            for (auto *label : {name, value}) {
+                const qreal end = label->mapToItem(cap, QPointF(label->property("contentWidth").toReal(), 0)).x();
+                if (end > gaugeLeft)
+                    cut << "travel, under the gauge: " + label->property("text").toString();
+            }
             const qreal nameBottom = name->mapToItem(cap, QPointF(0, name->property("contentHeight").toReal())).y();
             const qreal valueTop = value->mapToItem(cap, QPointF(0, value->height() - value->property("contentHeight").toReal())).y();
-            if (nameBottom > valueTop + 0.5 || nameBottom > gaugeTop.y() + 0.5)
-                cut << "travel, over the name: " + name->property("text").toString();
+            if (nameBottom > valueTop + 0.5)
+                cut << "travel, value over the name: " + name->property("text").toString();
         }
         QCOMPARE(int(sizes.size()), 1);
         w.show("lightingPage");

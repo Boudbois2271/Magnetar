@@ -180,10 +180,10 @@ Item {
                 z: 1
                 anchors.fill: face
                 anchors.margins: Math.max(1, cap.height * 0.06)
-                // A long word may run to the face's edge, or to the depth gauge (which stays
-                // beside the value when there is one, leaving the legend the whole width but the
-                // marking dot's).
-                anchors.rightMargin: cap.depth >= 0 && (cap.value === "" || view.markedFor(cap.keyId)) ? view.gaugeRoom : 1
+                // A long word may run to the face's edge, or to the depth gauge; with a value under
+                // it, it stops short of the marking dot too.
+                anchors.rightMargin: (cap.depth >= 0 ? view.gaugeRoom : 1)
+                    + (cap.value !== "" && view.markedFor(cap.keyId) ? Math.max(4, cap.height * 0.12) + Math.max(2, cap.height * 0.08) : 0)
                 text: view.labelFor(cap.keyId)
                 // On a coloured cap, the cap shows the LED colour as it is and the legend is
                 // neutral ink; a lit legend keeps its hue, lifted (or darkened) until it reads.
@@ -224,8 +224,7 @@ Item {
                 color: cap.color
 
                 // How deep the key acts: a gauge at the right edge, filled from the top like the
-                // key going down, ending on a tick at the actuation point. With a value, it runs
-                // beside the value only.
+                // key going down, ending on a tick at the actuation point.
                 Item {
                     objectName: "depth"
                     visible: cap.depth >= 0
@@ -234,7 +233,6 @@ Item {
                     anchors.top: parent.top
                     anchors.bottom: parent.bottom
                     anchors.margins: Math.max(2, cap.height * 0.08)
-                    anchors.topMargin: cap.value !== "" ? valueLabel.y - face.y : Math.max(2, cap.height * 0.08)
                     width: Math.max(3, view.unit * 0.35)
                     Rectangle {  // the whole travel
                         anchors.fill: parent
@@ -251,7 +249,6 @@ Item {
             }
 
             Label {
-                id: valueLabel
                 objectName: "value"
                 visible: cap.value !== ""
                 z: 1
@@ -320,9 +317,8 @@ Item {
                 anchors.top: face.top
                 anchors.right: face.right
                 anchors.margins: Math.max(2, cap.height * 0.08)
-                // Left of the depth gauge when there is one beside it (with a value, the gauge
-                // starts lower: the dot sits above it, as on caps without one).
-                anchors.rightMargin: cap.depth >= 0 && cap.value === "" ? 2 * Math.max(2, cap.height * 0.08) + Math.max(3, view.unit * 0.35)
+                // Left of the depth gauge when there is one.
+                anchors.rightMargin: cap.depth >= 0 ? 2 * Math.max(2, cap.height * 0.08) + Math.max(3, view.unit * 0.35)
                                                     : Math.max(2, cap.height * 0.08)
                 width: Math.max(4, cap.height * 0.12)
                 height: width
