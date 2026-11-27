@@ -3219,6 +3219,38 @@ private slots:
         QVERIFY2(w.warnings.isEmpty(), qPrintable(w.warningText()));
     }
 
+    // A typed value + Enter is one change: one write, and one Undo puts the old value back.
+    void mmSliderTypedValueIsOneUndoStep()
+    {
+        KeysWindow w;
+        QVERIFY(w.open());
+        w.window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(w.window));
+        QTRY_VERIFY(w.backend.keymapReady() && w.backend.travelReady() && w.backend.advancedReady());
+        w.page->setProperty("tab", 1);
+        w.click(0x0d);
+        auto *field = w.item("actuationSliderField");
+        QTRY_VERIFY(field->isVisible());
+        QCOMPARE(field->property("text").toString(), QString("0.60"));
+
+        field->forceActiveFocus();
+        QTRY_VERIFY(field->hasActiveFocus());
+        QMetaObject::invokeMethod(field, "selectAll");
+        for (const char c : {'1', '.', '5'})
+            QTest::keyClick(w.window, c);
+        QTest::keyClick(w.window, Qt::Key_Return);
+        QTRY_COMPARE(w.cap(0x0d), QString("1.50"));
+        QTest::qWait(200);  // a second, duplicate change would land by now
+        QCOMPARE(w.board.writesOf(0x13, 0x00), 1);
+
+        QMetaObject::invokeMethod(w.item("undoTravel"), "clicked");
+        QTRY_COMPARE(w.cap(0x0d), QString("0.60"));
+        QVERIFY(!w.backend.canUndoTravel());
+        QMetaObject::invokeMethod(w.item("redoTravel"), "clicked");
+        QTRY_COMPARE(w.cap(0x0d), QString("1.50"));
+        QVERIFY2(w.warnings.isEmpty(), qPrintable(w.warningText()));
+    }
+
     // A plain click on the only selected key clears it; on one of several, it keeps only that one.
     void keysPageClickOnASelectedKeyDeselects()
     {

@@ -83,11 +83,17 @@ ColumnLayout {
                 value: ms.text(slider.pressed ? ms.snap(slider.value) : ms.shown)
                 restoreMode: Binding.RestoreNone
             }
+            // Enter finishes the edit, then dropping the focus finishes it again: send once.
+            property bool finishing: false
             onEditingFinished: {
+                if (finishing)
+                    return
+                finishing = true
                 const v = Number(text.replace(",", "."))
                 if (text !== "" && !isNaN(v))
                     ms.send(v)
                 focus = false
+                finishing = false
             }
         }
         Label {
