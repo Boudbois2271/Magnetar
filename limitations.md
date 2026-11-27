@@ -108,7 +108,13 @@ reflected in `akko-protocol.md`.
   batch after the change is dropped.
 - Per-key colours (Lighting page): used on the board (2026-11-25): the LEDs match the drawing,
   and a colour set while Breathing runs is there on switching back to Custom. Per profile
-  (checked 2026-11-26, akko-protocol.md, Profile & device). No undo; no per-key brightness or effects.
+  (checked 2026-11-26, akko-protocol.md, Profile & device). No per-key brightness or effects.
+- Per-key colours, Undo/Redo and the saved copy: tested against the fake keyboard only. Undo/Redo
+  (20 steps, in memory, this profile) covers key colours only, not brightness, effect or the board
+  colour. The saved copy (`~/.config/magnetar/key-colors.ini`) is taken from a profile's first full
+  read, then follows the app's own colour writes key by key; a read that differs never replaces
+  it. So colours changed with another tool also show as "differ" until Keep the board's is
+  clicked, and if the board resets before Magnetar has ever read that profile, there is no copy.
 - Lighting page: the brightness slider offers 0, 1, 5, 10, 15 and 20 only; other levels are set with
   `akkoctl` (and shown as read). The Lighting drawing shares the Keys sizing rule and matches it,
   except in a window too short for the Lighting options stacked under it: there it is smaller.

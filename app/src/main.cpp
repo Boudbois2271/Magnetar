@@ -53,6 +53,9 @@ int main(int argc, char *argv[])
     // ~/.config/magnetar/settings.ini: app preferences, such as the saved colours and the Mural.
     const QString settings = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation) + "/settings.ini";
     ColorPalette colorPalette(settings);
+    // ~/.config/magnetar/key-colors.ini: the last good key colours of each profile, to restore.
+    backend.setColorBackupFile(QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation)
+                               + "/key-colors.ini");
     // The audio visualiser; declared after the backend, so it stops streaming before the
     // backend goes.
     MuralController mural(backend, settings);

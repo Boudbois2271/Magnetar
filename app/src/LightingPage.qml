@@ -127,6 +127,35 @@ Item {
 
     KeyNames { id: names }
 
+    // A page action: an icon and a word, at the right of the header (as on the Keys page).
+    component IconButton: AppButton {
+        id: iconButton
+        property string iconName
+        property bool iconOnly: false  // in a narrow window: the word moves to a tooltip
+        implicitWidth: iconRow.implicitWidth + (iconOnly ? 16 : 24) * ui.unit  // tighter around an icon alone
+        ToolTip.visible: iconOnly && hovered
+        ToolTip.text: text
+        ToolTip.delay: 500
+        contentItem: Item {
+            implicitWidth: iconRow.implicitWidth
+            implicitHeight: iconRow.implicitHeight
+            Row {
+                id: iconRow
+                anchors.centerIn: parent
+                spacing: 6 * ui.unit
+                Icon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: iconButton.iconName
+                }
+                Label {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: !iconButton.iconOnly
+                    text: iconButton.text
+                }
+            }
+        }
+    }
+
     // The colour a key's LED shows, as read back: nothing with the lights or the effect off;
     // the per-key colours under Custom; a hue across the board for rainbow; else the global
     // colour. Brightness mixes it into the unlit cap: at 0 the cap looks unlit.
@@ -174,10 +203,53 @@ Item {
     // One column under the drawing, one option per row, each row the control height.
     PageLayout {
         id: frame
-        title: qsTr("Lighting")
         // Nothing to show until the keyboard has been read once: no made-up values.
         visible: backend.ready
         enabled: backend.connected
+
+        // The title, then the key colours' actions: back to the saved copy when the board's
+        // colours differ from it (another tool, or keys reset on the board), Undo and Redo.
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.minimumHeight: frame.headerHeight
+            Layout.maximumHeight: frame.headerHeight
+            spacing: 8 * ui.unit
+            PageTitle { text: qsTr("Lighting") }
+            Item { Layout.fillWidth: true }
+            AppButton {
+                objectName: "restoreColors"
+                visible: backend.savedColorsDiffer
+                kind: "primary"
+                text: qsTr("Restore saved key colors")
+                ToolTip.visible: hovered
+                ToolTip.text: qsTr("The key colors on the board differ from the copy Magnetar saved.")
+                ToolTip.delay: 500
+                onClicked: backend.restoreSavedColors()
+            }
+            AppButton {
+                objectName: "keepColors"
+                visible: backend.savedColorsDiffer
+                text: qsTr("Keep the board's")
+                onClicked: backend.keepBoardColors()
+            }
+            IconButton {
+                objectName: "undoColors"
+                Layout.leftMargin: 16 * ui.unit
+                iconName: "undo-2"
+                iconOnly: frame.width < 640 * ui.unit || backend.savedColorsDiffer
+                text: qsTr("Undo key colors")
+                enabled: backend.canUndoColors
+                onClicked: backend.undoColors()
+            }
+            IconButton {
+                objectName: "redoColors"
+                iconName: "redo-2"
+                iconOnly: frame.width < 640 * ui.unit || backend.savedColorsDiffer
+                text: qsTr("Redo key colors")
+                enabled: backend.canRedoColors
+                onClicked: backend.redoColors()
+            }
+        }
 
         // What the board shows now; a click or a box picks keys to colour one by one.
         // The box takes in the drawing's drag margin, so a drag that starts there reaches it.

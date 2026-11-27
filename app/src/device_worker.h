@@ -87,6 +87,19 @@ struct Snapshot {
     int colorsProfile = -1;              // same, for the per-key colours below
     std::vector<akko::KeyColor> colors;  // Custom effect colours, all 83 keys in keyReadOrder()
 
+    // What each recent colour change replaced, oldest first, so they can be undone in turn: the
+    // keys it wrote, with the colours they had before. Same depth and lifetime as AdvancedUndo.
+    struct ColorUndo {
+        int profile;
+        std::vector<akko::KeyColor> before;  // in keyReadOrder()
+    };
+    static constexpr std::size_t kColorUndoDepth = 20;
+    std::vector<ColorUndo> colorUndo;
+    std::vector<ColorUndo> colorRedo;  // what each undo replaced; emptied by a new change
+    // The read-back of every colour write since the last state the worker sent, with the profile
+    // it was written to: the app's saved copy takes these in (Backend::applyState).
+    std::vector<std::pair<int, akko::KeyColor>> colorsWritten;
+
     int macrosProfile = -1;           // same, for the macros below (they are per profile)
     std::vector<akko::Macro> macros;  // in blob order
 };

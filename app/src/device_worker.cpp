@@ -175,7 +175,12 @@ void DeviceWorker::loop()
                 s.advancedUndo.clear();
             if (!s.advancedRedo.empty() && s.advancedRedo.back().profile != s.profile)
                 s.advancedRedo.clear();
+            if (!s.colorUndo.empty() && s.colorUndo.back().profile != s.profile)
+                s.colorUndo.clear();
+            if (!s.colorRedo.empty() && s.colorRedo.back().profile != s.profile)
+                s.colorRedo.clear();
             onState_(s);
+            s.colorsWritten.clear();  // the backend has them now
         } catch (const std::exception &e) {
             // A failed batch is dropped: the user sees the error and the real state on retry,
             // keymap and travel included.

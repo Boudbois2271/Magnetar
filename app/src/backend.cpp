@@ -8,6 +8,7 @@
 #include "scancodes.h"
 
 #include <QMetaObject>
+#include <QSettings>
 
 #include <algorithm>
 #include <cmath>
@@ -916,6 +917,68 @@ bool Backend::setColor(const QString &color)
     return true;
 }
 
+namespace {
+
+// What writing these keys replaces: their colours now, read again first if the copy is stale.
+Snapshot::ColorUndo coveringColors(akko::Keyboard &kb, Snapshot &s, const std::vector<akko::KeyColor> &keys)
+{
+    const int profile = kb.profile();
+    if (s.colorsProfile != profile) {
+        s.colors = kb.readColors();
+        s.colorsProfile = profile;
+    }
+    Snapshot::ColorUndo entry{profile, {}};
+    for (const auto &c : s.colors)
+        if (std::any_of(keys.begin(), keys.end(), [&](const akko::KeyColor &k) { return k.key == c.key; }))
+            entry.before.push_back(c);
+    return entry;
+}
+
+void pushColors(std::vector<Snapshot::ColorUndo> &history, Snapshot::ColorUndo entry)
+{
+    history.push_back(std::move(entry));
+    if (history.size() > Snapshot::kColorUndoDepth)
+        history.erase(history.begin());
+}
+
+// Writes these colours and puts the board's read-back in the snapshot.
+void storeColors(akko::Keyboard &kb, Snapshot &s, const std::vector<akko::KeyColor> &wanted)
+{
+    const int profile = kb.profile();
+    const auto back = kb.setColors(wanted);
+    for (auto &c : s.colors)
+        for (const auto &b : back)
+            if (c.key == b.key)
+                c = b;
+    for (const auto &b : back)
+        s.colorsWritten.emplace_back(profile, b);
+}
+
+// A new change: keeps what it replaces first (Undo works even if the write fails halfway), and
+// leaves nothing to redo. Every colour write goes through here or stepColors.
+void writeColors(akko::Keyboard &kb, Snapshot &s, const std::vector<akko::KeyColor> &wanted)
+{
+    pushColors(s.colorUndo, coveringColors(kb, s, wanted));
+    s.colorRedo.clear();
+    storeColors(kb, s, wanted);
+}
+
+// Undo and Redo: writes back the last entry of `from` and keeps what that replaced on `to`. The
+// entry leaves `from` only once the write worked, so a failed step can be tried again.
+void stepColors(akko::Keyboard &kb, Snapshot &s, std::vector<Snapshot::ColorUndo> &from,
+                std::vector<Snapshot::ColorUndo> &to)
+{
+    if (from.empty() || from.back().profile != kb.profile())
+        return;
+    const auto entry = from.back();
+    auto reverse = coveringColors(kb, s, entry.before);
+    storeColors(kb, s, entry.before);
+    from.pop_back();
+    pushColors(to, std::move(reverse));
+}
+
+}  // namespace
+
 bool Backend::setKeyColors(const QVariantList &keys, const QString &color)
 {
     std::array<std::uint8_t, 3> rgb;
@@ -940,13 +1003,149 @@ bool Backend::setKeyColors(const QVariantList &keys, const QString &color)
         for (const auto id : akko::keyReadOrder())  // like the vendor app
             if (std::find(ids.begin(), ids.end(), id) != ids.end())
                 wanted.push_back({id, rgb});
-        const auto back = kb.setColors(wanted);
-        for (auto &c : s.colors)
-            for (const auto &b : back)
-                if (c.key == b.key)
-                    c = b;
+        writeColors(kb, s, wanted);
     });
     return true;
+}
+
+void Backend::undoColors()
+{
+    post({}, [](akko::Keyboard &kb, Snapshot &s) { stepColors(kb, s, s.colorUndo, s.colorRedo); });
+}
+
+void Backend::redoColors()
+{
+    post({}, [](akko::Keyboard &kb, Snapshot &s) { stepColors(kb, s, s.colorRedo, s.colorUndo); });
+}
+
+// ---- saved copy of the key colours ------------------------------------------
+// One INI group per profile ("profile1"…), key "colors": "kk:rrggbb" for each key, in hex.
+
+namespace {
+
+QString colorsText(const std::vector<akko::KeyColor> &colors)
+{
+    QStringList out;
+    for (const auto &c : colors)
+        out << QString::asprintf("%02x:%02x%02x%02x", c.key, c.rgb[0], c.rgb[1], c.rgb[2]);
+    return out.join(' ');
+}
+
+std::vector<akko::KeyColor> colorsFromText(const QString &text)
+{
+    std::vector<akko::KeyColor> out;
+    for (const auto &item : text.split(' ', Qt::SkipEmptyParts)) {
+        const auto parts = item.split(':');
+        bool keyOk = false, rgbOk = false;
+        const uint key = parts.value(0).toUInt(&keyOk, 16);
+        const uint rgb = parts.value(1).toUInt(&rgbOk, 16);
+        if (parts.size() != 2 || !keyOk || !rgbOk || key > 0xffff || rgb > 0xffffff)
+            return {};  // a damaged copy is no copy
+        out.push_back({std::uint16_t(key), {std::uint8_t(rgb >> 16), std::uint8_t(rgb >> 8), std::uint8_t(rgb)}});
+    }
+    return out;
+}
+
+// The same colours on the same keys, whatever the order.
+bool sameColors(std::vector<akko::KeyColor> a, std::vector<akko::KeyColor> b)
+{
+    const auto byKey = [](const akko::KeyColor &x, const akko::KeyColor &y) { return x.key < y.key; };
+    std::sort(a.begin(), a.end(), byKey);
+    std::sort(b.begin(), b.end(), byKey);
+    return a == b;
+}
+
+}  // namespace
+
+void Backend::setColorBackupFile(const QString &file)
+{
+    m_colorBackupFile = file;
+    m_colorBackup.clear();
+    if (file.isEmpty())
+        return;
+    QSettings f(file, QSettings::IniFormat);
+    for (const auto &group : f.childGroups()) {
+        bool ok = false;
+        const int profile = group.mid(7).toInt(&ok) - 1;
+        if (group.startsWith("profile") && ok && profile >= 0) {
+            auto colors = colorsFromText(f.value(group + "/colors").toString());
+            if (!colors.empty())
+                m_colorBackup[profile] = std::move(colors);
+        }
+    }
+}
+
+void Backend::saveColorBackup(int profile)
+{
+    if (m_colorBackupFile.isEmpty())
+        return;
+    QSettings f(m_colorBackupFile, QSettings::IniFormat);
+    f.setValue(QString("profile%1/colors").arg(profile + 1), colorsText(m_colorBackup[profile]));
+}
+
+// The saved copy is the last layout known good: the first full read of a profile, then every
+// colour the app wrote (its read-back), key by key. A read that differs from it (another tool,
+// or the board resetting keys on its own) never replaces it: the page offers to restore the
+// copy, or to keep the board's colours instead.
+void Backend::updateColorBackup(const Snapshot &s)
+{
+    if (m_colorBackupFile.isEmpty())
+        return;
+    std::map<int, bool> changed;
+    for (const auto &[profile, written] : s.colorsWritten) {
+        auto it = m_colorBackup.find(profile);
+        if (it == m_colorBackup.end())
+            continue;  // no copy yet: the full read below makes it
+        for (auto &c : it->second)
+            if (c.key == written.key && c != written) {
+                c = written;
+                changed[profile] = true;
+            }
+    }
+    if (s.colorsProfile >= 0 && !s.colors.empty() && !m_colorBackup.count(s.colorsProfile)) {
+        m_colorBackup[s.colorsProfile] = s.colors;
+        changed[s.colorsProfile] = true;
+    }
+    for (const auto &[profile, yes] : changed)
+        saveColorBackup(profile);
+}
+
+bool Backend::savedColorsDiffer() const
+{
+    if (m_state.colorsProfile < 0)
+        return false;
+    const auto it = m_colorBackup.find(m_state.colorsProfile);
+    return it != m_colorBackup.end() && !sameColors(it->second, m_state.colors);
+}
+
+void Backend::restoreSavedColors()
+{
+    if (!savedColorsDiffer())
+        return;
+    const int profile = m_state.colorsProfile;
+    const auto saved = m_colorBackup.at(profile);
+    post({}, [profile, saved](akko::Keyboard &kb, Snapshot &s) {
+        if (kb.profile() != profile)
+            return;  // the board moved on to another profile meanwhile
+        coveringColors(kb, s, {});  // the board's colours now, read again if stale
+        std::vector<akko::KeyColor> wanted;
+        for (const auto id : akko::keyReadOrder())
+            for (const auto &c : saved)
+                if (c.key == id
+                    && std::find(s.colors.begin(), s.colors.end(), c) == s.colors.end())
+                    wanted.push_back(c);  // only the keys that differ
+        if (!wanted.empty())
+            writeColors(kb, s, wanted);
+    });
+}
+
+void Backend::keepBoardColors()
+{
+    if (!savedColorsDiffer())
+        return;
+    m_colorBackup[m_state.colorsProfile] = m_state.colors;
+    saveColorBackup(m_state.colorsProfile);
+    emit stateChanged();
 }
 
 void Backend::setRainbow(bool on)
@@ -1064,6 +1263,7 @@ void Backend::applyState(const Snapshot &s)
     if (s.advancedProfile >= 0)
         for (const auto &a : s.advanced)
             m_advanced.append(toVariant(a));
+    updateColorBackup(s);
     m_colors.clear();
     if (s.colorsProfile >= 0)
         for (const auto &c : s.colors)
