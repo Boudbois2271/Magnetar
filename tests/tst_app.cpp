@@ -8,6 +8,7 @@
 
 #include <fcntl.h>
 #include <unistd.h>
+#include <xkbcommon/xkbcommon.h>
 #include "color_palette.h"
 #include "desktop_size.h"
 #include "fake_transport.h"
@@ -2480,6 +2481,48 @@ private slots:
         QCOMPARE(fr.label(0x14), QString("A"));   // a failed load keeps the last layout
     }
 
+    // Switching layouts on the desktop changes the group (wl_keyboard.modifiers): the labels are
+    // rebuilt for it, and only when it changes. The same keymap sent again changes nothing.
+    void keyboardLayoutFollowsTheActiveGroup()
+    {
+        KeyboardLayout layout;
+        QVERIFY(!layout.follow());  // offscreen: no Wayland connection to follow
+        QSignalSpy changed(&layout, &KeyboardLayout::changed);
+        QVERIFY(layout.loadNames("us,fr"));
+        QCOMPARE(changed.size(), 1);
+        QCOMPARE(layout.name(), QString("English (US)"));
+        QCOMPARE(layout.label(0x14), QString("Q"));
+        layout.setGroup(1);
+        QCOMPARE(changed.size(), 2);
+        QCOMPARE(layout.name(), QString("French"));
+        QCOMPARE(layout.label(0x14), QString("A"));
+        QCOMPARE(layout.label(0x1e), QString("&"));
+        layout.setGroup(1);
+        QCOMPARE(changed.size(), 2);
+        layout.setGroup(2);  // wraps, as XKB does
+        QCOMPARE(layout.label(0x14), QString("Q"));
+
+        // A new keymap keeps the active group.
+        layout.setGroup(1);
+        xkb_context *context = xkb_context_new(XKB_CONTEXT_NO_ENVIRONMENT_NAMES);
+        xkb_rule_names names{};
+        names.layout = "de,fr";
+        xkb_keymap *keymap = xkb_keymap_new_from_names(context, &names, XKB_KEYMAP_COMPILE_NO_FLAGS);
+        char *text = xkb_keymap_get_as_string(keymap, XKB_KEYMAP_FORMAT_TEXT_V1);
+        const QByteArray keymapText(text);
+        free(text);
+        xkb_keymap_unref(keymap);
+        xkb_context_unref(context);
+        changed.clear();
+        QVERIFY(layout.loadKeymap(keymapText));
+        QCOMPARE(changed.size(), 1);
+        QCOMPARE(layout.label(0x14), QString("A"));
+        layout.setGroup(0);
+        QCOMPARE(layout.label(0x1c), QString("Z"));  // German: Z on the Y position
+        QVERIFY(layout.loadKeymap(keymapText));
+        QCOMPARE(changed.size(), 2);
+    }
+
     void keycapsFollowTheKeyboardLayout()
     {
         // Board key ids with their factory usages: 0x1d types Q, 0x2b A, 0x34 ;, 0x01 Esc.
@@ -2503,6 +2546,10 @@ private slots:
         // Back to US names when the layout changes.
         QVERIFY(w.keyLayout.loadNames("us"));
         QTRY_COMPARE(w.cap(0x1d), QString("Q"));
+        // And to French when the desktop switches to its second layout.
+        QVERIFY(w.keyLayout.loadNames("us,fr"));
+        w.keyLayout.setGroup(1);
+        QTRY_COMPARE(w.cap(0x1d), QString("A"));
         QVERIFY2(w.warnings.isEmpty(), qPrintable(w.warningText()));
     }
 

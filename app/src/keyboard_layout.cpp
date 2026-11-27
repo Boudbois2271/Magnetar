@@ -2,6 +2,10 @@
 #include "keyboard_layout.h"
 #include "scancodes.h"
 
+#include <QGuiApplication>
+#include <QtGui/qguiapplication_platform.h>
+
+#include <algorithm>
 #include <cstring>
 #include <memory>
 #include <sys/mman.h>
@@ -43,10 +47,26 @@ uint32_t deadKeyChar(xkb_keysym_t sym)
     return 0;
 }
 
-xkb_keysym_t symAt(xkb_keymap *keymap, xkb_keycode_t key, xkb_level_index_t level)
+xkb_keysym_t symAt(xkb_keymap *keymap, xkb_keycode_t key, xkb_layout_index_t layout, xkb_level_index_t level)
 {
     const xkb_keysym_t *syms = nullptr;
-    return xkb_keymap_key_get_syms_by_level(keymap, key, 0, level, &syms) == 1 ? syms[0] : XKB_KEY_NoSymbol;
+    return xkb_keymap_key_get_syms_by_level(keymap, key, layout, level, &syms) == 1 ? syms[0] : XKB_KEY_NoSymbol;
+}
+
+// The text of a wl_keyboard.keymap event; closes the fd.
+QByteArray readKeymap(uint32_t format, int32_t fd, uint32_t size)
+{
+    QByteArray text;
+    if (format == WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1 && size > 0) {
+        void *map = mmap(nullptr, size, PROT_READ, MAP_PRIVATE, fd, 0);
+        if (map != MAP_FAILED) {
+            // The text ends with a NUL that isn't part of the keymap.
+            text = QByteArray(static_cast<const char *>(map), int(strnlen(static_cast<const char *>(map), size)));
+            munmap(map, size);
+        }
+    }
+    close(fd);
+    return text;
 }
 
 // The keymap the compositor sends with wl_keyboard: what this seat types right now.
@@ -63,15 +83,7 @@ QByteArray waylandKeymap()
 
     static const wl_keyboard_listener keyboardListener = {
         [](void *data, wl_keyboard *, uint32_t format, int32_t fd, uint32_t size) {
-            if (format == WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1 && size > 0) {
-                void *map = mmap(nullptr, size, PROT_READ, MAP_PRIVATE, fd, 0);
-                if (map != MAP_FAILED) {
-                    // The text ends with a NUL that isn't part of the keymap.
-                    static_cast<State *>(data)->keymap = QByteArray(static_cast<const char *>(map), int(strnlen(static_cast<const char *>(map), size)));
-                    munmap(map, size);
-                }
-            }
-            close(fd);
+            static_cast<State *>(data)->keymap = readKeymap(format, fd, size);
         },
         [](void *, wl_keyboard *, uint32_t, wl_surface *, wl_array *) {},
         [](void *, wl_keyboard *, uint32_t, wl_surface *) {},
@@ -119,6 +131,18 @@ QByteArray waylandKeymap()
 
 KeyboardLayout::KeyboardLayout(QObject *parent) : QObject(parent) {}
 
+KeyboardLayout::~KeyboardLayout()
+{
+    if (m_keyboard) {
+        if (wl_keyboard_get_version(m_keyboard) >= WL_KEYBOARD_RELEASE_SINCE_VERSION)
+            wl_keyboard_release(m_keyboard);
+        else
+            wl_keyboard_destroy(m_keyboard);
+    }
+    if (m_keymap)
+        xkb_keymap_unref(m_keymap);
+}
+
 bool KeyboardLayout::loadSystem()
 {
     if (loadKeymap(waylandKeymap()))
@@ -131,11 +155,17 @@ bool KeyboardLayout::loadKeymap(const QByteArray &text)
 {
     if (text.isEmpty())
         return false;
+    // The compositor sends the keymap again on focus or when another keyboard is typed on.
+    if (m_keymap && text == m_keymapText)
+        return true;
     Context context = newContext();
     if (!context)
         return false;
-    return load(xkb_keymap_new_from_buffer(context.get(), text.constData(), size_t(text.size()),
-                                           XKB_KEYMAP_FORMAT_TEXT_V1, XKB_KEYMAP_COMPILE_NO_FLAGS));
+    if (!load(xkb_keymap_new_from_buffer(context.get(), text.constData(), size_t(text.size()),
+                                         XKB_KEYMAP_FORMAT_TEXT_V1, XKB_KEYMAP_COMPILE_NO_FLAGS)))
+        return false;
+    m_keymapText = text;
+    return true;
 }
 
 bool KeyboardLayout::loadNames(const QString &layout, const QString &variant)
@@ -147,34 +177,91 @@ bool KeyboardLayout::loadNames(const QString &layout, const QString &variant)
     xkb_rule_names names{};
     names.layout = l.constData();
     names.variant = v.constData();
-    return load(xkb_keymap_new_from_names(context.get(), &names, XKB_KEYMAP_COMPILE_NO_FLAGS));
+    if (!load(xkb_keymap_new_from_names(context.get(), &names, XKB_KEYMAP_COMPILE_NO_FLAGS)))
+        return false;
+    m_keymapText.clear();
+    return true;
+}
+
+void KeyboardLayout::setGroup(int group)
+{
+    group = std::max(group, 0);
+    if (group == m_group)
+        return;
+    m_group = group;
+    if (m_keymap)
+        rebuild();
+}
+
+bool KeyboardLayout::follow()
+{
+    if (m_keyboard)
+        return true;
+#if QT_CONFIG(wayland)
+    // A wl_keyboard of our own on Qt's connection: it gets the events Qt's gets (Qt keeps its
+    // listener to itself), dispatched on this thread with Qt's.
+    auto *wayland = qGuiApp ? qGuiApp->nativeInterface<QNativeInterface::QWaylandApplication>() : nullptr;
+    if (!wayland || !wayland->seat() || !wayland->keyboard())
+        return false;
+    static const wl_keyboard_listener listener = {
+        [](void *data, wl_keyboard *, uint32_t format, int32_t fd, uint32_t size) {
+            static_cast<KeyboardLayout *>(data)->loadKeymap(readKeymap(format, fd, size));
+        },
+        [](void *, wl_keyboard *, uint32_t, wl_surface *, wl_array *) {},
+        [](void *, wl_keyboard *, uint32_t, wl_surface *) {},
+        [](void *, wl_keyboard *, uint32_t, uint32_t, uint32_t, uint32_t) {},
+        [](void *data, wl_keyboard *, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t group) {
+            static_cast<KeyboardLayout *>(data)->setGroup(int(group));
+        },
+        [](void *, wl_keyboard *, int32_t, int32_t) {},
+    };
+    m_keyboard = wl_seat_get_keyboard(wayland->seat());
+    wl_keyboard_add_listener(m_keyboard, &listener, this);
+    return true;
+#else
+    return false;
+#endif
 }
 
 bool KeyboardLayout::load(xkb_keymap *keymap)
 {
     if (!keymap)
         return false;
+    if (m_keymap)
+        xkb_keymap_unref(m_keymap);
+    m_keymap = keymap;
+    rebuild();
+    return true;
+}
+
+void KeyboardLayout::rebuild()
+{
+    const xkb_layout_index_t layouts = xkb_keymap_num_layouts(m_keymap);
+    const xkb_layout_index_t active = layouts ? xkb_layout_index_t(m_group) % layouts : 0;
     QStringList labels(256);
     for (int code = 0; code < 256; ++code) {
         const int usage = usageForEvdev(code);
         if (!typingKey(usage))
             continue;
         const xkb_keycode_t key = code + kXkbKeycodeOffset;
-        const xkb_keysym_t sym = symAt(keymap, key, 0);
+        // A key with fewer layouts than the keymap wraps, as XKB does by default.
+        const xkb_layout_index_t keyLayouts = xkb_keymap_num_layouts_for_key(m_keymap, key);
+        if (keyLayouts == 0)
+            continue;
+        const xkb_layout_index_t layout = active % keyLayouts;
+        const xkb_keysym_t sym = symAt(m_keymap, key, layout, 0);
         uint32_t c = xkb_keysym_to_utf32(sym);
         if (c == 0)
             c = deadKeyChar(sym);
         if (c < 0x20 || c == 0x7f)
             continue;  // nothing printable: the US name stays
         // Keycaps print letters as capitals: Shift gives the capital of what the key types.
-        if (xkb_keysym_to_upper(sym) != sym && symAt(keymap, key, 1) == xkb_keysym_to_upper(sym))
+        if (xkb_keysym_to_upper(sym) != sym && symAt(m_keymap, key, layout, 1) == xkb_keysym_to_upper(sym))
             c = xkb_keysym_to_utf32(xkb_keysym_to_upper(sym));
         labels[usage] = QString::fromUcs4(reinterpret_cast<const char32_t *>(&c), 1);
     }
-    const char *name = xkb_keymap_layout_get_name(keymap, 0);
+    const char *name = xkb_keymap_layout_get_name(m_keymap, active);
     m_name = name ? QString::fromUtf8(name) : QString();
     m_labels = labels;
-    xkb_keymap_unref(keymap);
     emit changed();
-    return true;
 }
