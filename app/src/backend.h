@@ -68,6 +68,10 @@ class Backend : public QObject {
     // Colour tab: key ID (string) → "#rrggbb", the colours the Custom effect shows.
     Q_PROPERTY(bool colorsReady READ colorsReady NOTIFY stateChanged)
     Q_PROPERTY(QVariantMap keyColors READ keyColors NOTIFY stateChanged)
+    Q_PROPERTY(bool canUndoColors READ canUndoColors NOTIFY stateChanged)
+    Q_PROPERTY(bool canRedoColors READ canRedoColors NOTIFY stateChanged)
+    // The board's key colours differ from the copy saved for this profile (see setColorBackupFile).
+    Q_PROPERTY(bool savedColorsDiffer READ savedColorsDiffer NOTIFY stateChanged)
     Q_PROPERTY(int customEffect READ customEffect CONSTANT)
     // Macros page: the active profile's macros, in blob order (see macros()), and the storage.
     Q_PROPERTY(bool macrosReady READ macrosReady NOTIFY stateChanged)
@@ -141,6 +145,9 @@ public:
     bool canRedoAdvanced() const { return !m_state.advancedRedo.empty(); }
     bool colorsReady() const { return m_state.colorsProfile >= 0; }
     QVariantMap keyColors() const { return m_colors; }
+    bool canUndoColors() const { return !m_state.colorUndo.empty(); }
+    bool canRedoColors() const { return !m_state.colorRedo.empty(); }
+    bool savedColorsDiffer() const;
     int customEffect() const { return akko::kEffectCustom; }
     QVariantMap advancedLimits() const;  // holdMs and depth ranges, step, the vendor app's defaults, DKS row patterns
 
@@ -231,6 +238,18 @@ public:
     // Gives these keys one colour for the Custom effect (kept whatever effect is on), then the
     // page shows the board's read-back. False, and nothing sent, for a bad key or colour.
     Q_INVOKABLE bool setKeyColors(const QVariantList &keys, const QString &color);
+    // Puts back the colours the last change still in the history replaced; called again, the one
+    // before (20 at most, this profile only).
+    Q_INVOKABLE void undoColors();
+    // Writes back what the last Undo took away. A new change drops what is left to redo.
+    Q_INVOKABLE void redoColors();
+    // Keeps a copy of each profile's key colours in this INI file: made from the first full read,
+    // then following every colour the app writes. Empty (the default): no copy is kept.
+    void setColorBackupFile(const QString &file);
+    // Writes the saved copy's colours on the keys where the board differs (one change, undoable).
+    Q_INVOKABLE void restoreSavedColors();
+    // Takes the board's colours as the saved copy for this profile.
+    Q_INVOKABLE void keepBoardColors();
 
     // True when the record ({name, steps}, as in macros) can be stored on its own.
     Q_INVOKABLE bool macroValid(const QVariantMap &record) const;
@@ -302,6 +321,8 @@ private:
     void post(const std::string &key, DeviceWorker::Action action);
     void applyState(const Snapshot &s);
     void applyError(const QString &message);
+    void updateColorBackup(const Snapshot &s);
+    void saveColorBackup(int profile);
 
     std::string m_stateFile;
     Snapshot m_state;
@@ -309,6 +330,8 @@ private:
     QVariantMap m_travel;
     QVariantList m_advanced;
     QVariantMap m_colors;
+    QString m_colorBackupFile;
+    std::map<int, std::vector<akko::KeyColor>> m_colorBackup;  // profile (0-based) → saved colours
     QVariantList m_macros;
     bool m_connected = false;
     bool m_ready = false;

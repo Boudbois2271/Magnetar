@@ -779,6 +779,116 @@ private slots:
         QCOMPARE(b.customEffect(), 0x13);
     }
 
+    void keyColorsAreUndoneAndRedone()
+    {
+        FakeBoard board;
+        QTemporaryDir dir;
+        Backend b(fakeSessions(board), dir.filePath("state.json"));
+        QTRY_VERIFY(b.colorsReady());
+        auto f12 = [&] { return b.keyColors().value("13").toString(); };
+        auto hex = [](int i) { return QString::asprintf("#%02x0000", i); };
+        QVERIFY(!b.canUndoColors());
+
+        // One change more than the history holds: undoing all the way leaves the first colour.
+        const int depth = int(Snapshot::kColorUndoDepth);
+        for (int i = 1; i <= depth + 1; ++i)
+            QVERIFY(b.setKeyColors({0x0d}, hex(i)));
+        QTRY_COMPARE(f12(), hex(depth + 1));
+        QVERIFY(b.canUndoColors());
+        QVERIFY(!b.canRedoColors());
+        for (int i = 0; i < depth; ++i)
+            b.undoColors();  // queued in a row, each one builds on the one before
+        QTRY_VERIFY(!b.canUndoColors());
+        QCOMPARE(f12(), hex(1));
+        {
+            std::lock_guard lock(board.mutex);
+            QVERIFY((board.keyboard.colors[0x0d] == std::array<std::uint8_t, 3>{0x01, 0x00, 0x00}));
+        }
+        const int writes = board.writesOf(0x06, 0x00);
+        b.undoColors();  // nothing left: nothing sent
+        QTest::qWait(50);
+        QCOMPARE(board.writesOf(0x06, 0x00), writes);
+
+        // Redo walks forward again, in order.
+        QVERIFY(b.canRedoColors());
+        b.redoColors();
+        QTRY_COMPARE(f12(), hex(2));
+        b.redoColors();
+        QTRY_COMPARE(f12(), hex(3));
+
+        // A new change drops what was left to redo; Undo puts back what it replaced, on its keys only.
+        QVERIFY(b.setKeyColors({0x0d, 0x0c}, "#00ff00"));
+        QTRY_VERIFY(!b.canRedoColors());
+        QCOMPARE(f12(), QString("#00ff00"));
+        b.undoColors();
+        QTRY_COMPARE(f12(), hex(3));
+        QCOMPARE(b.keyColors().value("12").toString(), QString("#000000"));
+    }
+
+    void keyColorsAreSavedAndRestored()
+    {
+        FakeBoard board;
+        QTemporaryDir dir;
+        const QString file = dir.filePath("key-colors.ini");
+        Backend b(fakeSessions(board), dir.filePath("state.json"));
+        b.setColorBackupFile(file);
+        QTRY_VERIFY(b.colorsReady());
+        QVERIFY(!b.savedColorsDiffer());
+
+        // The first full read makes the copy; the app's own writes follow it.
+        QVERIFY(b.setKeyColors({0x0d, 0x0c}, "#0080ff"));
+        QTRY_COMPARE(b.keyColors().value("13").toString(), QString("#0080ff"));
+        QVERIFY(!b.savedColorsDiffer());
+        QVERIFY(QSettings(file, QSettings::IniFormat).value("profile1/colors").toString().contains("0d:0080ff"));
+
+        // The board loses its colours on its own: the read doesn't replace the copy.
+        {
+            std::lock_guard lock(board.mutex);
+            for (auto &[key, rgb] : board.keyboard.colors)
+                rgb = {0xff, 0xff, 0xff};
+        }
+        b.reload();
+        QTRY_COMPARE(b.keyColors().value("13").toString(), QString("#ffffff"));
+        QVERIFY(b.savedColorsDiffer());
+        QVERIFY(QSettings(file, QSettings::IniFormat).value("profile1/colors").toString().contains("0d:0080ff"));
+
+        // A new Backend (the app started again) finds the copy and sees the difference too.
+        {
+            Backend again(fakeSessions(board), dir.filePath("state.json"));
+            again.setColorBackupFile(file);
+            QTRY_VERIFY(again.colorsReady());
+            QVERIFY(again.savedColorsDiffer());
+        }
+
+        // Restore writes the copy back, through the same path as a change: undoable.
+        const int writes = board.writesOf(0x06, 0x00);
+        b.restoreSavedColors();
+        QTRY_VERIFY(!b.savedColorsDiffer());
+        QCOMPARE(b.keyColors().value("13").toString(), QString("#0080ff"));
+        QCOMPARE(b.keyColors().value("1").toString(), QString("#000000"));
+        QVERIFY(board.writesOf(0x06, 0x00) > writes);
+        {
+            std::lock_guard lock(board.mutex);
+            QVERIFY((board.keyboard.colors[0x0d] == std::array<std::uint8_t, 3>{0x00, 0x80, 0xff}));
+            QVERIFY((board.keyboard.colors[0x01] == std::array<std::uint8_t, 3>{0x00, 0x00, 0x00}));
+        }
+        QVERIFY(b.canUndoColors());
+
+        // Keep takes the board's colours as the copy instead.
+        {
+            std::lock_guard lock(board.mutex);
+            board.keyboard.colors[0x01] = {0x12, 0x34, 0x56};
+        }
+        b.reload();
+        QTRY_VERIFY(b.savedColorsDiffer());
+        const int before = board.writesOf(0x06, 0x00);
+        b.keepBoardColors();
+        QVERIFY(!b.savedColorsDiffer());
+        QVERIFY(QSettings(file, QSettings::IniFormat).value("profile1/colors").toString().contains("01:123456"));
+        QTest::qWait(50);
+        QCOMPARE(board.writesOf(0x06, 0x00), before);  // nothing sent
+    }
+
     void travelIsChangedAndUndone()
     {
         FakeBoard board;
