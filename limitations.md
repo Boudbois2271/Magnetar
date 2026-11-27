@@ -177,8 +177,9 @@ reflected in `akko-protocol.md`.
   the profile picker is disabled.
 - Travel page: per profile (checked 2026-11-26), read again on a profile switch.
 - Travel page: no "restore default" (the vendor app has none either; factory values aren't certain,
-  see Units) and no presets; Undo
-  covers the last change only. Switch model (`15 00`) and calibration aren't on the page.
+  see Units) and no presets. Undo walks back the last 20 changes and Redo walks forward again,
+  held in memory only and cleared on a profile switch; a new change drops what is left to redo.
+  Untried on the board. Switch model (`15 00`) and calibration aren't on the page.
 - Travel page: dead zones are sent 7 keys per frame (12 frames for all keys), each a single packet,
   the form checked on the board (all 83 keys, 2026-11-26). The vendor app sends one key per frame; a multi-packet `16 00` was
   never sent.

@@ -59,13 +59,19 @@ struct Snapshot {
     int travelProfile = -1;               // same, for the travel below
     std::vector<akko::KeyTravel> travel;  // all 83 keys, in keyReadOrder()
 
-    // The values the last travel change replaced, so it can be undone (one level).
+    // What each recent travel change replaced, oldest first, so they can be undone in turn: the
+    // part it changed and those keys' values before. Kept in memory only, at most
+    // kTravelUndoDepth entries (the oldest goes first).
     struct TravelUndo {
         int profile;
         akko::TravelPart part;
         std::vector<akko::KeyTravel> before;
     };
-    std::optional<TravelUndo> travelUndo;
+    static constexpr std::size_t kTravelUndoDepth = 20;
+    std::vector<TravelUndo> travelUndo;
+    // What each undo replaced, in the same form, so it can be redone; emptied by a new change.
+    // Same depth, same lifetime.
+    std::vector<TravelUndo> travelRedo;
 
     int advancedProfile = -1;                // same, for the advanced keys below
     std::vector<akko::AdvancedKey> advanced;  // in the board's list order

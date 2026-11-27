@@ -327,6 +327,40 @@ std::optional<TravelChange> parseChange(const QVariantMap &m)
     return c;
 }
 
+void pushTravel(std::vector<Snapshot::TravelUndo> &history, Snapshot::TravelUndo entry)
+{
+    history.push_back(std::move(entry));
+    if (history.size() > Snapshot::kTravelUndoDepth)
+        history.erase(history.begin());
+}
+
+// Undo and Redo: sends back the last entry of `from` and keeps what it replaced on `to`, so the
+// step can be reversed. The entry leaves `from` only once the write worked: a failed step can
+// simply be tried again.
+void stepTravel(akko::Keyboard &kb, Snapshot &s, std::vector<Snapshot::TravelUndo> &from,
+                std::vector<Snapshot::TravelUndo> &to)
+{
+    const int profile = kb.profile();
+    if (from.empty() || from.back().profile != profile)
+        return;
+    if (s.travelProfile != profile) {
+        s.travel = kb.readTravel();
+        s.travelProfile = profile;
+    }
+    const auto entry = from.back();
+    Snapshot::TravelUndo reverse{profile, entry.part, {}};
+    for (const auto &t : s.travel)  // in keyReadOrder(), like the change itself
+        if (std::any_of(entry.before.begin(), entry.before.end(), [&](const auto &b) { return b.key == t.key; }))
+            reverse.before.push_back(t);
+    const auto back = kb.setTravel(entry.part, entry.before);
+    for (auto &t : s.travel)
+        for (const auto &b : back)
+            if (t.key == b.key)
+                t = b;
+    from.pop_back();
+    pushTravel(to, std::move(reverse));
+}
+
 }  // namespace
 
 QVariantMap Backend::travelLimits() const
@@ -371,7 +405,8 @@ bool Backend::changeTravel(const QVariantList &keys, const QVariantMap &change)
                 c.apply(after.back());
             }
         // Kept before writing: if the write fails halfway, Undo can still put the old values back.
-        s.travelUndo = Snapshot::TravelUndo{profile, c.part, before};
+        pushTravel(s.travelUndo, {profile, c.part, before});
+        s.travelRedo.clear();
         const auto back = kb.setTravel(c.part, after);
         for (auto &t : s.travel)
             for (const auto &b : back)
@@ -383,17 +418,12 @@ bool Backend::changeTravel(const QVariantList &keys, const QVariantMap &change)
 
 void Backend::undoTravel()
 {
-    post({}, [](akko::Keyboard &kb, Snapshot &s) {
-        if (!s.travelUndo || s.travelUndo->profile != kb.profile())
-            return;
-        const auto undo = *s.travelUndo;
-        s.travelUndo.reset();
-        const auto back = kb.setTravel(undo.part, undo.before);
-        for (auto &t : s.travel)
-            for (const auto &b : back)
-                if (t.key == b.key)
-                    t = b;
-    });
+    post({}, [](akko::Keyboard &kb, Snapshot &s) { stepTravel(kb, s, s.travelUndo, s.travelRedo); });
+}
+
+void Backend::redoTravel()
+{
+    post({}, [](akko::Keyboard &kb, Snapshot &s) { stepTravel(kb, s, s.travelRedo, s.travelUndo); });
 }
 
 // ---- advanced keys ---------------------------------------------------------

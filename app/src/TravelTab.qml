@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Keys page, Travel tab: the actuation point, Rapid Trigger and dead zones of the selected keys.
 // Every value shown is what the keyboard read back; a change is sent when a slider is let go (or
-// a value typed), and the last one can be undone (the page's Undo).
+// a value typed), and the last 20 can be undone and redone (the page's Undo and Redo).
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material

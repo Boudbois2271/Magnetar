@@ -169,8 +169,10 @@ void DeviceWorker::loop()
                 s.macros = kb.readMacros();
                 s.macrosProfile = s.profile;
             }
-            if (s.travelUndo && s.travelUndo->profile != s.profile)
-                s.travelUndo.reset();
+            if (!s.travelUndo.empty() && s.travelUndo.back().profile != s.profile)
+                s.travelUndo.clear();
+            if (!s.travelRedo.empty() && s.travelRedo.back().profile != s.profile)
+                s.travelRedo.clear();
             if (!s.advancedUndo.empty() && s.advancedUndo.back().profile != s.profile)
                 s.advancedUndo.clear();
             if (!s.advancedRedo.empty() && s.advancedRedo.back().profile != s.profile)

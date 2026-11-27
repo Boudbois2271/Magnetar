@@ -125,14 +125,25 @@ Item {
                 TabButton { objectName: "keysTab_2"; text: qsTr("Advanced"); width: implicitWidth; FocusRing {} }
             }
             Item { Layout.fillWidth: true }
-            IconButton {
-                objectName: "undoTravel"
+            RowLayout {
                 visible: page.tab === 1
-                iconName: "undo-2"
-                iconOnly: frame.width < 640 * ui.unit
-                text: qsTr("Undo last change")
-                enabled: backend.canUndoTravel
-                onClicked: backend.undoTravel()
+                spacing: 8 * ui.unit
+                IconButton {
+                    objectName: "undoTravel"
+                    iconName: "undo-2"
+                    iconOnly: frame.width < 640 * ui.unit
+                    text: qsTr("Undo last change")
+                    enabled: backend.canUndoTravel
+                    onClicked: backend.undoTravel()
+                }
+                IconButton {
+                    objectName: "redoTravel"
+                    iconName: "redo-2"
+                    iconOnly: frame.width < 640 * ui.unit
+                    text: qsTr("Redo")
+                    enabled: backend.canRedoTravel
+                    onClicked: backend.redoTravel()
+                }
             }
             // Undo and Redo sit together: one pair, closer than the header's other items.
             RowLayout {

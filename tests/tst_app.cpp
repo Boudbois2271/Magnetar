@@ -807,11 +807,15 @@ private slots:
         QVERIFY(f12().value("rapidTrigger").toBool());
         QCOMPARE(f12().value("press").toDouble(), 0.17);
 
-        // Undo puts back the values from before the last change only.
+        // Undo puts back the values from before the last change only; Redo sends it again.
         b.undoTravel();
         QTRY_COMPARE(f12().value("release").toDouble(), 0.005);
         QVERIFY(f12().value("rapidTrigger").toBool());
-        QTRY_VERIFY(!b.canUndoTravel());
+        QVERIFY(b.canUndoTravel());
+        QVERIFY(b.canRedoTravel());
+        b.redoTravel();
+        QTRY_COMPARE(f12().value("release").toDouble(), 0.285);
+        QVERIFY(!b.canRedoTravel());
 
         // Dead zones: up to 7 keys per 16 00 frame.
         const int before = board.writesOf(0x16, 0x00);
@@ -827,6 +831,62 @@ private slots:
         QVERIFY(!b.changeTravel({0x7f}, {{"actuation", 1.0}}));               // no such key
         QVERIFY(!b.changeTravel({}, {{"actuation", 1.0}}));
         QVERIFY(!b.changeTravel({0x0d}, {{"colour", 1.0}}));
+    }
+
+    void travelUndoHistory()
+    {
+        FakeBoard board;
+        QTemporaryDir dir;
+        Backend b(fakeSessions(board), dir.filePath("state.json"));
+        QTRY_VERIFY(b.travelReady());
+        QVERIFY(!b.canUndoTravel());
+        QVERIFY(!b.canRedoTravel());
+        auto act = [&](int key) { return b.travel().value(QString::number(key)).toMap().value("actuation").toDouble(); };
+        auto mm = [](int i) { return (1000 + 100 * i) / 1000.0; };  // as the page rounds them
+
+        // One more change than the history holds: undoing all the way back stops at the oldest
+        // change's value, not at the value from before it.
+        const int depth = int(Snapshot::kTravelUndoDepth);
+        for (int i = 0; i <= depth; ++i)
+            QVERIFY(b.changeTravel({0x0d}, {{"actuation", mm(i)}}));
+        QTRY_COMPARE(act(0x0d), mm(depth));
+        for (int i = 0; i < depth; ++i)
+            b.undoTravel();  // queued in a row, each one builds on the one before
+        QTRY_VERIFY(!b.canUndoTravel());
+        QCOMPARE(act(0x0d), mm(0));
+        const int writes = board.writesOf(0x13, 0x00);
+        b.undoTravel();
+        QTest::qWait(50);
+        QCOMPARE(board.writesOf(0x13, 0x00), writes);
+
+        // Redo walks forward again, in order, up to the last change.
+        QVERIFY(b.canRedoTravel());
+        b.redoTravel();
+        QTRY_COMPARE(act(0x0d), mm(1));
+        for (int i = 1; i < depth; ++i)
+            b.redoTravel();
+        QTRY_VERIFY(!b.canRedoTravel());
+        QCOMPARE(act(0x0d), mm(depth));
+
+        // Each step puts back only the part it changed, on its own keys.
+        QVERIFY(b.changeTravel({0x0d, 0x0c}, {{"rapidTrigger", true}}));
+        QTRY_VERIFY(b.travel().value("12").toMap().value("rapidTrigger").toBool());
+        b.undoTravel();
+        QTRY_VERIFY(!b.travel().value("12").toMap().value("rapidTrigger").toBool());
+        QCOMPARE(act(0x0d), mm(depth));
+
+        // A new change after an undo drops what was left to redo.
+        QVERIFY(b.canRedoTravel());
+        QVERIFY(b.changeTravel({0x0c}, {{"actuation", 2.0}}));
+        QTRY_COMPARE(act(0x0c), 2.0);
+        QVERIFY(!b.canRedoTravel());
+
+        // A profile switch empties both lists.
+        b.undoTravel();
+        QTRY_VERIFY(b.canRedoTravel());
+        b.setProfile(2);
+        QTRY_VERIFY(!b.canUndoTravel());
+        QTRY_VERIFY(!b.canRedoTravel());
     }
 
     void advancedKeysAreSavedAndRemoved()
@@ -2905,9 +2965,15 @@ private slots:
         QTest::qWait(100);
         QCOMPARE(w.board.writesOf(0x13, 0x00), 1);
 
-        // Undo from the tab.
+        // Undo and Redo from the tab.
         auto *undo = w.item("undoTravel");
         QTRY_VERIFY(undo->property("enabled").toBool());
+        QMetaObject::invokeMethod(undo, "clicked");
+        QTRY_COMPARE(w.cap(0x0d), QString("0.60"));
+        auto *redo = w.item("redoTravel");
+        QTRY_VERIFY(redo->property("enabled").toBool());
+        QMetaObject::invokeMethod(redo, "clicked");
+        QTRY_COMPARE(w.cap(0x0d), QString("0.42"));
         QMetaObject::invokeMethod(undo, "clicked");
         QTRY_COMPARE(w.cap(0x0d), QString("0.60"));
 

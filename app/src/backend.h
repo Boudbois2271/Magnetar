@@ -58,6 +58,7 @@ class Backend : public QObject {
     Q_PROPERTY(QVariantMap travel READ travel NOTIFY stateChanged)
     Q_PROPERTY(QVariantMap travelLimits READ travelLimits CONSTANT)
     Q_PROPERTY(bool canUndoTravel READ canUndoTravel NOTIFY stateChanged)
+    Q_PROPERTY(bool canRedoTravel READ canRedoTravel NOTIFY stateChanged)
     // Advanced keys page: one record per advanced key (see advancedKeys()), and the editors' limits.
     Q_PROPERTY(bool advancedReady READ advancedReady NOTIFY stateChanged)
     Q_PROPERTY(QVariantList advancedKeys READ advancedKeys NOTIFY stateChanged)
@@ -124,7 +125,8 @@ public:
     bool travelReady() const { return m_state.travelProfile >= 0; }
     QVariantMap travel() const { return m_travel; }
     QVariantMap travelLimits() const;  // min/max in mm for the page's sliders, and the step
-    bool canUndoTravel() const { return m_state.travelUndo.has_value(); }
+    bool canUndoTravel() const { return !m_state.travelUndo.empty(); }
+    bool canRedoTravel() const { return !m_state.travelRedo.empty(); }
 
     // Advanced keys of the active profile, as read from the board. Each record: {type: "toggle" |
     // "modTap" | "dks" | "socd" | "multiPoint" | "release", key, and by type: action (Toggle,
@@ -205,7 +207,11 @@ public:
     // or {deadZones, deadTop, deadBottom}. Turning Rapid Trigger on for a key at 0 / 0 gives it
     // 0.005 / 0.005, as the vendor app does. False, and nothing sent, if it isn't valid.
     Q_INVOKABLE bool changeTravel(const QVariantList &keys, const QVariantMap &change);
-    Q_INVOKABLE void undoTravel();  // puts back what the last change replaced
+    // Puts back what the last change still in the history replaced. Called again, the one before.
+    Q_INVOKABLE void undoTravel();
+    // Sends back what the last Undo took away, the most recent first. A new change drops what is
+    // left to redo.
+    Q_INVOKABLE void redoTravel();
 
     // True when the record (same shape as advancedKeys) can be saved.
     Q_INVOKABLE bool advancedValid(const QVariantMap &record) const;
