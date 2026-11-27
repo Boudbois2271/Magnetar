@@ -57,9 +57,10 @@ int main(int argc, char *argv[])
     // backend goes.
     MuralController mural(backend, settings);
 
-    // Keycap labels in the desktop's layout, read once at start.
+    // Keycap labels in the desktop's layout, read at start, then following a layout switch.
     KeyboardLayout keyLayout;
     keyLayout.loadSystem();
+    keyLayout.follow();
 
     QQmlApplicationEngine engine;
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);

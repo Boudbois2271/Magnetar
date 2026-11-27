@@ -29,8 +29,10 @@ reflected in `akko-protocol.md`.
   by eye (1–3 s; about 4 s on video after a kill, 2026-11-25), and there is no stop command, so
   after another effect is picked or the app quits the board keeps the last frame that long before its own effect comes back; frames more than 6 packets long can't happen (83 LEDs × 4 B at most). Between
   ~1 s streaming sessions the board gets no frames for ~60 ms (longer while an action runs), far
-  under that fallback. Audio comes from `@DEFAULT_MONITOR@`, resolved when capture opens:
-  changing the default output while it runs is not followed until it is turned off and on.
+  under that fallback. Audio comes from `@DEFAULT_MONITOR@`, resolved when capture opens; a
+  change of default output (server event, libpulse subscribe) reopens it on the new one. Only
+  checked live without a change (opens, stops, no spurious reopen): switching the default output
+  while it runs is untried on the desktop.
   The board shows Mural frames as sent, ignoring its brightness: the app scales the colours by
   the board's brightness itself (linearly; the board's own curve for effects is not known).
   The Visualiser background has its own brightness on the same 0–20 scale, also linear and not
@@ -193,10 +195,14 @@ reflected in `akko-protocol.md`.
 - Keys page: "Reset … layer to factory" (`11 LL`, then the layer read again) is offered on Default and
   Fn only (Fn1's wasn't captured), untried on the board. It resets at once, no confirmation; undone
   only by setting the keys again. Per-key "Restore default" uses the factory table in `core/keymap.cpp`.
-- Keycap labels follow the desktop's layout (Wayland compositor keymap, else `XKB_DEFAULT_LAYOUT`),
-  read once at start, first layout group only: switching layouts while the app is open, or a
-  second group, isn't followed. X11 sessions without those variables keep the US names. Only
-  the typing keys change; Enter, F1, arrows… keep their names. The CLI stays on US names.
+- Keycap labels follow the desktop's layout (Wayland compositor keymap, else `XKB_DEFAULT_LAYOUT`,
+  first group), read at start. On Qt's Wayland platform the app then follows a new keymap and the
+  active group (`wl_keyboard.modifiers`, sent only while Magnetar has keyboard focus: a switch made
+  in another window shows when Magnetar gets focus back). Until the first focus, a second group
+  active at start shows as the first. Seen live: the compositor's keymap reaches the app's own
+  `wl_keyboard`; a layout switch is untried on the desktop. X11/XWayland keeps what it read at
+  start, and sessions without those variables keep the US names. Only the typing keys change;
+  Enter, F1, arrows… keep their names. The CLI stays on US names.
 - Keys page: keycap legends fit whole from the app's minimum window size up (the drawing never
   goes under 560 px at 14 px text). In a window tiled narrower than that (a third of a 1080p
   screen) the longest 1u names ("Échap") can still be cut; no window rule forces the
