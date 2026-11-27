@@ -37,8 +37,9 @@ reflected in `akko-protocol.md`.
   checked against how bright the board's own effects look at that level; it goes dark only with
   the lights off. Unverified on the board as of 2026-11-26.
   The spectrum curve over the app's drawings (Lighting, Mural) was checked in offscreen
-  screenshots and tests only, not yet in the running app: how smooth it looks at 20 updates a
-  second is unverified (2026-11-26).
+  screenshots and tests only, not yet in the running app. It eases toward each spectrum every
+  screen frame (FrameAnimation); how smooth that looks, and what it costs at 144 Hz, is
+  unverified (2026-11-27).
   Visualiser is an app effect, not the board's: `akkoctl` and the bar widget show the board's own
   effect underneath while it runs, and setting an effect there doesn't stop it.
 - **DKS stage bits** (`02` down, `04` hold, `08` up) fit five captured cases (captures 10, 11).
