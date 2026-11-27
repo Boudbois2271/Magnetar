@@ -142,7 +142,9 @@ public:
     std::vector<KeyColor> setColors(std::span<const KeyColor> keys);
 
     // Advanced keys of the active profile. advancedKeyList: 92 00 with no key, the IDs of the
-    // keys that have one (both keys of a SOCD pair). readAdvanced: 92 00 with one key; type
+    // keys that have one (both keys of a SOCD pair). Past 28 IDs the rest is asked for in
+    // packets, like the vendor app; if those don't add up, every other key is read on its own
+    // (92 00 key), and a count that doesn't match the list's throws. readAdvanced: 92 00 with one key; type
     // None when it has none. readAdvancedKeys: both, like the vendor app, one record per
     // advanced key (a SOCD pair once), in list order.
     std::vector<std::uint16_t> advancedKeyList();
@@ -204,6 +206,9 @@ public:
                      const std::function<bool(std::vector<KeyColor> &)> &nextColors);
 
 private:
+    // advancedKeyList(); records already read on the way (per-key reads past 28) go in found.
+    std::vector<std::uint16_t> listAdvanced(std::vector<AdvancedKey> &found);
+
     // Sends 12 00 type 00 for each key that has an advanced key, and for the other key of a
     // SOCD pair it is part of.
     void clearKeys(std::span<const std::uint16_t> keys, const std::vector<AdvancedKey> &current);

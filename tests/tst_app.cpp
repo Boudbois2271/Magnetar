@@ -890,6 +890,21 @@ private slots:
         QTRY_VERIFY(!b.canRedoTravel());
     }
 
+    void advancedKeysPast28AreAllShown()
+    {
+        // The board's list answer holds 28 IDs; the rest come from per-key reads.
+        FakeBoard board;
+        for (std::size_t i = 0; i < 40; ++i) {
+            AdvancedKey a = makeAdvanced(AdvancedType::Release, keyReadOrder()[i]);
+            a.action = Action{0x00, 0x00, 0x00, 0x04};
+            board.keyboard.advanced[a.key] = {0x06, encodeAdvanced(a)};
+        }
+        QTemporaryDir dir;
+        Backend b(fakeSessions(board), dir.filePath("state.json"));
+        QTRY_VERIFY(b.advancedReady());
+        QCOMPARE(b.advancedKeys().size(), 40);
+    }
+
     void advancedKeysAreSavedAndRemoved()
     {
         FakeBoard board;

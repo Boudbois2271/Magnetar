@@ -82,6 +82,7 @@ struct FakeKeyboard {
     // Advanced keys: key → (type, payload as written). A SOCD pair is stored on both keys.
     std::map<std::uint16_t, std::pair<std::uint8_t, Bytes>> advanced;
     bool ignoreAdvancedWrites = false;  // echoes 12 00 but keeps the old records
+    bool listPacketsRepeat = false;     // 92 00 list packets 1.. answer packet 0's IDs again
     Bytes macros;                       // the macro blob, empty = no macros (reads ff ff)
     bool ignoreMacroWrites = false;     // echoes 05 00 but keeps the old blob
     Bytes macroIncoming;                // 05 00 packets gathered until the last one
@@ -182,10 +183,21 @@ struct FakeKeyboard {
         std::copy_n(w.begin(), 6, r.begin());
         std::size_t at = 7;
         if (w[6] == 0) {
+            // Like the board: packet 0's len counts every ID, but only 28 fit in a frame; packet
+            // ii carries the next 28 (as in akko-capture6b.txt), unless listPacketsRepeat.
+            const std::size_t skip = listPacketsRepeat ? 0 : 28 * std::size_t(w[5]);
+            std::size_t n = 0;
             for (const auto &[id, rec] : advanced) {
-                r[at++] = static_cast<std::uint8_t>(id >> 8);
-                r[at++] = static_cast<std::uint8_t>(id & 0xFF);
+                if (n++ < skip)
+                    continue;
+                if (at + 2 <= 7 + kMaxPayload) {
+                    r[at] = static_cast<std::uint8_t>(id >> 8);
+                    r[at + 1] = static_cast<std::uint8_t>(id & 0xFF);
+                }
+                at += 2;
             }
+            if (w[5] != 0)
+                at = std::min(at, 7 + kMaxPayload);
         } else {
             const std::uint16_t id = static_cast<std::uint16_t>(w[7] << 8 | w[8]);
             const auto found = advanced.find(id);

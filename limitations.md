@@ -117,10 +117,11 @@ reflected in `akko-protocol.md`.
 - Keys page: editing many keys at once (one action, one advanced function on each, Remove on several)
   was used on the board for Nothing / Restore default on three keys (2026-11-25); the rest is
   tested against the fake keyboard only.
-- **Advanced keys past 28 (bug)**: the board keeps one on every key (80 tried, 2026-11-25), but
-  the `92 00` list reply is one frame: its len goes past 56 (`a0` for 80 keys) while only 28 IDs
-  fit. Magnetar trusts the list, so with more than 28 it can't show, verify or remove the rest
-  (writes past the 28th report "kept another advanced key"). Not fixed yet.
+- Advanced keys past 28: the `92 00` list answer is one frame whose len counts every ID (`a0` for
+  80 keys) while only 28 fit. The core asks for the rest in packets as the vendor app does
+  (`92 00 00 nn ii`, seen only on a 108-ID layout table in `akko-capture6b.txt`); if they don't add
+  up, it reads each other key on its own and throws if the count differs. Fake device only: not
+  yet run on the board with more than 28 advanced keys.
 - Advanced keys: Toggle (holds the action until the next tap), Multi-Point, Release and DKS were
   used from the page on the board (2026-11-25); Mod-Tap, SOCD and the clear were sent by the core
   and read back (2026-11-21).

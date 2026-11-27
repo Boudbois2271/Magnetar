@@ -232,12 +232,21 @@ Read: `92 00` with no key (`pkt_count 1`, len 0) → the IDs (u16) of the keys t
 both keys of a SOCD pair; empty when none (captures 2, 10, 11). `92 00` with `key` → the type in the arg
 byte and the same payload as the write; a key with none answers arg `00` and just its key. Magnetar
 reads both like that (`core/`; checked on the board 2026-11-21, see above).
-In `akko-capture.txt` (the oldest, 2026-10-03) the list read answered 4 packets (216 B) of what looks
-like the physical layout: column-major, 6 rows × 18 cols, 0 = no key. Later captures never did;
-Magnetar asks for any extra packets and skips IDs that aren't keys.
 The list answer always says `pkt_count 01`, but its len counts every ID: `38` (56) at 28 keys, `3a`
-at 29, `a0` at 80 (2026-11-25). Only the first 28 IDs fit in the frame, and how to get the rest is
-unknown; per-key reads see all of them.
+at 29, `a0` at 80 (2026-11-25). Only the first 28 IDs fit in the frame.
+SEEN: the vendor app gets the rest in packets. In `akko-capture6b.txt` (after mark "Polling Rate:
+click 500Hz", the app reconnecting) the list answered `92 00 00 01 00 d8` (108 IDs); the app sent
+`92 00 00 04 01`, `… 04 02`, `… 04 03` (count = ceil(len / 56), empty payload) and each answer echoed
+count and index and carried the next IDs, lens `38 38 30` (56 + 56 + 56 + 48 = 216). `akko-capture.txt`
+(2026-10-03) shows the same exchange. Those 108 IDs were a layout table (column-major 6 × 18, 0 = no
+key, every key once) while each key's own read answered "none": not a real list, so packets past 28
+*advanced keys* are still a GUESS (proving it needs > 28 of them, i.e. writes). Our own reads
+(2026-11-27, profile 0, no advanced key): `92 00 00 nn ii` with count/index `01/01`, `02/00`, `02/01`,
+`03/01`, `03/02`, `04/01` each answered one frame with count and index echoed and len `00`.
+Magnetar asks for the packets like the vendor app, checks that their lens add up to the list's and
+that no ID repeats; otherwise it reads each key the first packet didn't show with `92 00 key` and
+refuses a total that differs from len / 2 (`core/`, `advancedListPast28*` tests; not yet run on the
+board with more than 28).
 
 ### Per-key travel (Parameter Settings → Actuation Settings)
 Source: `akko-capture3.txt` (2026-11-18). Test key F12 = `0d`. Writes are echoed, then the web app
