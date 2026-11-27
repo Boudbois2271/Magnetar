@@ -3,7 +3,8 @@
 // keys: band b sits over the board where the visualiser centres it (layout x 2 to 64, quarter key
 // widths), and a height of 1 reaches the top row, as in Visualiser::colors(). A line in the
 // theme's text colour with a thin halo in its background colour, so it reads over any key colour.
-// Drawn only; nothing is sent. Fill the view with it (anchors.fill: the view).
+// It moves every screen frame, easing toward the newest spectrum, so it glides instead of
+// jumping with each one. Drawn only; nothing is sent. Fill the view with it (anchors.fill: the view).
 import QtQuick
 import QtQuick.Shapes
 
@@ -61,7 +62,30 @@ Shape {
         out.push(toPoint(view.columns, ys[n - 1]))
         return out
     }
-    readonly property var path: points(levels.map(Number))
+    // What is drawn: the levels, eased toward each frame. A step covers 63 % of the way to the
+    // levels in `ease` seconds, whatever the screen's refresh rate.
+    property var shown: []
+    readonly property real ease: 0.03
+    onLevelsChanged: if (levels.length < 2) shown = []
+    FrameAnimation {
+        running: curve.visible
+        onTriggered: {
+            const target = curve.levels.map(Number)
+            const from = curve.shown.length === target.length ? curve.shown : target.map(() => 0)
+            const k = 1 - Math.exp(-Math.min(frameTime, 0.1) / curve.ease)
+            let moved = from !== curve.shown
+            const next = from.map((v, i) => {
+                const d = target[i] - v
+                if (Math.abs(d) < 0.0005)
+                    return target[i]
+                moved = true
+                return v + d * k
+            })
+            if (moved)
+                curve.shown = next
+        }
+    }
+    readonly property var path: points(shown)
 
     visible: levels.length > 1
     z: 1  // over the caps

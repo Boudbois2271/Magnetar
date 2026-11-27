@@ -36,7 +36,8 @@ class MuralController : public QObject {
     // What is being sent: key id (string) → "#rrggbb", every key while on, empty while off.
     Q_PROPERTY(QVariantMap colors READ colors NOTIFY colorsChanged)
     // The spectrum the bars come from: Visualiser::kBands heights, 0…1 (1 = all six rows), low
-    // notes first; empty while off. Not dimmed by the board's brightness.
+    // notes first; empty while off. Not dimmed by the board's brightness. Follows every new
+    // spectrum (~47 a second), not the preview's tick.
     Q_PROPERTY(QVariantList levels READ levels NOTIFY levelsChanged)
     // The app draws that spectrum as a curve over its keyboard drawings (nothing sent).
     Q_PROPERTY(bool curve READ curve WRITE setCurve NOTIFY settingsChanged)
@@ -80,6 +81,7 @@ private:
     void apply();  // starts or stops capture and streaming to match m_on
     void changed();  // stores the settings and hands them to the visualiser
     void tick();
+    void updateLevels();  // the visualiser's levels into m_levels
     void followBoard();  // the board's brightness into the colours
 
     Backend &m_backend;

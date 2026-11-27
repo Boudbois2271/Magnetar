@@ -2696,6 +2696,16 @@ private slots:
         auto *curveSwitch = w.item("curveSwitch");
         QVERIFY(curveSwitch->isVisible() && curveSwitch->property("checked").toBool());
         QTRY_VERIFY(curve->isVisible());
+        // It eases toward the levels, frame by frame, until it reaches them.
+        QTRY_COMPARE(curve->property("shown").toList().size(), qsizetype(Visualiser::kBands));
+        const auto reached = [&] {
+            const auto shown = curve->property("shown").toList(), levels = w.mural.levels();
+            for (qsizetype i = 0; i < levels.size(); ++i)
+                if (std::abs(shown[i].toDouble() - levels[i].toDouble()) > 0.01)
+                    return false;
+            return true;
+        };
+        QTRY_VERIFY(reached());
         const auto path = curve->property("path").toList();
         QCOMPARE(path.size(), (Visualiser::kBands - 1) * 8 + 3);
         QCOMPARE(path.first().toPointF().x(), preview->property("inset").toReal());

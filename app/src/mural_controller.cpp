@@ -20,12 +20,13 @@ struct MuralController::Shared {
     unsigned sequence = 1;  // bumped whenever colors change
     clock::time_point lastSamples = clock::now();
 
-    void feed(std::span<const float> samples)  // mutex held
+    bool feed(std::span<const float> samples)  // mutex held; true when a new spectrum came out
     {
-        if (visualiser.feed(samples)) {
-            colors = visualiser.colors();
-            ++sequence;
-        }
+        if (!visualiser.feed(samples))
+            return false;
+        colors = visualiser.colors();
+        ++sequence;
+        return true;
     }
 };
 
@@ -200,10 +201,16 @@ void MuralController::apply()
     }
     const auto shared = m_shared;
     m_capture = m_audio(
-        [shared](std::span<const float> samples) {
-            std::lock_guard lock(shared->mutex);
-            shared->lastSamples = Shared::clock::now();
-            shared->feed(samples);
+        [this, shared](std::span<const float> samples) {
+            bool fresh;
+            {
+                std::lock_guard lock(shared->mutex);
+                shared->lastSamples = Shared::clock::now();
+                fresh = shared->feed(samples);
+            }
+            // Every spectrum to the page (~47 a second), so its curve misses none.
+            if (fresh)
+                QMetaObject::invokeMethod(this, [this] { updateLevels(); }, Qt::QueuedConnection);
         },
         [this](bool hearing) {
             QMetaObject::invokeMethod(this, [this, hearing] {
@@ -222,26 +229,39 @@ void MuralController::apply()
     tick();
 }
 
-void MuralController::tick()
+void MuralController::updateLevels()
 {
-    std::vector<akko::KeyColor> colors;
+    if (!m_on)
+        return;
     QVariantList levels;
     {
         std::lock_guard lock(m_shared->mutex);
-        // No samples lately (a suspended output sends none): that is silence, let the bars fall.
-        const auto now = Shared::clock::now();
-        if (now - m_shared->lastSamples > std::chrono::milliseconds(kSilentAfterMs))
-            m_shared->feed(std::vector<float>(Visualiser::kRate * kTickMs / 1000));
-        if (m_shared->sequence == m_shown && !m_colors.isEmpty())
-            return;
-        m_shown = m_shared->sequence;
-        colors = m_shared->colors;
         for (const double level : m_shared->visualiser.levels())
             levels.append(level);
     }
     if (levels != m_levels) {
         m_levels = levels;
         emit levelsChanged();
+    }
+}
+
+void MuralController::tick()
+{
+    {
+        std::lock_guard lock(m_shared->mutex);
+        // No samples lately (a suspended output sends none): that is silence, let the bars fall.
+        const auto now = Shared::clock::now();
+        if (now - m_shared->lastSamples > std::chrono::milliseconds(kSilentAfterMs))
+            m_shared->feed(std::vector<float>(Visualiser::kRate * kTickMs / 1000));
+    }
+    updateLevels();
+    std::vector<akko::KeyColor> colors;
+    {
+        std::lock_guard lock(m_shared->mutex);
+        if (m_shared->sequence == m_shown && !m_colors.isEmpty())
+            return;
+        m_shown = m_shared->sequence;
+        colors = m_shared->colors;
     }
     QVariantMap map;
     for (const auto &c : colors)
