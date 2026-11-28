@@ -59,7 +59,8 @@ reflected in `akko-protocol.md`.
   `08 09 nn` (select effect) is not in the vendor's list; seen on the board only as the factory Fn keys.
 - **Layer reset** `11 LL` payload `01`: SEEN on Default, Fn and Fn1 (`akko-capture14.txt`). The Fn read
   after it matches our factory Fn table (`tests/fixtures/vendor-actions.txt`). Fn1's reset was captured
-  on an unmodified layer, so its effect wasn't seen; Magnetar doesn't offer it yet.
+  on an unmodified layer, so its effect wasn't seen; the read after it matches our factory Fn1
+  table (a copy of Default). Magnetar offers it; not yet used on the board.
 - **Key calibration**: Finish (`94 04`) is understood, but the stored bottom of F12 after a full
   press (2225) is not exactly the lowest `94 02` min seen (2204). The bit-15 flag in `94 02` is a
   unknown (not "reached bottom": it is set on untouched keys too). Bottom drift between sessions is
@@ -212,8 +213,8 @@ reflected in `akko-protocol.md`.
   "Lighting control". The vendor's 15 lighting actions, mouse back/forward and media keys are
   offered (Lighting, Mouse, Media), used on the board (Ilan, by 2026-11-28); Fn+Left/Right show the vendor's swapped
   "Direction right"/"Direction left".
-- Keys page: "Reset … layer to factory" (`11 LL`, then the layer read again) is offered on Default and
-  Fn only (Fn1's `11 02` is now SEEN, not yet offered), used on the board (Ilan, by 2026-11-28). It resets at once, no confirmation; undone
+- Keys page: "Reset … layer to factory" (`11 LL`, then the layer read again) is offered on all three
+  layers; Default and Fn used on the board (Ilan, by 2026-11-28), Fn1 (`11 02`, `akko-capture14.txt`) not yet. It resets at once, no confirmation; undone
   only by setting the keys again. Per-key "Restore default" uses the factory table in `core/keymap.cpp`.
 - Keycap labels follow the desktop's layout (Wayland compositor keymap, else `XKB_DEFAULT_LAYOUT`,
   first group), read at start. On Qt's Wayland platform the app then follows a new keymap and the

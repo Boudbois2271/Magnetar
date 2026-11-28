@@ -2473,10 +2473,15 @@ private slots:
         QVERIFY(w.board.writesOf(0x83, 0x01) >= reads + 10);
         QTRY_VERIFY(!reset->property("enabled").toBool());
         QCOMPARE(w.backend.keymap()[0].toMap().value("99").toMap().value("code").toString(), QString("00 00 00 05"));
-        // Fn1's reset wasn't captured: no button, and the backend refuses it.
+        // Fn1 resets the same way (11 02); no other layer is accepted.
         tab->setProperty("activeLayer", 2);
-        QVERIFY(!reset->isVisible());
-        QVERIFY(!w.backend.resetLayer(2));
+        QVERIFY(reset->isVisible());
+        QMetaObject::invokeMethod(tab, "assign", Q_ARG(QVariant, w.backend.keyCode(0x04)));
+        QTRY_VERIFY(reset->property("enabled").toBool());
+        QMetaObject::invokeMethod(reset, "clicked");
+        QTRY_COMPARE(w.board.writesOf(0x11, 0x02), 1);
+        QTRY_VERIFY(!reset->property("enabled").toBool());
+        QVERIFY(!w.backend.resetLayer(3));
         QVERIFY2(w.warnings.isEmpty(), qPrintable(w.warningText()));
     }
 

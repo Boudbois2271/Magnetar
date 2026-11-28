@@ -611,12 +611,32 @@ private slots:
                          qPrintable(QString::number(id, 16)));
             }
 
-        // Default resets the same way; Fn1 wasn't captured, so nothing is sent.
+        // Default resets the same way.
         kb.resetLayer(0);
         QCOMPARE(t.written[11][1], std::uint8_t(0x11));
         QCOMPARE(t.written[11][2], std::uint8_t(0x00));
-        const auto sent = t.written.size();
-        QVERIFY_THROWS_EXCEPTION(Error, kb.resetLayer(2));
+
+        // Fn1 too (akko-capture14.txt mark 1): 11 02 then the 10 packets of 83 02.
+        auto sent = t.written.size();
+        const auto fn1 = kb.resetLayer(2);
+        const auto fn1Reset = fixtureSection("vendor-actions.txt", "fn1-reset");
+        const auto fn1Reads = fixtureSection("vendor-actions.txt", "fn1-factory-read");
+        QCOMPARE(t.written.size(), sent + 1 + fn1Reads.size());
+        QCOMPARE(Bytes(t.written[sent].begin() + 1, t.written[sent].end()), fn1Reset[0]);
+        for (std::size_t i = 0; i < fn1Reads.size(); ++i)
+            QCOMPARE(Bytes(t.written[sent + 1 + i].begin() + 1, t.written[sent + 1 + i].end()), fn1Reads[i]);
+        QCOMPARE(fn1.size(), std::size_t(kKeyCount));
+        // The board's factory Fn1 layer is our factory table for it (the Default one).
+        for (const auto &r : fixtureSection("vendor-actions.txt", "fn1-factory-read-answers"))
+            for (std::size_t at = 6; at + 6 <= std::size_t(6) + r[5]; at += 6) {
+                const auto id = static_cast<std::uint16_t>(r[at] << 8 | r[at + 1]);
+                QVERIFY2(Action({r[at + 2], r[at + 3], r[at + 4], r[at + 5]}) == factoryAction(2, id),
+                         qPrintable(QString::number(id, 16)));
+            }
+
+        // No other layer: nothing is sent.
+        sent = t.written.size();
+        QVERIFY_THROWS_EXCEPTION(Error, kb.resetLayer(3));
         QCOMPARE(t.written.size(), sent);
     }
 

@@ -256,11 +256,11 @@ Item {
                                 currentIndex: actionTab.activeLayer
                                 onActivated: (index) => actionTab.activeLayer = index
                             },
-                            // The whole layer at once, as the vendor app does (11 LL); Fn1's
-                            // reset wasn't captured. Undone only by setting the keys again.
+                            // The whole layer at once, as the vendor app does (11 LL).
+                            // Undone only by setting the keys again.
                             IconButton {
                                 objectName: "resetLayer"
-                                visible: page.tab === 0 && actionTab.activeLayer < 2
+                                visible: page.tab === 0
                                 iconName: "rotate-ccw"
                                 // The layer switch beside it says which layer.
                                 text: qsTr("Reset layer")
