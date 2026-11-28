@@ -33,11 +33,11 @@ reflected in `akko-protocol.md`.
   named output through its monitor, or an input) or one app's sound (`pa_stream_set_monitor_stream`
   on its sink input). The capture reads the server's sinks, sources and sink inputs on every
   change (libpulse subscribe) and reopens where the target now is. Default output switching
-  checked on the board 2026-11-28; the source picker itself only checked with a live capture
-  program (default output, the mic, Zen alone while a game played silent), not yet in the app.
+  checked on the board 2026-11-28; the source picker used in the app on the board 2026-11-28
+  (devices, inputs, one app among several, unplug/replug, choices kept across restarts).
   An app is known by its streams' `application.name`: two apps with the same name are one entry,
   and an app that renames its stream is a new entry. An app playing several streams (browser
-  tabs) is heard through one of them only: the newest that isn't paused. A device or app that
+  tabs) is heard through one of them only: the newest that isn't paused (accepted 2026-11-28). A device or app that
   isn't there stays chosen and listed under its saved label. Following an app that isn't playing
   counts as silence, not as "can't hear".
   The board shows Mural frames as sent, ignoring its brightness: the app scales the colours by
