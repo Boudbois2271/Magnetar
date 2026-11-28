@@ -329,7 +329,7 @@ ColumnLayout {
         + 16 * ui.unit
     // DKS points, two to a row: "↓1", slider, value, "mm" each.
     readonly property real pointLabelWidth: Math.ceil(Math.max(...page.pointNames.map(t => page.measure(t)))) + 2
-    readonly property real pointBoxWidth: 56 * ui.unit
+    readonly property real pointBoxWidth: 64 * ui.unit
     // In a narrow column the two points of a row go one under the other.
     readonly property real pointFixedWidth: page.pointLabelWidth + page.pointBoxWidth + 3 * 8 * ui.unit + page.measure("mm") + 2
     readonly property bool pointsStacked: (page.controlsWidth - 16 * ui.unit) / 2 - page.pointFixedWidth < 90 * ui.unit
@@ -538,8 +538,8 @@ ColumnLayout {
                                         shown: page.draft.depths[point]
                                         from: page.limits.minDepth
                                         to: page.limits.maxDepth
-                                        step: 0.01
-                                        decimals: 2
+                                        step: page.limits.step
+                                        decimals: 3
                                         french: page.french
                                         onCommit: (v) => page.edit(d => d.depths[point] = v)
                                     }

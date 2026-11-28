@@ -697,7 +697,7 @@ QVariantMap Backend::advancedLimits() const
             {"maxHoldMs", akko::kMaxHoldMs},
             {"defaultHoldMs", 200},
             {"minDepth", mm(akko::kMinActuation)},
-            {"maxDepth", mm(akko::kMaxActuation)},
+            {"maxDepth", mm(akko::kMaxDksDepth)},
             {"maxPointDepth", mm(akko::kMaxPointDepth)},
             {"step", akko::kMmPerUnit},
             {"dksDepths", QVariantList{1.0, 3.0, 3.0, 1.0}},

@@ -1741,6 +1741,12 @@ private slots:
         std::swap(dks.depths[0], dks.depths[1]);
         QVERIFY_THROWS_EXCEPTION(Error, kb.setAdvanced(dks));
         dks = advancedOf(advancedFrames("dks-space", true)[0]);
+        dks.depths[1] = kMaxDksDepth + 1;  // the vendor app stops at 4.0 mm
+        QVERIFY_THROWS_EXCEPTION(Error, kb.setAdvanced(dks));
+        dks.depths[1] = kMaxDksDepth;
+        dks.depths[2] = 701;  // 3.505 mm: past the actuation range, but the vendor's DKS allows it
+        QVERIFY(advancedProblem(dks).empty());
+        dks = advancedOf(advancedFrames("dks-space", true)[0]);
         dks.rows[0].action = kNoAction;  // stages without an action
         QVERIFY_THROWS_EXCEPTION(Error, kb.setAdvanced(dks));
 

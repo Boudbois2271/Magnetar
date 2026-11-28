@@ -166,9 +166,9 @@ bool isKey(std::uint16_t id)
     return std::any_of(keys.begin(), keys.end(), [&](const KeyPosition &k) { return k.id == id; });
 }
 
-bool depthOk(std::uint16_t d)
+bool dksDepthOk(std::uint16_t d)
 {
-    return d >= kMinActuation && d <= kMaxActuation;
+    return d >= kMinActuation && d <= kMaxDksDepth;
 }
 
 bool pointDepthOk(std::uint16_t d)
@@ -329,7 +329,7 @@ std::string advancedProblem(const AdvancedKey &a)
                 return key + "depth out of range";
         break;
     case AdvancedType::Dks: {
-        if (!std::all_of(a.depths.begin(), a.depths.end(), depthOk))
+        if (!std::all_of(a.depths.begin(), a.depths.end(), dksDepthOk))
             return key + "depth out of range";
         if (a.depths[0] >= a.depths[1] || a.depths[3] >= a.depths[2])
             return key + "a DKS start depth must be above its bottom depth";

@@ -143,9 +143,9 @@ reflected in `akko-protocol.md`.
   used from the page on the board (2026-11-25); Mod-Tap and SOCD too (Ilan, by 2026-11-28).
 - Advanced tab: hold time 0–1000 ms and Multi-Point depths 0.10–3.40 mm are the vendor app's
   (`akko-capture13.txt`). Hold time was captured on Mod-Tap only; Toggle uses the same range,
-  assumed. DKS depths (0.10–3.50 mm) are still ours: the vendor's are 0.10–4.00 mm
-  in 0.005 mm steps, one travel unit (`akko-capture14.txt` marks 5, 7). Multi-Point and DKS depths
-  move in 0.01 mm steps here.
+  assumed. DKS depths are the vendor app's 0.10–4.00 mm in 0.005 mm steps, one travel unit
+  (`akko-capture14.txt` marks 5, 7); depths above 3.50 mm were never sent to the board. Multi-Point
+  depths move in 0.01 mm steps (the vendor's step isn't known).
 - Advanced tab: an advanced key fires on the Default layer only: Fn+Insert with a Release trigger
   on Insert did not fire it (2026-11-25). How it combines with the key's keymap action isn't
   known. Per profile (checked 2026-11-26), read again on a profile switch.
