@@ -7,7 +7,7 @@ sub-tabs), `akko-capture5.txt` (2026-11-18: key calibration), `akko-capture6b.tx
 Functions; `akko-capture6.txt` is its first half), later captures up to `akko-capture10.txt` (2026-11-18:
 polling rates, DKS hold, Mural solid colours) are cited by mark, as is `akko-capture13.txt` (2026-11-25:
 long macro directories, mouse macro steps, the vendor's lighting/mouse/media actions, Fn layer reset, vendor
-ranges, profile rename).
+ranges, profile rename) and `akko-capture14.txt` (2026-11-28: Fn1 layer reset, DKS depth range, "www").
 Status: **KNOWN** = our code (`core/`) sends it, verified on the board · **SEEN** = captured write with a clear
 before/after, never sent by us · **DECODED** = read-only structure, clear · **GUESS** = needs a capture.
 
@@ -42,8 +42,9 @@ before/after, never sent by us · **DECODED** = read-only structure, clear · **
   - `09 00 00 nn` switch to profile nn (Fn+F9/F10/F11) GUESS, very likely
   - `0d nn 00 00` layer key: nn 00 = Fn, 01 = Fn1 ("Function Key 1", SEEN capture8 mark 8). Moving a key
     off Fn1 shows a client-side warning (Fn1 layer unreachable without an Fn1 key); nothing is sent until Continue
-  - `11 00 00 00` "www" in the vendor's Lighting & Special Keys list (SEEN, `akko-capture13.txt` mark 10;
-    what it does on the board was not checked)
+  - `11 00 00 00` "www" in the vendor's Lighting & Special Keys list (SEEN, `akko-capture13.txt` mark 10).
+    A canned shortcut: it types `r` (a Win+R, run dialog, on Windows), then the vendor's URL
+    `https://drive.rkgaming.com/` (the colon came out as `;`), then Enter (`akko-capture14.txt` marks 9–10, on Fn+Insert)
   - `03 tt nn ii` macro `ii` (0-based index in the macro blob), loop type `tt`, count `nn` (SEEN:
     "Specified Times" = `01`; count 1 → `03 01 01 01`, count 4 → `03 01 04 00`, `akko-capture7b.txt`).
     "Repeat until any key is pressed" = `02`, "Repeat While Held, Stop on Release" = `04`, both with
@@ -167,7 +168,7 @@ snow trail) · 0D Sine wave · 0E Left-right scan · 0F Spinning windmill · 10 
 | cmd/sub | Status | Meaning |
 |---|---|---|
 | `03 LL` | KNOWN | set one key on layer LL: `key u16 + action(4)`, echoed. Layers 00, 01 (capture8 marks 2–16) and 02 (capture9 marks 16–17) captured. Sent by Magnetar and checked on the board 2026-11-21: Insert → Home, Ctrl+V, Volume up on Default and A on Fn1, each read back and restored |
-| `11 LL` | KNOWN (Default, Fn) | Basic Key "Reset" next to a layer: reset layer LL to factory, payload always `01`, echoed, then the app re-reads the whole layer (`83 LL`, 10 packets). Default Layer = `11 00` (Insert came back, `akko-capture11.txt` marks 17–18); Fn Layer = `11 01 00 01 00 01 01` (`akko-capture13.txt` mark 14: Insert's Fn action back to `00 00 00 49`, Fn+Insert typed Insert again, mark 15). Fn1 (`11 02`) not captured. Magnetar's reset of Default and Fn used on the board (Ilan, by 2026-11-28) |
+| `11 LL` | KNOWN (Default, Fn), SEEN (Fn1) | Basic Key "Reset" next to a layer: reset layer LL to factory, payload always `01`, echoed, then the app re-reads the whole layer (`83 LL`, 10 packets). Default Layer = `11 00` (Insert came back, `akko-capture11.txt` marks 17–18); Fn Layer = `11 01 00 01 00 01 01` (`akko-capture13.txt` mark 14: Insert's Fn action back to `00 00 00 49`, Fn+Insert typed Insert again, mark 15). Fn1 Layer = `11 02 00 01 00 01 01`, echoed, then `83 02` re-read (`akko-capture14.txt` mark 1; the layer was unmodified, so no visible change). Magnetar's reset of Default and Fn used on the board (Ilan, by 2026-11-28) |
 | `83 LL` | KNOWN | read layer LL: 00 Default, 01 Fn, 02 Fn1 (confirmed: a write on the UI's Fn1 Layer goes to `03 02`, capture9 mark 16). Layer 02 reads as a copy of base, as the UI shows. 10 packets × 9 keys, `key u16 + action(4)`. Single-key form: `83 LL 00 01 00 02 key u16` → `key + action(4)`; the web app sends it after every `03 LL` write |
 
 Key IDs on the board (rows top to bottom, left to right; factory action in brackets when not obvious):
@@ -356,6 +357,5 @@ session shows the result of the previous one):
 ## Still to capture
 - Profile Management: applying an inactive profile (reboots, overwrites a profile). Skipped on purpose.
 - Device Info: Factory Reset. Skipped on purpose.
-- `11 02` (Reset on the Fn1 layer): Default and Fn are SEEN, payload `01` both times.
 - No UI found for `82 xx`, `84 11/13/1d/1e/20`, `87 00`, `a6 ff`: maybe on-board Fn shortcuts.
   Diff read dumps before/after Fn combos (reads only).
