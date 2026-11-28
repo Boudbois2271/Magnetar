@@ -30,14 +30,15 @@ reflected in `akko-protocol.md`.
   after another effect is picked or the app quits the board keeps the last frame that long before its own effect comes back; frames more than 6 packets long can't happen (83 LEDs × 4 B at most). Between
   ~1 s streaming sessions the board gets no frames for ~60 ms (longer while an action runs), far
   under that fallback. Audio comes from `@DEFAULT_MONITOR@`, resolved when capture opens; a
-  change of default output (server event, libpulse subscribe) reopens it on the new one. Only
-  checked live without a change (opens, stops, no spurious reopen): switching the default output
-  while it runs is untried on the desktop.
+  change of default output (server event, libpulse subscribe) reopens it on the new one. Switching
+  the default output while it runs moves the Visualiser to it at once (checked 2026-11-28). With
+  several outputs playing (music on speakers, game on a headset) it follows only the default one,
+  and the app gives no way to pick the source.
   The board shows Mural frames as sent, ignoring its brightness: the app scales the colours by
   the board's brightness itself (linearly; the board's own curve for effects is not known).
-  The Visualiser background has its own brightness on the same 0–20 scale, also linear and not
-  checked against how bright the board's own effects look at that level; it goes dark only with
-  the lights off. Unverified on the board as of 2026-11-26.
+  The Visualiser background has its own brightness on the same 0–20 scale, also linear; it goes
+  dark only with the lights off. Bars and background brightness checked on the board 2026-11-28
+  (independent, change as intended).
   The spectrum curve over the app's drawings (Lighting, Mural) eases toward each spectrum every
   screen frame (FrameAnimation); it was seen gliding smoothly in the running app with the board
   (2026-11-27). Its CPU cost at 144 Hz wasn't measured.
