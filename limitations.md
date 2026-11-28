@@ -197,7 +197,7 @@ reflected in `akko-protocol.md`.
 - Travel page: no "restore default" (the vendor app has none either; factory values aren't certain,
   see Units) and no presets. Undo walks back the last 20 changes and Redo walks forward again,
   held in memory only and cleared on a profile switch; a new change drops what is left to redo.
-  Untried on the board. Switch model (`15 00`) and calibration aren't on the page.
+  Used on the board (Ilan, by 2026-11-28). Switch model (`15 00`) and calibration aren't on the page.
 - Travel page: dead zones are sent 7 keys per frame (12 frames for all keys), each a single packet,
   the form checked on the board (all 83 keys, 2026-11-26). The vendor app sends one key per frame; a multi-packet `16 00` was
   never sent.
@@ -210,7 +210,7 @@ reflected in `akko-protocol.md`.
   offered (Lighting, Mouse, Media) but untried on the board; Fn+Left/Right show the vendor's swapped
   "Direction right"/"Direction left".
 - Keys page: "Reset … layer to factory" (`11 LL`, then the layer read again) is offered on Default and
-  Fn only (Fn1's wasn't captured), untried on the board. It resets at once, no confirmation; undone
+  Fn only (Fn1's wasn't captured), used on the board (Ilan, by 2026-11-28). It resets at once, no confirmation; undone
   only by setting the keys again. Per-key "Restore default" uses the factory table in `core/keymap.cpp`.
 - Keycap labels follow the desktop's layout (Wayland compositor keymap, else `XKB_DEFAULT_LAYOUT`,
   first group), read at start. On Qt's Wayland platform the app then follows a new keymap and the
@@ -232,8 +232,8 @@ reflected in `akko-protocol.md`.
   the board's real LEDs. Keys → Travel's depth gauge is
   linear over the board's whole range, so 0.30 and 0.60 mm differ by a few pixels; the value says it.
 - A key write the board doesn't keep shows as a connection error banner, then the keymap is re-read.
-- Profile names (`1a`/`9a PP`): the app reads and renames them (1–55 printable ASCII characters), not
-  yet sent to the board (SEEN only). The vendor app's own length limit and non-ASCII names are
+- Profile names (`1a`/`9a PP`): the app reads and renames them (1–55 printable ASCII characters),
+  renaming used on the board (Ilan, by 2026-11-28). The vendor app's own length limit and non-ASCII names are
   unknown; a name can't be set back to the stock all-`ff` (never captured), so an empty name is
   refused. `akkoctl` and the bar widget still show "Profile N" (their JSON stays byte for byte), and
   so does a key bound to a profile switch on the Keys page.
@@ -251,8 +251,8 @@ reflected in `akko-protocol.md`.
   the bar widget show when Magnetar's window regains focus (their write echoes reach the listener too,
   but aren't used).
 - Plugging in and out is noticed through a udev watch (`hidraw` add events of `38ee:0016`; remove
-  events of the vendor node in use, matched by devpath), tested against the fake keyboard only.
-  Replugging was seen to work on the board; the unplug half isn't checked on the board yet. Without
+  events of the vendor node in use, matched by devpath). Unplug and
+  replug checked on the board (Ilan, by 2026-11-28). Without
   udev, unplugging is noticed on the next read and "not found" is retried every 3 s; with it, every
   10 s as a fallback.
 - Firmware version byte order (`82 02` = `08 01` → v1.08, low byte first) rests on one sample.
