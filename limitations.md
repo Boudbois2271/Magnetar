@@ -54,7 +54,7 @@ reflected in `akko-protocol.md`.
   `04` alone and `08` alone are dropped by the board (read back `00`, the key types nothing).
 - **System (`07`) actions** in the keymap: guessed from the factory Fn layer only; the System &
   Shortcuts tab gave a plain RGui key, not `07`. Lighting (`08`), mouse 4/5, media and "www" (`11`)
-  actions are SEEN (`akko-capture13.txt`); Magnetar offers all but "www", never sent to the board yet.
+  actions are SEEN (`akko-capture13.txt`); Magnetar offers all but "www"; lighting, mouse back/forward and media used on the board (Ilan, by 2026-11-28).
   What "www" does is unknown, and `08 09 nn` (select effect) is still a guess.
 - **Layer reset** `11 LL` payload `01`: SEEN on Default and Fn, not on Fn1. The Fn read after it
   matches our factory Fn table (`tests/fixtures/vendor-actions.txt`).
@@ -118,7 +118,8 @@ reflected in `akko-protocol.md`.
 - Per-key colours (Lighting page): used on the board (2026-11-25): the LEDs match the drawing,
   and a colour set while Breathing runs is there on switching back to Custom. Per profile
   (checked 2026-11-26, akko-protocol.md, Profile & device). No per-key brightness or effects.
-- Per-key colours, Undo/Redo and the saved copy: tested against the fake keyboard only. Undo/Redo
+- Per-key colours, Undo/Redo and the saved copy ("differ", Keep the board's): used on the board
+  (Ilan, by 2026-11-28). Undo/Redo
   (20 steps, in memory, this profile) covers key colours only, not brightness, effect or the board
   colour. The saved copy (`~/.config/magnetar/key-colors.ini`) is taken from a profile's first full
   read, then follows the app's own colour writes key by key; a read that differs never replaces
@@ -128,16 +129,15 @@ reflected in `akko-protocol.md`.
   `akkoctl` (and shown as read). The Lighting drawing shares the Keys sizing rule and matches it,
   except in a window too short for the Lighting options stacked under it: there it is smaller.
 - Keys page: editing many keys at once (one action, one advanced function on each, Remove on several)
-  was used on the board for Nothing / Restore default on three keys (2026-11-25); the rest is
-  tested against the fake keyboard only.
+  was used on the board for Nothing / Restore default on three keys (2026-11-25), and one action on
+  three keys (Ilan, by 2026-11-28).
 - Advanced keys past 28: the `92 00` list answer is one frame whose len counts every ID (`a0` for
   80 keys) while only 28 fit. The core asks for the rest in packets as the vendor app does
   (`92 00 00 nn ii`, seen only on a 108-ID layout table in `akko-capture6b.txt`); if they don't add
   up, it reads each other key on its own and throws if the count differs. Fake device only: not
   yet run on the board with more than 28 advanced keys.
 - Advanced keys: Toggle (holds the action until the next tap), Multi-Point, Release and DKS were
-  used from the page on the board (2026-11-25); Mod-Tap, SOCD and the clear were sent by the core
-  and read back (2026-11-21).
+  used from the page on the board (2026-11-25); Mod-Tap and SOCD too (Ilan, by 2026-11-28).
 - Advanced tab: hold time 0–1000 ms and Multi-Point depths 0.10–3.40 mm are the vendor app's
   (`akko-capture13.txt`). Hold time was captured on Mod-Tap only; Toggle uses the same range,
   assumed. DKS depths (0.10–3.50 mm) are still ours: the vendor's were never captured. Multi-Point
@@ -152,7 +152,7 @@ reflected in `akko-protocol.md`.
 - Advanced tab: a DKS row can hold several strokes (e.g. once at ↓1, then held ↑1→↑2): all 34
   patterns of the four points are offered. Rows of several strokes are composed from the stage
   bits (`02`/`04`/`08`), never captured; "Once ↓1 ↑1" typed b then b on the board as expected
-  (2026-11-25), the others weren't tried. Whether the vendor app can make them is unknown. Stage bytes that match no pattern are still shown as "another pattern" and kept.
+  (2026-11-25), and other multi-stroke rows worked (Ilan, by 2026-11-28); not all 34 tried. Whether the vendor app can make them is unknown. Stage bytes that match no pattern are still shown as "another pattern" and kept.
 - Advanced tab: Undo walks back the last 20 saves or removals and Redo walks forward again, both
   held in memory only (gone when the app closes) and cleared on a profile switch; a new save or
   removal drops what is left to redo. No keyboard shortcuts. Several undos in a row worked on the
@@ -207,7 +207,7 @@ reflected in `akko-protocol.md`.
 - Keys page: system (`07`), profile (`09`), "www" (`11`) and select-effect (`08 09 nn`) actions are
   shown but can't be assigned; the Fn layer's factory ones show as "System function" / "Profile N" /
   "Lighting control". The vendor's 15 lighting actions, mouse back/forward and media keys are
-  offered (Lighting, Mouse, Media) but untried on the board; Fn+Left/Right show the vendor's swapped
+  offered (Lighting, Mouse, Media), used on the board (Ilan, by 2026-11-28); Fn+Left/Right show the vendor's swapped
   "Direction right"/"Direction left".
 - Keys page: "Reset … layer to factory" (`11 LL`, then the layer read again) is offered on Default and
   Fn only (Fn1's wasn't captured), used on the board (Ilan, by 2026-11-28). It resets at once, no confirmation; undone
@@ -217,7 +217,7 @@ reflected in `akko-protocol.md`.
   active group (`wl_keyboard.modifiers`, sent only while Magnetar has keyboard focus: a switch made
   in another window shows when Magnetar gets focus back). Until the first focus, a second group
   active at start shows as the first. Seen live: the compositor's keymap reaches the app's own
-  `wl_keyboard`; a layout switch is untried on the desktop. X11/XWayland keeps what it read at
+  `wl_keyboard`; a layout switch worked on the desktop (Ilan, by 2026-11-28). X11/XWayland keeps what it read at
   start, and sessions without those variables keep the US names. Only the typing keys change;
   Enter, F1, arrows… keep their names. The CLI stays on US names.
 - Keys page: keycap legends fit whole from the app's minimum window size up (the drawing never
@@ -246,7 +246,7 @@ reflected in `akko-protocol.md`.
   while calibrating; `84 15` followed every Fn+Win within a second on the board, 2026-11-26).
   Fn+Left/Right (direction) and Fn+W (WASD swap) send nothing and aren't shown by the app.
   Effect, speed, colour, brightness and profile were checked on the board (2026-11-26); the 2 s
-  Win lock read only against the fake keyboard. Brightness on the board was missed once (2026-11-25), most likely a listener left closed
+  Win lock read too (Ilan, by 2026-11-28). Brightness on the board was missed once (2026-11-25), most likely a listener left closed
   after its node went away unseen; fixed against the fake keyboard only. Changes made by `akkoctl` or
   the bar widget show when Magnetar's window regains focus (their write echoes reach the listener too,
   but aren't used).
@@ -256,8 +256,7 @@ reflected in `akko-protocol.md`.
   udev, unplugging is noticed on the next read and "not found" is retried every 3 s; with it, every
   10 s as a fallback.
 - Firmware version byte order (`82 02` = `08 01` → v1.08, low byte first) rests on one sample.
-- Colour picker (Lighting): checked offscreen only (tests, EN/FR screenshots, dark and light), not
-  used by hand on the desktop yet. A colour is sent when the field or hue strip is let go (or 300 ms
+- Colour picker (Lighting): used by hand on the desktop with the board (Ilan, by 2026-11-28). A colour is sent when the field or hue strip is let go (or 300 ms
   after the last arrow key), so the board doesn't follow the drag; the drawing does. After a send,
   the picker keeps the chosen colour until the read-back changes it: a write that fails without an
   error would leave it showing that colour. When the page is too narrow for it beside the option
@@ -276,7 +275,7 @@ reflected in `akko-protocol.md`.
   fits (tests, EN and FR); the narrow reflow (bars under the keyboards wrap, colour picker under
   the options, Advanced key list under the keyboard below ~640 u, Multi-Point depths under their
   action, Travel's "Separate" switch under the Rapid Trigger title and shorter Travel sliders,
-  Macros list above the editor) is checked offscreen only, not yet on the desktop. Pages never
+  Macros list above the editor) checked on the desktop at half and a third of 1080p (Ilan, by 2026-11-28). Pages never
   scroll, even below the minimum size. At a third of the screen the Travel sliders are at their
   shortest (100 u, about 0.05 mm per pixel over Rapid Trigger's 3.5 mm): type exact values there.
 - Short windows (1028 × 574, a tiled window on a 1440p screen at 125 %): every page fits. Lighting

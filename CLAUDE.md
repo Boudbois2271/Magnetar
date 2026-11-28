@@ -120,6 +120,8 @@ The keyboard under test is a daily-use keyboard. Rules:
   `Math.round(n * ui.unit)`, n being the size at 14 px body text. No bare pixel sizes in QML.
 - App pages don't scroll: lay out in columns; only a list that grows scrolls, in its own box.
   `pagesFitTheDefaultWindow` (tests) checks every page at the default window size.
+- A board or desktop result Ilan reports goes into `limitations.md` (and `akko-protocol.md` labels)
+  in the same turn, so no later session asks him to test it again.
 - Nothing personal in tracked files: no home paths, usernames, machine names. That goes in
   `CLAUDE.local.md`.
 
