@@ -156,6 +156,8 @@ struct FakeAudio {
     std::mutex mutex;
     AudioCapture::Sink sink;
     AudioCapture::Status status;
+    AudioCapture::Listing listing;
+    AudioTarget target;
     int open = 0;
 
     struct Handle : AudioCapture {
@@ -170,13 +172,22 @@ struct FakeAudio {
     };
     AudioCaptureFactory factory()
     {
-        return [this](AudioCapture::Sink sink, AudioCapture::Status status) -> std::unique_ptr<AudioCapture> {
+        return [this](AudioTarget target, AudioCapture::Sink sink, AudioCapture::Status status,
+                      AudioCapture::Listing listing) -> std::unique_ptr<AudioCapture> {
             std::lock_guard lock(mutex);
+            this->target = std::move(target);
             this->sink = std::move(sink);
             this->status = std::move(status);
+            this->listing = std::move(listing);
             ++open;
             return std::make_unique<Handle>(*this);
         };
+    }
+    void list(AudioLists lists)
+    {
+        std::lock_guard lock(mutex);
+        if (listing)
+            listing(std::move(lists));
     }
     void play(std::span<const float> samples)
     {
@@ -1624,20 +1635,109 @@ private slots:
         QCOMPARE(again.backgroundBrightness(), 20);
     }
 
-    // The capture opened on the default output's monitor reopens when another sink becomes the
-    // default; other server changes (the default input) and a moment without a default don't.
-    void defaultOutputChangeReopensTheCapture()
+    // Where the capture records, for each target, as the sound server's state changes.
+    void captureFollowsItsTarget()
     {
-        DefaultSinkFollower follow;
-        QVERIFY(!follow.update("speakers"));  // the sink the capture opened on
-        QVERIFY(!follow.update("speakers"));  // the default input changed
-        QVERIFY(follow.update("headset"));
-        QVERIFY(!follow.update("headset"));
-        QVERIFY(!follow.update(""));          // the headset went, no default yet
-        QVERIFY(follow.update("speakers"));
-        DefaultSinkFollower none;
-        QVERIFY(!none.update(""));
-        QVERIFY(!none.update("speakers"));    // first known default: the one opened on
+        AudioSnapshot snap;
+        snap.defaultSink = "speakers";
+        snap.sinks = {{1, "speakers", "Speakers", "speakers.monitor"}, {2, "headset", "Headset", "headset.monitor"}};
+        snap.sources = {{"speakers.monitor", "Monitor of Speakers", true}, {"headset.monitor", "Monitor of Headset", true},
+                        {"mic", "Microphone", false}};
+        snap.streams = {{10, 1, "firefox", "Firefox", false}, {11, 2, "game", "Game", false},
+                        {12, 1, "firefox", "Firefox", true}};
+        const auto at = [](std::string source, std::uint32_t stream = AudioChoice::kNoStream) {
+            return std::optional(AudioChoice{std::move(source), stream});
+        };
+
+        // The default output, through its monitor; it follows the default.
+        QCOMPARE(chooseCapture({}, snap), at("speakers.monitor"));
+        snap.defaultSink = "headset";
+        QCOMPARE(chooseCapture({}, snap), at("headset.monitor"));
+        snap.defaultSink = "";  // a moment without a default: keep recording where it was
+        QCOMPARE(chooseCapture({}, snap), std::nullopt);
+        snap.defaultSink = "gone";
+        QCOMPARE(chooseCapture({}, snap), std::nullopt);
+
+        // A named output, an input, a device that isn't there.
+        QCOMPARE(chooseCapture({AudioTarget::Device, "headset"}, snap), at("headset.monitor"));
+        QCOMPARE(chooseCapture({AudioTarget::Device, "mic"}, snap), at("mic"));
+        QCOMPARE(chooseCapture({AudioTarget::Device, "usb-dac"}, snap), at(""));
+
+        // An app: its stream on its sink's monitor; the newest one playing; none chosen or none
+        // playing records nothing.
+        QCOMPARE(chooseCapture({AudioTarget::App, "game"}, snap), at("headset.monitor", 11));
+        QCOMPARE(chooseCapture({AudioTarget::App, "firefox"}, snap), at("speakers.monitor", 10));
+        snap.streams[0].corked = true;
+        QCOMPARE(chooseCapture({AudioTarget::App, "firefox"}, snap), at("speakers.monitor", 12));
+        snap.streams[2].sink = 2;  // moved to the headset
+        QCOMPARE(chooseCapture({AudioTarget::App, "firefox"}, snap), at("headset.monitor", 12));
+        QCOMPARE(chooseCapture({AudioTarget::App, "spotify"}, snap), at(""));
+        QCOMPARE(chooseCapture({AudioTarget::App, ""}, snap), at(""));
+
+        // The lists: outputs then inputs, no monitors; one entry per app, by name.
+        const AudioLists lists = audioLists(snap);
+        QCOMPARE(lists.devices, (std::vector<AudioSource>{{"speakers", "Speakers"}, {"headset", "Headset"},
+                                                          {"mic", "Microphone", true}}));
+        QCOMPARE(lists.apps, (std::vector<AudioSource>{{"firefox", "Firefox"}, {"game", "Game"}}));
+    }
+
+    // The source choice: per kind, saved, listed even while missing, and handed to the capture.
+    void muralControllerChoosesTheSource()
+    {
+        FakeBoard board;
+        FakeAudio audio;
+        QTemporaryDir dir;
+        Backend b(fakeSessions(board), dir.filePath("state.json"));
+        QTRY_VERIFY(b.ready());
+        const auto keys = [](const MuralController &m) {
+            QStringList k;
+            for (const auto &s : m.sources())
+                k << s.toMap()["key"].toString();
+            return k;
+        };
+        {
+            MuralController m(b, dir.filePath("settings.ini"), audio.factory());
+            QVERIFY(!m.followApp());
+            QCOMPARE(keys(m), QStringList{""});  // the default output, before anything is listed
+            QCOMPARE(m.sourceIndex(), 0);
+            m.setOn(true);
+            QCOMPARE(audio.target, AudioTarget{});
+            audio.list({{{"speakers", "Speakers"}, {"mic", "Microphone", true}}, {{"Firefox", "Firefox"}}});
+            QTRY_COMPARE(keys(m), (QStringList{"", "speakers", "mic"}));
+
+            m.chooseSource(2);
+            QCOMPARE(m.sourceIndex(), 2);
+            QVERIFY(m.sources()[2].toMap()["input"].toBool());
+            QCOMPARE(audio.target, (AudioTarget{AudioTarget::Device, "mic"}));
+            QCOMPARE(audio.open, 1);  // the old capture went first
+
+            m.setFollowApp(true);
+            QCOMPARE(audio.target, (AudioTarget{AudioTarget::App, ""}));
+            QCOMPARE(m.sourceIndex(), -1);  // no app chosen yet
+            audio.list({{{"speakers", "Speakers"}, {"mic", "Microphone", true}}, {{"Firefox", "Firefox"}}});
+            QTRY_COMPARE(keys(m), QStringList{"Firefox"});
+            m.chooseSource(0);
+            QCOMPARE(audio.target, (AudioTarget{AudioTarget::App, "Firefox"}));
+
+            // Firefox stops playing: still listed, still the choice.
+            audio.list({{{"speakers", "Speakers"}}, {}});
+            QTRY_COMPARE(m.sources().size(), qsizetype(1));
+            QCOMPARE(m.sources()[0].toMap()["label"].toString(), QString("Firefox"));
+            QCOMPARE(m.sourceIndex(), 0);
+
+            m.setFollowApp(false);  // back to the device, its own choice kept
+            QCOMPARE(audio.target, (AudioTarget{AudioTarget::Device, "mic"}));
+        }
+        // Saved: the kind and both choices, the missing mic listed under its label.
+        MuralController again(b, dir.filePath("settings.ini"), audio.factory());
+        QVERIFY(!again.followApp());
+        QCOMPARE(keys(again), (QStringList{"", "mic"}));
+        QCOMPARE(again.sources()[1].toMap()["label"].toString(), QString("Microphone"));
+        QVERIFY(again.sources()[1].toMap()["input"].toBool());
+        QCOMPARE(again.sourceIndex(), 1);
+        again.setFollowApp(true);
+        QCOMPARE(keys(again), QStringList{"Firefox"});
+        QCOMPARE(again.sourceIndex(), 0);
     }
 
     void muralControllerSharesTheSpectrum()

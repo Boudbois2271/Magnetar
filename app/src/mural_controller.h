@@ -41,6 +41,15 @@ class MuralController : public QObject {
     Q_PROPERTY(QVariantList levels READ levels NOTIFY levelsChanged)
     // The app draws that spectrum as a curve over its keyboard drawings (nothing sent).
     Q_PROPERTY(bool curve READ curve WRITE setCurve NOTIFY settingsChanged)
+    // What it listens to: an audio device (false) or an app's sound (true), each with its own
+    // choice, kept in the settings file.
+    Q_PROPERTY(bool followApp READ followApp WRITE setFollowApp NOTIFY settingsChanged)
+    // The choices for that kind: [{key, label, input}] (input: a device that records). Devices start with the default output (key "",
+    // the page names it); the saved choice is listed even while it isn't there (unplugged, the
+    // app not playing). Filled while on, as the sound server reports them.
+    Q_PROPERTY(QVariantList sources READ sources NOTIFY sourcesChanged)
+    // The saved choice's place in `sources`; -1 = no app chosen yet.
+    Q_PROPERTY(int sourceIndex READ sourceIndex NOTIFY sourcesChanged)
 
 public:
     MuralController(Backend &backend, const QString &settingsFile, AudioCaptureFactory audio = pulseCapture(),
@@ -64,6 +73,11 @@ public:
     QVariantList levels() const { return m_levels; }
     bool curve() const { return m_curve; }
     void setCurve(bool on);
+    bool followApp() const { return m_target.kind == AudioTarget::App; }
+    void setFollowApp(bool on);
+    QVariantList sources() const;
+    int sourceIndex() const;
+    Q_INVOKABLE void chooseSource(int index);  // an index in `sources`
 
     // How often the page's preview follows, and how long without samples counts as silence
     // (a suspended output sends none).
@@ -75,10 +89,13 @@ signals:
     void hearingChanged();
     void colorsChanged();
     void levelsChanged();
+    void sourcesChanged();
 
 private:
     struct Shared;
     void apply();  // starts or stops capture and streaming to match m_on
+    void startCapture();  // (again) on m_target
+    std::vector<AudioSource> choices() const;  // `sources`, as AudioSource
     void changed();  // stores the settings and hands them to the visualiser
     void tick();
     void updateLevels();  // the visualiser's levels into m_levels
@@ -94,6 +111,9 @@ private:
     QVariantMap m_colors;
     QVariantList m_levels;
     bool m_curve = true;
+    AudioTarget m_target;          // what the capture follows
+    AudioSource m_device, m_app;   // the saved choice of each kind, with its label
+    AudioLists m_lists;            // what the sound server has now
     double m_brightness = 1;
     unsigned m_shown = 0;  // sequence number of the colours in m_colors
     QTimer m_tick;

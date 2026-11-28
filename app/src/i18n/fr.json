@@ -310,5 +310,10 @@
   "Plain ASCII only: no accents.": "ASCII simple uniquement : pas d'accents.",
   "The keyboard stores %1 characters at most.": "Le clavier enregistre %1 caractères au plus.",
   "Save name": "Enregistrer le nom",
-  "Rename profile": "Renommer le profil"
+  "Rename profile": "Renommer le profil",
+  "App": "Application",
+  "Default output": "Sortie par défaut",
+  "No app playing": "Rien ne joue",
+  "Choose an app": "Choisir une appli",
+  "%1 (input)": "%1 (entrée)"
 }

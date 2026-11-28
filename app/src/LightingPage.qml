@@ -556,25 +556,68 @@ Item {
                         font.features: { "tnum": 1 }
                     }
                 }
-                // The visualiser runs in the app, not on the board. While it can't hear, the
-                // warning takes this row (a short window has no room for both).
-                Label {
-                    objectName: "visualiserNote"
-                    visible: page.visualiserOn && mural.hearing
+                // What the visualiser listens to: an audio device or an app's sound (the switch),
+                // then which one; its drop-down list is at least the Effect box's width. The note
+                // ends the row: the visualiser runs in the app, not on the board; while it can't
+                // hear, the warning takes its place (a short window has no room for another row).
+                RowLayout {
+                    visible: page.visualiserOn
                     Layout.minimumHeight: page.rowHeight
                     Layout.maximumHeight: page.rowHeight
-                    verticalAlignment: Text.AlignVCenter
-                    text: qsTr("Needs the app open")
-                    color: theme.secondary
-                }
-                Label {
-                    objectName: "visualiserNoSound"
-                    visible: page.visualiserOn && !mural.hearing
-                    Layout.minimumHeight: page.rowHeight
-                    Layout.maximumHeight: page.rowHeight
-                    verticalAlignment: Text.AlignVCenter
-                    text: qsTr("Can't hear the computer's sound")
-                    color: theme.error
+                    spacing: 6 * ui.unit
+                    Label {
+                        text: qsTr("Device")
+                    }
+                    AppSwitch {
+                        objectName: "sourceKindSwitch"
+                        Layout.maximumHeight: page.rowHeight
+                        leftPadding: 0
+                        rightPadding: 0
+                        checked: mural.followApp
+                        onToggled: {
+                            mural.followApp = checked
+                            checked = Qt.binding(() => mural.followApp)
+                        }
+                    }
+                    Label {
+                        text: qsTr("App")
+                    }
+                    AppComboBox {
+                        id: sourceBox
+                        objectName: "sourceBox"
+                        Layout.preferredWidth: 180 * ui.unit
+                        Layout.leftMargin: 6 * ui.unit
+                        popup.width: Math.max(width, 300 * ui.unit)
+                        model: mural.sources.map(s => s.key === "" && !mural.followApp ? qsTr("Default output")
+                                                 : s.input ? qsTr("%1 (input)").arg(s.label) : s.label)
+                        currentIndex: mural.sourceIndex
+                        displayText: count === 0 ? qsTr("No app playing")
+                                     : currentIndex < 0 ? qsTr("Choose an app") : currentText
+                        onActivated: (index) => {
+                            mural.chooseSource(index)
+                            currentIndex = Qt.binding(() => mural.sourceIndex)
+                        }
+                    }
+                    component Note: Label {
+                        Layout.preferredWidth: 120 * ui.unit
+                        Layout.leftMargin: 6 * ui.unit
+                        font.pixelSize: Math.round(12 * ui.unit)
+                        wrapMode: Text.WordWrap
+                        maximumLineCount: 2
+                        elide: Text.ElideRight
+                    }
+                    Note {
+                        objectName: "visualiserNote"
+                        visible: mural.hearing
+                        text: qsTr("Needs the app open")
+                        color: theme.secondary
+                    }
+                    Note {
+                        objectName: "visualiserNoSound"
+                        visible: !mural.hearing
+                        text: qsTr("Can't hear the computer's sound")
+                        color: theme.error
+                    }
                 }
             }
 

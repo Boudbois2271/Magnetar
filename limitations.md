@@ -29,11 +29,17 @@ reflected in `akko-protocol.md`.
   by eye (1–3 s; about 4 s on video after a kill, 2026-11-25), and there is no stop command, so
   after another effect is picked or the app quits the board keeps the last frame that long before its own effect comes back; frames more than 6 packets long can't happen (83 LEDs × 4 B at most). Between
   ~1 s streaming sessions the board gets no frames for ~60 ms (longer while an action runs), far
-  under that fallback. Audio comes from `@DEFAULT_MONITOR@`, resolved when capture opens; a
-  change of default output (server event, libpulse subscribe) reopens it on the new one. Switching
-  the default output while it runs moves the Visualiser to it at once (checked 2026-11-28). With
-  several outputs playing (music on speakers, game on a headset) it follows only the default one,
-  and the app gives no way to pick the source.
+  under that fallback. Audio source (Lighting, Source row): a device (the default output, a
+  named output through its monitor, or an input) or one app's sound (`pa_stream_set_monitor_stream`
+  on its sink input). The capture reads the server's sinks, sources and sink inputs on every
+  change (libpulse subscribe) and reopens where the target now is. Default output switching
+  checked on the board 2026-11-28; the source picker itself only checked with a live capture
+  program (default output, the mic, Zen alone while a game played silent), not yet in the app.
+  An app is known by its streams' `application.name`: two apps with the same name are one entry,
+  and an app that renames its stream is a new entry. An app playing several streams (browser
+  tabs) is heard through one of them only: the newest that isn't paused. A device or app that
+  isn't there stays chosen and listed under its saved label. Following an app that isn't playing
+  counts as silence, not as "can't hear".
   The board shows Mural frames as sent, ignoring its brightness: the app scales the colours by
   the board's brightness itself (linearly; the board's own curve for effects is not known).
   The Visualiser background has its own brightness on the same 0–20 scale, also linear; it goes

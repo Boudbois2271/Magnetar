@@ -16,5 +16,5 @@ HEADERS = fake_transport.h \
     ../app/src/backend.h ../app/src/device_worker.h ../app/src/desktop_size.h ../app/src/theme.h ../app/src/translator.h ../app/src/scancodes.h ../app/src/color_palette.h ../app/src/visualiser.h ../app/src/audio_capture.h ../app/src/mural_controller.h ../app/src/hotplug_watch.h ../app/src/report_listener.h ../app/src/keyboard_layout.h
 SOURCES = main.cpp tst_core.cpp tst_cli.cpp tst_app.cpp ../cli/cli.cpp \
     ../app/src/backend.cpp ../app/src/device_worker.cpp ../app/src/desktop_size.cpp ../app/src/theme.cpp ../app/src/translator.cpp ../app/src/scancodes.cpp ../app/src/color_palette.cpp ../app/src/visualiser.cpp ../app/src/audio_capture.cpp ../app/src/mural_controller.cpp ../app/src/hotplug_watch.cpp ../app/src/report_listener.cpp ../app/src/keyboard_layout.cpp
-LIBS += -lpulse-simple -lpulse -ludev -lxkbcommon -lwayland-client
+LIBS += -lpulse -ludev -lxkbcommon -lwayland-client
 RESOURCES = ../app/src/resources.qrc

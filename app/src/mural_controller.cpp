@@ -49,6 +49,11 @@ MuralController::MuralController(Backend &backend, const QString &settingsFile, 
     m_settings.backgroundLevel = double(m_backgroundBrightness) / akko::kMaxBrightness;
     m_shared->visualiser.setSettings(m_settings);
     m_curve = m_file.value("curve", true).toBool();
+    m_target.kind = m_file.value("source", "device").toString() == "app" ? AudioTarget::App : AudioTarget::Device;
+    m_device = {m_file.value("device").toString().toStdString(), m_file.value("deviceLabel").toString().toStdString(),
+                m_file.value("deviceInput", false).toBool()};
+    m_app = {m_file.value("app").toString().toStdString(), m_file.value("appLabel").toString().toStdString()};
+    m_target.key = followApp() ? m_app.key : m_device.key;
     m_on = m_file.value("on", false).toBool();
 
     connect(&m_backend, &Backend::stateChanged, this, &MuralController::followBoard);
@@ -86,6 +91,69 @@ void MuralController::setCurve(bool on)
     m_curve = on;
     m_file.setValue("curve", on);
     emit settingsChanged();
+}
+
+void MuralController::setFollowApp(bool on)
+{
+    if (on == followApp())
+        return;
+    m_target = {on ? AudioTarget::App : AudioTarget::Device, on ? m_app.key : m_device.key};
+    m_file.setValue("source", on ? "app" : "device");
+    if (m_on)
+        startCapture();
+    emit settingsChanged();
+    emit sourcesChanged();
+}
+
+std::vector<AudioSource> MuralController::choices() const
+{
+    std::vector<AudioSource> list;
+    if (followApp()) {
+        list = m_lists.apps;
+    } else {
+        list.push_back({});  // the default output
+        list.insert(list.end(), m_lists.devices.begin(), m_lists.devices.end());
+    }
+    const AudioSource &saved = followApp() ? m_app : m_device;
+    if (!saved.key.empty() && std::none_of(list.begin(), list.end(), [&](const auto &s) { return s.key == saved.key; }))
+        list.push_back(saved);
+    return list;
+}
+
+QVariantList MuralController::sources() const
+{
+    QVariantList list;
+    for (const auto &s : choices())
+        list.append(QVariantMap{{"key", QString::fromStdString(s.key)}, {"label", QString::fromStdString(s.label)},
+                                {"input", s.input}});
+    return list;
+}
+
+int MuralController::sourceIndex() const
+{
+    const auto list = choices();
+    for (std::size_t i = 0; i < list.size(); ++i)
+        if (list[i].key == m_target.key)
+            return int(i);
+    return -1;
+}
+
+void MuralController::chooseSource(int index)
+{
+    const auto list = choices();
+    if (index < 0 || std::size_t(index) >= list.size() || list[std::size_t(index)].key == m_target.key)
+        return;
+    const AudioSource &chosen = list[std::size_t(index)];
+    (followApp() ? m_app : m_device) = chosen;
+    m_target.key = chosen.key;
+    const QString kind = followApp() ? "app" : "device";
+    m_file.setValue(kind, QString::fromStdString(chosen.key));
+    m_file.setValue(kind + "Label", QString::fromStdString(chosen.label));
+    if (!followApp())
+        m_file.setValue("deviceInput", chosen.input);
+    if (m_on)
+        startCapture();
+    emit sourcesChanged();
 }
 
 void MuralController::setRainbow(bool on)
@@ -199,8 +267,23 @@ void MuralController::apply()
         }
         return;
     }
+    startCapture();
+    const auto shared = m_shared;
+    m_backend.setMural([shared, last = 0u](std::vector<akko::KeyColor> &colors) mutable {
+        std::lock_guard lock(shared->mutex);
+        colors = shared->colors;
+        return std::exchange(last, shared->sequence) != shared->sequence;
+    });
+    m_tick.start();
+    tick();
+}
+
+void MuralController::startCapture()
+{
+    m_capture.reset();  // one at a time
     const auto shared = m_shared;
     m_capture = m_audio(
+        m_target,
         [this, shared](std::span<const float> samples) {
             bool fresh;
             {
@@ -219,14 +302,15 @@ void MuralController::apply()
                     emit hearingChanged();
                 }
             }, Qt::QueuedConnection);
+        },
+        [this](AudioLists lists) {
+            QMetaObject::invokeMethod(this, [this, lists = std::move(lists)] {
+                if (lists == m_lists)
+                    return;
+                m_lists = lists;
+                emit sourcesChanged();
+            }, Qt::QueuedConnection);
         });
-    m_backend.setMural([shared, last = 0u](std::vector<akko::KeyColor> &colors) mutable {
-        std::lock_guard lock(shared->mutex);
-        colors = shared->colors;
-        return std::exchange(last, shared->sequence) != shared->sequence;
-    });
-    m_tick.start();
-    tick();
 }
 
 void MuralController::updateLevels()
