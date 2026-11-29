@@ -33,6 +33,7 @@ struct Lighting {
     std::uint8_t &operator[](std::size_t i) { return bytes[i]; }
     std::uint8_t operator[](std::size_t i) const { return bytes[i]; }
     bool rainbow() const { return bytes[ColorMode] >= 7; }
+    bool operator==(const Lighting &) const = default;
 };
 
 // One key's colour for the Custom effect (kEffectCustom): entries of 06 00 / 86 00.

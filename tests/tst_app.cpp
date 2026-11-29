@@ -16,6 +16,7 @@
 #include "translator.h"
 #include "mural.h"
 #include "mural_controller.h"
+#include "profile_file.h"
 #include "visualiser.h"
 
 #include <QDirIterator>
@@ -655,6 +656,173 @@ private slots:
         QVERIFY(b.connected());
         QCOMPARE(b.pollingRate(), 500);
         QVERIFY(board.writesOf(0x83, 0x00) > keymapReads);  // everything read again
+    }
+
+    // ---- profile backup --------------------------------------------------
+    void profileFileJsonRoundTrip()
+    {
+        FakeKeyboard board;
+        FakeTransport t;
+        t.respond = std::ref(board);
+        Keyboard kb(t);
+        makeDistinctProfile(kb);
+        const ProfileData d = readProfile(kb, 0);
+        const QByteArray json = profileFileJson(d, 0, 0x0108);
+        const auto doc = QJsonDocument::fromJson(json).object();
+        QCOMPARE(doc.value("format").toString(), QString("magnetar-profile"));
+        QCOMPARE(doc.value("version").toInt(), 1);
+        QCOMPARE(doc.value("device").toString(), QString("38ee:0016"));
+        QCOMPARE(doc.value("firmware").toString(), QString("v1.08"));
+        QCOMPARE(doc.value("keymap").toObject().value("default").toObject().value("62").toString(),
+                 QString("00 00 00 0a"));
+        const auto read = parseProfileFile(json);
+        QVERIFY2(read.data, qPrintable(read.detail));
+        QVERIFY(*read.data == d);
+    }
+
+    void profileFileSaveRestoreAndUndo()
+    {
+        FakeBoard board;
+        {
+            FakeTransport t;
+            t.respond = std::ref(board.keyboard);
+            Keyboard kb(t);
+            makeDistinctProfile(kb);
+        }
+        const FakeKeyboard distinct = board.keyboard;
+        // The fake adds a black entry for each key it is asked about: compare the lit keys.
+        auto lit = [](const std::map<std::uint16_t, std::array<std::uint8_t, 3>> &colors) {
+            std::map<std::uint16_t, std::array<std::uint8_t, 3>> out;
+            for (const auto &[k, c] : colors)
+                if (c != std::array<std::uint8_t, 3>{})
+                    out[k] = c;
+            return out;
+        };
+        QTemporaryDir dir;
+        Backend b(fakeSessions(board), dir.filePath("state.json"));
+        b.setProfileBackupDir(dir.filePath("backups"));
+        QTRY_VERIFY(b.ready());
+        QCOMPARE(b.profileFileName(), QString("magnetar-Backup-test-%1.json").arg(QDate::currentDate().toString(Qt::ISODate)));
+
+        const QString file = dir.filePath("saved.json");
+        b.saveProfileFile(QUrl::fromLocalFile(file));
+        QVERIFY(b.profileFileBusy());
+        QTRY_VERIFY(!b.profileFileBusy());
+        QVERIFY2(b.profileFileResult().value("ok").toBool(), qPrintable(b.profileFileResult().value("detail").toString()));
+        QVERIFY(QFile::exists(file));
+
+        // The board goes back to factory (the 2026-11-26 kind of accident), then the file comes back.
+        {
+            std::lock_guard lock(board.mutex);
+            board.keyboard = FakeKeyboard{};
+        }
+        b.reload();
+        QTRY_COMPARE(b.winKeyLock(), false);
+        b.restoreProfileFile(QUrl::fromLocalFile(file));
+        QTRY_VERIFY(!b.profileFileBusy());
+        auto r = b.profileFileResult();
+        QVERIFY2(r.value("ok").toBool(), qPrintable(r.value("detail").toString()));
+        QCOMPARE(r.value("action").toString(), QString("restore"));
+        QVERIFY(r.value("matches").toBool());
+        QVERIFY(r.value("changes").toInt() >= 10);
+        QVERIFY(QFile::exists(r.value("backup").toString()));
+        QVERIFY(b.canUndoRestore());
+        {
+            std::lock_guard lock(board.mutex);
+            QCOMPARE(board.keyboard.keymap[0], distinct.keymap[0]);
+            QCOMPARE(board.keyboard.keymap[2], distinct.keymap[2]);
+            QCOMPARE(board.keyboard.advanced, distinct.advanced);
+            QCOMPARE(lit(board.keyboard.colors), lit(distinct.colors));
+            QCOMPARE(board.keyboard.macros, distinct.macros);
+            QCOMPARE(board.keyboard.lighting, distinct.lighting);
+            QCOMPARE(board.keyboard.base, distinct.base);
+            QCOMPARE(board.keyboard.profileNames[0], distinct.profileNames[0]);
+        }
+        // The app shows the read-back.
+        QTRY_VERIFY(b.winKeyLock());
+        QCOMPARE(b.profileNames().value(0), QString("Backup test"));
+        QCOMPARE(b.keyColors().value("1").toString(), QString("#ff0000"));
+        QCOMPARE(b.effect(), int(kEffectCustom));
+
+        // Undo puts back the profile as it was before the restore (factory here, name aside:
+        // a stock name can't be written back).
+        b.undoRestore();
+        QTRY_VERIFY(!b.profileFileBusy());
+        r = b.profileFileResult();
+        QVERIFY2(r.value("ok").toBool(), qPrintable(r.value("detail").toString()));
+        QCOMPARE(r.value("action").toString(), QString("undo"));
+        QVERIFY(!b.canUndoRestore());
+        std::lock_guard lock(board.mutex);
+        const FakeKeyboard factory;
+        QCOMPARE(board.keyboard.keymap[0], factory.keymap[0]);
+        QCOMPARE(board.keyboard.advanced, factory.advanced);
+        QCOMPARE(lit(board.keyboard.colors), lit(factory.colors));
+        QCOMPARE(board.keyboard.macros, factory.macros);
+        QCOMPARE(board.keyboard.base, factory.base);
+    }
+
+    void profileFileRefused()
+    {
+        FakeBoard board;
+        QTemporaryDir dir;
+        Backend b(fakeSessions(board), dir.filePath("state.json"));
+        b.setProfileBackupDir(dir.filePath("backups"));
+        QTRY_VERIFY(b.ready());
+        const QString file = dir.filePath("p.json");
+        b.saveProfileFile(QUrl::fromLocalFile(file));
+        QTRY_VERIFY(!b.profileFileBusy());
+        const QJsonObject good = QJsonDocument::fromJson(readText(file).toUtf8()).object();
+
+        auto writesToBoard = [&] {
+            std::lock_guard lock(board.mutex);
+            return int(std::count_if(board.written.begin(), board.written.end(), [](const Bytes &w) {
+                return !(w[1] & 0x80) && w[1] != 0x10;
+            }));
+        };
+        auto refusal = [&](const QByteArray &bytes) -> QString {
+            QFile f(file);
+            f.open(QIODevice::WriteOnly | QIODevice::Truncate);
+            f.write(bytes);
+            f.close();
+            b.restoreProfileFile(QUrl::fromLocalFile(file));
+            if (!QTest::qWaitFor([&] { return !b.profileFileBusy(); }) || b.profileFileResult().value("ok").toBool())
+                return "not refused";
+            return b.profileFileResult().value("refusal").toString();
+        };
+        auto with = [&](const char *key, const QJsonValue &v) {
+            QJsonObject o = good;
+            o[key] = v;
+            return QJsonDocument(o).toJson();
+        };
+        const int before = writesToBoard();
+
+        QCOMPARE(refusal("not json"), QString("notProfile"));
+        QCOMPARE(refusal(with("format", "something-else")), QString("notProfile"));
+        QCOMPARE(refusal(with("device", "1234:5678")), QString("otherDevice"));
+        QCOMPARE(refusal(with("version", 2)), QString("newerVersion"));
+        QJsonObject travel = good.value("travel").toObject();
+        QJsonObject key = travel.value("0d").toObject();
+        key["actuation"] = 900;  // 4.5 mm: the board can't take it
+        travel["0d"] = key;
+        QCOMPARE(refusal(with("travel", travel)), QString("badValue"));
+        QVERIFY(b.profileFileResult().value("detail").toString().contains("travel"));
+        QJsonObject lighting = good.value("lighting").toObject();
+        lighting["brightness"] = "high";
+        QCOMPARE(refusal(with("lighting", lighting)), QString("badValue"));
+
+        QCOMPARE(writesToBoard(), before);  // nothing was sent
+        QVERIFY(!QDir(dir.filePath("backups")).exists());  // no backup for a refused file
+        QVERIFY(!b.canUndoRestore());
+
+        // Without a folder for the automatic backup, nothing is restored.
+        Backend noBackups(fakeSessions(board), dir.filePath("state.json"));
+        QTRY_VERIFY(noBackups.ready());
+        QFile f(file);
+        f.open(QIODevice::WriteOnly | QIODevice::Truncate);
+        f.write(QJsonDocument(good).toJson());
+        f.close();
+        noBackups.restoreProfileFile(QUrl::fromLocalFile(file));
+        QCOMPARE(noBackups.profileFileResult().value("refusal").toString(), QString("backupFailed"));
     }
 
     void calibrationShowsDepthAndSavesOnFinish()

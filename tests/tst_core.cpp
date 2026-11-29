@@ -5,6 +5,7 @@
 #include "keyboard.h"
 #include "lights.h"
 #include "mural.h"
+#include "profile.h"
 
 #include <QTemporaryDir>
 #include <QtTest>
@@ -1937,6 +1938,117 @@ private slots:
             QCOMPARE(QString(e.what()), QString("keyboard not found (is it plugged in?)"));
         }
         QVERIFY_THROWS_EXCEPTION(Error, findHidraw((dir.path() + "/missing").toStdString()));
+    }
+
+    // ---- profile backup --------------------------------------------------
+    // A profile read from one board and restored to a factory one: the writes go in
+    // planRestore's order, only where the boards differ, and the board ends up the same.
+    void profileRestoreOrder()
+    {
+        FakeKeyboard source;
+        FakeTransport st;
+        st.respond = std::ref(source);
+        Keyboard skb(st);
+        makeDistinctProfile(skb);
+        const ProfileData want = readProfile(skb, 0);
+
+        FakeKeyboard target;
+        FakeTransport t;
+        t.respond = std::ref(target);
+        Keyboard kb(t);
+        AdvancedKey extra = makeAdvanced(AdvancedType::Release, 0x2d);  // the file doesn't have it
+        extra.action = keyAction(0x06);
+        kb.setAdvanced(extra);
+        const ProfileData now = readProfile(kb, 0);
+
+        using K = RestoreStep::Kind;
+        const auto steps = planRestore(want, now);
+        std::vector<K> kinds;
+        for (const auto &s : steps)
+            kinds.push_back(s.kind);
+        const std::vector<K> expected{K::Name, K::Macros, K::Key, K::Key, K::Key, K::ClearAdvanced, K::Advanced,
+                                      K::Travel, K::Travel, K::Travel, K::Colors, K::WinKeyLock, K::Effect,
+                                      K::Lighting};
+        QCOMPARE(kinds, expected);
+        QCOMPARE(steps[2].layer, 0);
+        QCOMPARE(steps[4].layer, 2);
+        QCOMPARE(steps[10].colors.size(), std::size_t(2));
+
+        t.written.clear();
+        applyRestore(kb, 0, want, steps);
+        // The writes (reads have bit 7 set), in order, each kind once in a row.
+        std::vector<std::pair<int, int>> writes;
+        for (const auto &w : t.written)
+            if (!(w[1] & 0x80) && (writes.empty() || writes.back() != std::pair<int, int>{w[1], w[2]}))
+                writes.push_back({w[1], w[2]});
+        const std::vector<std::pair<int, int>> order{{0x1a, 0x00}, {0x05, 0x00}, {0x03, 0x00}, {0x03, 0x01},
+                                                     {0x03, 0x02}, {0x12, 0x00}, {0x13, 0x00}, {0x19, 0x00},
+                                                     {0x16, 0x00}, {0x06, 0x00}, {0x04, 0x15}, {0x04, 0x02},
+                                                     {0x04, 0x01}};
+        QCOMPARE(writes, order);
+        // Advanced keys: the extra one cleared, then the file's keys cleared and written.
+        std::vector<std::uint16_t> cleared;
+        for (const auto &w : t.written)
+            if (w[1] == 0x12 && w[3] == 0x00)
+                cleared.push_back(std::uint16_t(w[7] << 8 | w[8]));
+        QCOMPARE(cleared.front(), std::uint16_t(0x2d));
+
+        QVERIFY(readProfile(kb, 0) == want);
+        // Restoring the same file again sends nothing.
+        QVERIFY(planRestore(want, readProfile(kb, 0)).empty());
+    }
+
+    void profileRestoreRefusesWhatTheBoardCantTake()
+    {
+        FakeKeyboard board;
+        FakeTransport t;
+        t.respond = std::ref(board);
+        Keyboard kb(t);
+        const ProfileData now = readProfile(kb, 0);
+        auto refused = [&](const ProfileData &want, const QString &why) {
+            try {
+                planRestore(want, now);
+                QFAIL("expected a refusal");
+            } catch (const Error &e) {
+                QVERIFY2(QString(e.what()).contains(why), e.what());
+            }
+        };
+
+        ProfileData guess = now;
+        guess.keymap[0][0].second = Action{0x07, 0x00, 0x00, 0x05};  // a system action, never captured
+        refused(guess, "not a form captured");
+        ProfileData far = now;
+        far.travel[0].actuation = 900;  // 4.5 mm, past the 3.5 mm the board takes
+        refused(far, "travel");
+        ProfileData missing = now;
+        missing.colors.pop_back();
+        refused(missing, "1 keys missing");
+        ProfileData twice = now;
+        twice.keymap[2][1].first = twice.keymap[2][0].first;
+        refused(twice, "twice");
+        ProfileData bright = now;
+        bright.lighting[Lighting::Brightness] = 21;
+        refused(bright, "lighting");
+        ProfileData name = now;
+        name.name = std::string("Café");
+        refused(name, "profile name");
+        ProfileData macro = now;
+        macro.macros = {Macro{"a", {}}};  // names need 2 characters
+        refused(macro, "macros");
+
+        // A GUESS form is fine as the key's own factory action (the factory Fn layer has some).
+        std::uint16_t guessKey = 0;
+        for (const auto &k : layout())
+            if (!guessKey && !capturedActionForm(factoryAction(1, k.id)))
+                guessKey = k.id;
+        QVERIFY(guessKey);
+        kb.setKey(1, guessKey, keyAction(0x04));
+        QCOMPARE(planRestore(now, readProfile(kb, 0)).size(), std::size_t(1));
+
+        // A value the board already holds isn't written, so it isn't checked either.
+        board.travel[0x01].actuation = 900;
+        const ProfileData odd = readProfile(kb, 0);
+        QVERIFY(planRestore(odd, odd).empty());
     }
 
     void lockIsExclusive()

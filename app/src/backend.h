@@ -12,6 +12,7 @@
 #include <QString>
 #include <QElapsedTimer>
 #include <QTimer>
+#include <QUrl>
 #include <QVariantList>
 #include <QVariantMap>
 
@@ -87,6 +88,11 @@ class Backend : public QObject {
     Q_PROPERTY(int calibrationFull READ calibrationFull NOTIFY calibrationChanged)
     Q_PROPERTY(int calibrationSaved READ calibrationSaved NOTIFY calibrationChanged)
     Q_PROPERTY(int calibrationFullPercent READ calibrationFullPercent CONSTANT)
+    // Profile backup (Settings): a save or restore is running; what the last one did (see
+    // profileFileResult()); a restore can be undone from its automatic backup.
+    Q_PROPERTY(bool profileFileBusy READ profileFileBusy NOTIFY profileFileChanged)
+    Q_PROPERTY(QVariantMap profileFileResult READ profileFileResult NOTIFY profileFileChanged)
+    Q_PROPERTY(bool canUndoRestore READ canUndoRestore NOTIFY profileFileChanged)
 
 public:
     explicit Backend(SessionFactory sessions = hidrawSessions(), const QString &stateFile = {},
@@ -312,7 +318,29 @@ public:
     // Streams Mural colours between actions while set (see DeviceWorker::setMural); empty stops.
     void setMural(DeviceWorker::MuralSource source) { m_worker->setMural(std::move(source)); }
 
+    // Profile backup. saveProfileFile reads the whole active profile again and writes it to the
+    // file (JSON, see docs/profile-file.md). restoreProfileFile checks the file, reads the
+    // profile, keeps it as an automatic backup in setProfileBackupDir(), writes what differs
+    // (akko::planRestore order), then everything is read again. undoRestore restores that
+    // automatic backup. Files are local paths or file: URLs.
+    bool profileFileBusy() const { return m_profileFileBusy; }
+    // {action: "save" | "restore" | "undo", ok, file, changes (writes sent), backup (the automatic
+    // backup's path), refusal ("notProfile" | "otherDevice" | "newerVersion" | "badValue" |
+    // "unreadable" | "backupFailed" | "failed"), detail (English)}; empty before the first.
+    QVariantMap profileFileResult() const { return m_profileFileResult; }
+    bool canUndoRestore() const { return !m_undoBackup.isEmpty(); }
+    // A file name for Save: the profile's name (or "profile-N") and today's date.
+    Q_INVOKABLE QString profileFileName() const;
+    Q_INVOKABLE void saveProfileFile(const QUrl &file);
+    Q_INVOKABLE void restoreProfileFile(const QUrl &file);
+    Q_INVOKABLE void undoRestore();
+    // Where automatic backups go (kept: the newest kAutoBackups). Empty (the default): a restore
+    // is refused, since it couldn't be undone.
+    void setProfileBackupDir(const QString &dir) { m_profileBackupDir = dir; }
+    static constexpr int kAutoBackups = 20;
+
 signals:
+    void profileFileChanged();
     void connectionChanged();
     void stateChanged();
     void calibrationChanged();
@@ -323,6 +351,8 @@ private:
     void applyError(const QString &message);
     void updateColorBackup(const Snapshot &s);
     void saveColorBackup(int profile);
+    void restoreFrom(const QString &path, const QString &action);
+    void profileFileDone(QVariantMap result);
 
     std::string m_stateFile;
     Snapshot m_state;
@@ -353,5 +383,10 @@ private:
     std::map<std::uint16_t, akko::KeyCalibration> m_calibrationBefore;
     QVariantMap m_calibrationDepth;
     int m_calibrationSaved = -1;
+    QString m_profileBackupDir;
+    bool m_profileFileBusy = false;
+    QVariantMap m_profileFileResult;
+    QVariantMap m_profileFilePending;  // the running one, reported as failed if its batch fails
+    QString m_undoBackup;
     std::unique_ptr<DeviceWorker> m_worker;  // destroyed first, in ~Backend
 };

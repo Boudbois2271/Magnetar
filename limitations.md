@@ -110,7 +110,7 @@ reflected in `akko-protocol.md`.
 ## Magnetar (desktop app)
 
 - Pages: Keys (tabs Action, Travel, Advanced), Lighting (with per-key colours and the Visualiser
-  effect), Macros, Settings (with Calibration and Device). Mural (workbench for app-streamed
+  effect), Macros, Settings (with Calibration, Profile backup and Device). Mural (workbench for app-streamed
   effects) has no sidebar entry: its code and tests stay, it comes back while a new effect is worked on. Sidebar
   checked in the installed package (Ilan, 2026-11-29).
 - Settings page: used by hand on the board (2026-11-25): Win Key Lock and polling rates 8000,
@@ -119,6 +119,17 @@ reflected in `akko-protocol.md`.
   profile switch shows the board's values either way. The page shows the
   switches by name only: Combo Optimization's effect is unknown and Adaptive Calibration's is a
   likely match, not confirmed (see above).
+- Profile backup (Settings, `docs/profile-file.md`): fake keyboard only, never run on the board.
+  The file holds the active effect's colour and speed only (each effect keeps its own; the others
+  aren't read); the effect is set with `04 02`, then the whole `04 01` block. A stock profile name
+  (all `ff`) can't be written back, so restoring a file with a stock name over a renamed profile
+  keeps the new name. Polling rate, Combo Optimization, Adaptive Calibration, switch model and
+  calibration are not in the file. A restore writes only what differs, but on a factory profile
+  that is still up to 249 single-key `03 LL` writes; how long that takes on the board isn't known.
+  A write the board doesn't keep stops the restore partway (error banner); Undo restore puts back
+  the automatic backup, the newest 20 kept in `~/.config/magnetar/backups/`. Keymap actions in
+  GUESS forms (`07`, `09`, `08 09`) are refused unless they are the key's factory action, like
+  `akkoctl key` (the check is duplicated in `core/profile.cpp`, the CLI's copy left alone).
 - Polling rate: the board drops off USB right after the write and is back after ~1 s. The app waits
   1.2 s, then retries quietly for up to 10 s before showing an error. Anything queued in the same
   batch after the change is dropped.
@@ -303,9 +314,10 @@ reflected in `akko-protocol.md`.
 - Per-key colours, unexplained reset (2026-11-26): during a board read (Steady, Breathing, one key
   written, Custom, back), profile 0's layout was found replaced by another one (73 of 83 keys:
   1–7, QWER, ASDF, ZXC, Space coloured, rest black). No Fn shortcut; the bar widget or the vendor
-  app may have caused it (not ruled out). The same steps run twice more changed nothing. Restored from a full read made 20 minutes before. Where that layout
-  comes from (factory Custom layout?) and what loads it are unknown; Magnetar keeps no copy of
-  the colours, so such a reset can't be undone from the app.
+  app may have caused it (not ruled out). The same steps run twice more changed nothing. Restored
+  from a full read made 20 minutes before. Where that layout comes from (factory Custom layout?)
+  and what loads it are unknown; Magnetar kept no copy of the colours then; now a profile saved to
+  a file (Settings → Profile backup) can be restored.
 
 ## Repo / docs
 - Capture logs are not published, so the evidence behind `akko-protocol.md` can't be checked

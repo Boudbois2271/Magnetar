@@ -4,10 +4,16 @@
 #include "keymap.h"
 #include "lights.h"
 #include "macro.h"
+#include "profile_file.h"
 #include "report_listener.h"
 #include "scancodes.h"
 
+#include <QDateTime>
+#include <QDir>
+#include <QFile>
 #include <QMetaObject>
+#include <QRegularExpression>
+#include <QSaveFile>
 #include <QSettings>
 
 #include <algorithm>
@@ -1449,6 +1455,14 @@ void Backend::finishCalibration()
 
 void Backend::applyError(const QString &message)
 {
+    if (m_profileFileBusy) {
+        // The batch failed before the save or restore could say how it went.
+        QVariantMap result = m_profileFilePending;
+        result["ok"] = false;
+        result["refusal"] = "failed";
+        result["detail"] = message;
+        profileFileDone(result);
+    }
     if (m_calibrationRun)
         finishCalibration();  // the session ended with the batch (Finish was sent)
     if (m_restarting && m_restartClock.elapsed() < kRestartGiveUpMs) {
@@ -1464,4 +1478,206 @@ void Backend::applyError(const QString &message)
     // an event is missed. Busy, permission and other errors get no udev event: retry often.
     m_retry.start(m_hotplugWatched && m_errorKind == "notFound" ? kHotplugFallbackMs : kRetryMs);
     emit connectionChanged();
+}
+
+// ---- profile backup --------------------------------------------------------
+
+namespace {
+
+QString localPath(const QUrl &file)
+{
+    return file.isLocalFile() ? file.toLocalFile() : file.toString();
+}
+
+// What a full profile read gave, so the pages show it too (worker thread).
+void storeProfile(Snapshot &s, const akko::ProfileData &d, int profile)
+{
+    s.keymap = d.keymap;
+    s.keymapProfile = profile;
+    s.travel = d.travel;
+    s.travelProfile = profile;
+    s.advanced = d.advanced;
+    s.advancedProfile = profile;
+    s.colors = d.colors;
+    s.colorsProfile = profile;
+    s.macros = d.macros;
+    s.macrosProfile = profile;
+    if (profile >= 0 && profile < int(s.profileNames.size()))
+        s.profileNames[profile] = d.name;
+}
+
+bool writeFile(const QString &path, const QByteArray &bytes, QString *error)
+{
+    QSaveFile f(path);
+    if (f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size() && f.commit())
+        return true;
+    *error = f.errorString();
+    return false;
+}
+
+// Keeps the profile as it is now in dir; returns the file, empty if it couldn't be written. Only
+// the newest Backend::kAutoBackups files are kept.
+QString writeAutoBackup(const QString &dir, const akko::ProfileData &d, int profile, std::uint16_t firmware)
+{
+    if (!QDir().mkpath(dir))
+        return {};
+    const QString path = QDir(dir).filePath(QStringLiteral("profile-%1-%2.json")
+                                                .arg(profile + 1)
+                                                .arg(QDateTime::currentDateTime().toString("yyyyMMdd-HHmmss-zzz")));
+    QString error;
+    if (!writeFile(path, profileFileJson(d, profile, firmware), &error))
+        return {};
+    const auto old = QDir(dir).entryInfoList({"profile-*.json"}, QDir::Files, QDir::Time);
+    for (qsizetype i = Backend::kAutoBackups; i < old.size(); ++i)
+        QFile::remove(old[i].filePath());
+    return path;
+}
+
+// The profile as the file means it: a stock name stays as the board has it, and the board keeps
+// 1 ms on every macro's last step.
+akko::ProfileData expected(akko::ProfileData want, const akko::ProfileData &now)
+{
+    if (!want.name)
+        want.name = now.name;
+    for (auto &m : want.macros)
+        m = akko::normalizedMacro(m);
+    return want;
+}
+
+}  // namespace
+
+QString Backend::profileFileName() const
+{
+    const int p = m_state.profile;
+    QString name = p < int(m_state.profileNames.size()) && m_state.profileNames[p]
+                       ? QString::fromStdString(*m_state.profileNames[p])
+                       : QStringLiteral("profile-%1").arg(p + 1);
+    name = name.trimmed().replace(QRegularExpression("[^A-Za-z0-9_.-]+"), "-");
+    return QStringLiteral("magnetar-%1-%2.json").arg(name, QDate::currentDate().toString(Qt::ISODate));
+}
+
+void Backend::profileFileDone(QVariantMap result)
+{
+    m_profileFileBusy = false;
+    m_profileFilePending.clear();
+    const QString action = result.value("action").toString();
+    // A restore that stopped partway can be undone too: its backup was written first.
+    if (action == "restore" && !result.value("backup").toString().isEmpty())
+        m_undoBackup = result.value("backup").toString();
+    else if (action == "undo" && result.value("ok").toBool())
+        m_undoBackup.clear();
+    m_profileFileResult = result;
+    emit profileFileChanged();
+}
+
+void Backend::saveProfileFile(const QUrl &file)
+{
+    const QString path = localPath(file);
+    if (m_profileFileBusy || path.isEmpty())
+        return;
+    QVariantMap result{{"action", "save"}, {"file", path}, {"ok", false}};
+    m_profileFileBusy = true;
+    m_profileFilePending = result;
+    emit profileFileChanged();
+    post({}, [this, path, result](akko::Keyboard &kb, Snapshot &s) mutable {
+        const int profile = kb.profile();
+        const auto d = akko::readProfile(kb, profile);
+        storeProfile(s, d, profile);
+        QString error;
+        if (writeFile(path, profileFileJson(d, profile, kb.firmwareVersion()), &error)) {
+            result["ok"] = true;
+        } else {
+            result["refusal"] = "unwritable";
+            result["detail"] = error;
+        }
+        QMetaObject::invokeMethod(this, [this, result] { profileFileDone(result); }, Qt::QueuedConnection);
+    });
+}
+
+void Backend::restoreProfileFile(const QUrl &file)
+{
+    restoreFrom(localPath(file), "restore");
+}
+
+void Backend::undoRestore()
+{
+    if (!m_undoBackup.isEmpty())
+        restoreFrom(m_undoBackup, "undo");
+}
+
+void Backend::restoreFrom(const QString &path, const QString &action)
+{
+    if (m_profileFileBusy || path.isEmpty())
+        return;
+    QVariantMap result{{"action", action}, {"file", path}, {"ok", false}};
+    auto refuse = [&](const QString &refusal, const QString &detail) {
+        result["refusal"] = refusal;
+        result["detail"] = detail;
+        profileFileDone(result);
+    };
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly))
+        return refuse("unreadable", f.errorString());
+    const auto read = parseProfileFile(f.readAll());
+    if (!read.data)
+        return refuse(read.refusal, read.detail);
+    if (m_profileBackupDir.isEmpty())
+        return refuse("backupFailed", "no folder for automatic backups");
+
+    m_profileFileBusy = true;
+    m_profileFilePending = result;
+    emit profileFileChanged();
+    const akko::ProfileData want = *read.data;
+    const QString dir = m_profileBackupDir;
+    post({}, [this, want, dir, result](akko::Keyboard &kb, Snapshot &s) mutable {
+        auto report = [this](const QVariantMap &r) {
+            QMetaObject::invokeMethod(this, [this, r] { profileFileDone(r); }, Qt::QueuedConnection);
+        };
+        const int profile = kb.profile();
+        const auto now = akko::readProfile(kb, profile);
+        storeProfile(s, now, profile);
+        std::vector<akko::RestoreStep> steps;
+        try {
+            steps = akko::planRestore(want, now);
+        } catch (const akko::Error &e) {
+            result["refusal"] = "badValue";
+            result["detail"] = QString::fromStdString(e.what());
+            return report(result);
+        }
+        result["changes"] = int(steps.size());
+        if (steps.empty()) {
+            result["ok"] = true;
+            return report(result);
+        }
+        const QString backup = writeAutoBackup(dir, now, profile, kb.firmwareVersion());
+        if (backup.isEmpty()) {
+            result["refusal"] = "backupFailed";
+            result["detail"] = "couldn't write in " + dir;
+            return report(result);
+        }
+        result["backup"] = backup;
+        // The undo histories describe the profile before: they go.
+        s.travelUndo.clear();
+        s.travelRedo.clear();
+        s.advancedUndo.clear();
+        s.advancedRedo.clear();
+        s.colorUndo.clear();
+        s.colorRedo.clear();
+        try {
+            akko::applyRestore(kb, profile, want, steps);
+        } catch (const std::exception &e) {
+            result["refusal"] = "failed";
+            result["detail"] = QString::fromUtf8(e.what());
+            report(result);
+            throw;  // the batch fails: the error shows and everything is read again
+        }
+        // Everything again, so the pages show only what the board kept.
+        const auto after = akko::readProfile(kb, profile);
+        storeProfile(s, after, profile);
+        for (const auto &c : after.colors)
+            s.colorsWritten.push_back({profile, c});
+        result["ok"] = true;
+        result["matches"] = after == expected(want, now);
+        report(result);
+    });
 }
