@@ -33,7 +33,8 @@ before/after, never sent by us · **DECODED** = read-only structure, clear · **
   - `02 00 hi lo` consumer usage (HID page 0x0C, u16 BE); Volume Up = `02 00 00 e9` (SEEN, capture8 mark 6;
     the vendor's whole list in the table below)
   - `07 00 00 nn` system function (Fn+Win = 01 Win lock?, Fn+W = 00 WASD swap?) GUESS; `0b` = lighting
-    on/off toggle, no `fe 0b` report (factory Fn+L pressed on the board, 2026-11-29); `04` (Fn+`), `16`
+    on/off toggle, no `fe 0b` report (factory Fn+L pressed on the board, 2026-11-29: behaviour confirmed;
+    Magnetar offers it under Keys → Action → Lighting, written to another key not yet checked); `04` (Fn+`), `16`
     (Fn+Right Alt) and `15` (Fn+Right Ctrl) show nothing on the board or the host and change nothing
     readable (same day; `04` with a read-only HID listener)
   - `08 gg oo 00` lighting control: group gg 00 effect, 01 direction, 02 colour, 03 brightness, 04 speed;

@@ -2626,6 +2626,17 @@ private slots:
         QTRY_COMPARE(w.cap(0x62), QString("Speed cycle"));
         QCOMPARE(w.item("currentAction")->property("text").toString(), QString("Speed cycle"));
 
+        // Lighting on/off (07 00 00 0b, the factory Fn+L) ends the Lighting list, named as such.
+        QVariantList lighting;
+        for (const auto &c : picker->property("categories").toList())
+            if (c.toMap().value("name").toString() == "Lighting")
+                lighting = c.toMap().value("items").toList();
+        QCOMPARE(lighting.last().toMap().value("code").toString(), QString("07 00 00 0b"));
+        QCOMPARE(lighting.last().toMap().value("label").toString(), QString("Lighting on/off"));
+        QMetaObject::invokeMethod(tab, "assign", Q_ARG(QVariant, w.backend.lightingToggleCode()));
+        QTRY_COMPARE(w.cap(0x62), QString("Lighting on/off"));
+        QCOMPARE(w.backend.actionInfo("07 00 00 04").value("kind").toString(), QString("system"));
+
         // Reset Fn layer: one 11 01, then the layer read again; the Default layer is left alone.
         QMetaObject::invokeMethod(tab, "assign", Q_ARG(QVariant, w.backend.keyCode(0x04)));
         QTRY_COMPARE(w.cap(0x62), QString("A"));

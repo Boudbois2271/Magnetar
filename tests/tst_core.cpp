@@ -2044,6 +2044,10 @@ private slots:
         QVERIFY(guessKey);
         kb.setKey(1, guessKey, keyAction(0x04));
         QCOMPARE(planRestore(now, readProfile(kb, 0)).size(), std::size_t(1));
+        // Lighting on/off is offered by the app, so it is restored on any key.
+        ProfileData toggle = now;
+        toggle.keymap[0][0].second = kLightingToggle;
+        QCOMPARE(planRestore(toggle, now).size(), std::size_t(1));
 
         // A value the board already holds isn't written, so it isn't checked either.
         board.travel[0x01].actuation = 900;

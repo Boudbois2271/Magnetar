@@ -143,6 +143,9 @@ QtObject {
         [qsTr("Speed cycle"), qsTr("Speed +"), qsTr("Speed −")]
     ]
 
+    // 07 00 00 0b, the factory Fn+L.
+    readonly property string lightingToggle: qsTr("Lighting on/off")
+
     function lightingName(value) {
         const row = lighting[value >> 8]
         return row && row[value & 0xff] !== undefined ? row[value & 0xff] : qsTr("Lighting control")
@@ -214,7 +217,7 @@ QtObject {
         case "profile": return qsTr("Profile %1").arg(info.value + 1)
         case "lighting": return info.code.endsWith(" 00") ? lightingName(info.value) : qsTr("Lighting control")
         case "special": return info.code === "11 00 00 00" ? "www" : info.code
-        case "system": return qsTr("System function")
+        case "system": return info.code === backend.lightingToggleCode() ? lightingToggle : qsTr("System function")
         case "unbound": return qsTr("Nothing")
         }
         return info.code

@@ -57,8 +57,9 @@ reflected in `akko-protocol.md`.
   actions are SEEN (`akko-capture13.txt`); Magnetar offers all but "www"; lighting, mouse back/forward and media used on the board (Ilan, by 2026-11-28).
   "www" types `r`, the vendor's URL and Enter (`akko-capture14.txt`), so Magnetar leaves it out.
   `08 09 nn` (select effect) is not in the vendor's list; seen on the board only as the factory Fn keys.
-  Lighting on/off (`07 00 00 0b`, factory Fn+L, checked on the board 2026-11-29) is not offered under
-  Action → Lighting yet (cycle, + and − only); the app can't see it toggled, as it sends no report.
+  Lighting on/off (`07 00 00 0b`, factory Fn+L, checked on the board 2026-11-29) is offered under
+  Action → Lighting (named on the drawing, restored by profile backup on any key); assigned to another
+  key by Magnetar not yet checked on the board. The app can't see it toggled, as it sends no report.
 - **Layer reset** `11 LL` payload `01`: SEEN on Default, Fn and Fn1 (`akko-capture14.txt`). The Fn read
   after it matches our factory Fn table (`tests/fixtures/vendor-actions.txt`). Fn1's reset was captured
   on an unmodified layer, so its effect wasn't seen; the read after it matches our factory Fn1
@@ -131,7 +132,8 @@ reflected in `akko-protocol.md`.
   A write the board doesn't keep stops the restore partway (error banner); Undo restore puts back
   the automatic backup, the newest 20 kept in `~/.config/magnetar/backups/`. Keymap actions in
   GUESS forms (`07`, `09`, `08 09`) are refused unless they are the key's factory action, like
-  `akkoctl key` (the check is duplicated in `core/profile.cpp`, the CLI's copy left alone).
+  `akkoctl key` (the check is duplicated in `core/profile.cpp`, the CLI's copy left alone). Lighting
+  on/off `07 00 00 0b` is accepted on any key by the restore, still refused by `akkoctl key`.
 - Polling rate: the board drops off USB right after the write and is back after ~1 s. The app waits
   1.2 s, then retries quietly for up to 10 s before showing an error. Anything queued in the same
   batch after the change is dropped.
@@ -227,7 +229,7 @@ reflected in `akko-protocol.md`.
 - Travel page: the keycap numbers are one size on every key, the largest that fits a 1u cap
   beside its depth gauge; at the minimum window size that is about 8 px with 14 px text
   (7 px with 12 px text). Larger needs a larger drawing or shorter numbers.
-- Keys page: system (`07`), profile (`09`), "www" (`11`) and select-effect (`08 09 nn`) actions are
+- Keys page: system (`07`, except Lighting on/off `07 00 00 0b`), profile (`09`), "www" (`11`) and select-effect (`08 09 nn`) actions are
   shown but can't be assigned; the Fn layer's factory ones show as "System function" / "Profile N" /
   "Lighting control". The vendor's 15 lighting actions, mouse back/forward and media keys are
   offered (Lighting, Mouse, Media), used on the board (Ilan, by 2026-11-28); Fn+Left/Right show the vendor's swapped

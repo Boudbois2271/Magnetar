@@ -205,6 +205,8 @@ public:
     // 08 gg oo 00: target 0 effect, 1 direction, 2 colour, 3 brightness, 4 speed; step 0 cycle,
     // 1 increase (direction: left), 2 decrease (direction: right).
     Q_INVOKABLE QString lightingCode(int target, int step) const;
+    // 07 00 00 0b: lighting on/off (the factory Fn+L).
+    Q_INVOKABLE QString lightingToggleCode() const;
     // Writes the action, the drawing then shows the board's read-back. False (nothing sent) for
     // a bad layer, key or code.
     Q_INVOKABLE bool setKeyAction(int layer, int key, const QString &code);

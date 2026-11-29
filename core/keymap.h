@@ -23,7 +23,7 @@ enum class ActionKind {
     Mouse,     // 01 bb 01 00
     Consumer,  // 02 00 hi lo: media, volume, apps
     Macro,     // 03 tt nn ii
-    System,    // 07 00 00 nn (GUESS)
+    System,    // 07 00 00 nn (GUESS, except kLightingToggle)
     Lighting,  // 08 gg oo 00: see LightingTarget / LightingStep (08 09 nn: GUESS)
     Profile,   // 09 00 00 nn (GUESS)
     Layer,     // 0d nn 00 00: Fn (00) or Fn1 (01)
@@ -55,6 +55,8 @@ constexpr Action kUnbound{0xff, 0xff, 0xff, 0xff};
 enum class LightingTarget : std::uint8_t { Effect, Direction, Colour, Brightness, Speed };
 enum class LightingStep : std::uint8_t { Cycle, Increase, Decrease };
 Action lightingAction(LightingTarget target, LightingStep step);
+// Lighting on/off, a System action: the factory Fn+L (checked on the board, akko-protocol.md, Units).
+constexpr Action kLightingToggle{0x07, 0x00, 0x00, 0x0b};
 
 // "00 00 00 29" and back. parseAction returns nullopt unless it is exactly 4 hex bytes.
 std::string actionHex(const Action &a);

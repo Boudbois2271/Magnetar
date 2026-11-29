@@ -212,6 +212,11 @@ QString Backend::lightingCode(int target, int step) const
     return code(akko::lightingAction(static_cast<akko::LightingTarget>(target), static_cast<akko::LightingStep>(step)));
 }
 
+QString Backend::lightingToggleCode() const
+{
+    return code(akko::kLightingToggle);
+}
+
 bool Backend::setKeyAction(int layer, int key, const QString &c)
 {
     const auto a = akko::parseAction(c.toStdString());
