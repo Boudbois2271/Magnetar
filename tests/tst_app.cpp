@@ -2730,6 +2730,73 @@ private slots:
         }
     }
 
+    // Every action the picker shows takes a click anywhere on it: the lower part of the last row,
+    // and the right end of each row when the list doesn't scroll. A hidden Material scroll bar along the list's bottom
+    // edge used to take the clicks on the lower half of the last row.
+    void actionPickerChipsTakeClicksEverywhere()
+    {
+        KeysWindow w;
+        QVERIFY(w.open());
+        QTRY_VERIFY(w.backend.keymapReady());
+        w.click(0x14);
+        auto *picker = w.item("actionPicker");
+        QTRY_VERIFY(picker->isVisible());
+        auto *items = w.item("pickerItems");
+        QSignalSpy picked(picker, SIGNAL(picked(QString)));
+        const int count = picker->property("categories").toList().size();
+        int tried = 0;
+        for (int c = 0; c < count; ++c) {
+            picker->setProperty("category", c);
+            QTest::qWait(30);
+            if (!items->isVisible())
+                continue;
+            const QRectF box = items->mapRectToScene(QRectF(0, 0, items->width(), items->height()));
+            QList<QQuickItem *> chips;
+            std::function<void(QQuickItem *)> find = [&](QQuickItem *i) {
+                for (auto *ch : i->childItems()) {
+                    if (ch->inherits("QQuickAbstractButton") && ch->isVisible())
+                        chips << ch;
+                    else
+                        find(ch);
+                }
+            };
+            find(items);
+            QMap<qreal, QQuickItem *> rowEnds;  // the rightmost chip of each row, by row
+            qreal lastRow = 0;
+            for (auto *ch : chips) {
+                const QRectF r = ch->mapRectToScene(QRectF(0, 0, ch->width(), ch->height()));
+                if (!rowEnds.contains(r.y()) || rowEnds[r.y()]->x() < ch->x())
+                    rowEnds[r.y()] = ch;
+                lastRow = qMax(lastRow, r.y());
+            }
+            for (auto *ch : chips) {
+                const QRectF r = ch->mapRectToScene(QRectF(0, 0, ch->width(), ch->height()));
+                if (!box.contains(r))  // scrolled out of view
+                    continue;
+                QList<QPointF> points;
+                if (r.y() == lastRow)
+                    points << QPointF(r.center().x(), r.top() + 0.85 * r.height());
+                // A list that scrolls has its scroll bar along the right edge.
+                if (rowEnds.value(r.y()) == ch && items->property("contentHeight").toReal() <= items->height() + 1)
+                    points << QPointF(r.right() - 3, r.center().y());
+                for (const QPointF &p : points) {
+                    picked.clear();
+                    QTest::mouseClick(w.window, Qt::LeftButton, {}, p.toPoint());
+                    QVERIFY2(picked.size() == 1, qPrintable(QString("category %1, %2").arg(c).arg(ch->property("text").toString())));
+                    ++tried;
+                    // Picking Fn1 after Fn asks about the last Fn key: answer no.
+                    auto *dialog = w.window->findChild<QObject *>("confirmLayerKey");
+                    if (dialog->property("visible").toBool()) {
+                        QMetaObject::invokeMethod(dialog, "reject");
+                        QTRY_VERIFY(!dialog->property("visible").toBool());
+                    }
+                }
+            }
+        }
+        QVERIFY(tried > 0);
+        QVERIFY2(w.warnings.isEmpty(), qPrintable(w.warningText()));
+    }
+
     void keysPageSavesAdvancedKeys()
     {
         KeysWindow w;

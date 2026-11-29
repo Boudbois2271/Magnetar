@@ -211,6 +211,10 @@ ColumnLayout {
         Layout.minimumHeight: Math.min(items.implicitHeight, 80 * ui.unit)
         contentWidth: availableWidth
         visible: !(picker.search.trim() === "" && picker.categories[picker.category].shortcut)
+        // A Material scroll bar takes clicks even while it is hidden: the horizontal one lay over
+        // the lower half of the last row of actions. Only a list that overflows gets a bar.
+        ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+        ScrollBar.vertical.policy: contentHeight > availableHeight + 1 ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
 
         Flow {
             id: items
