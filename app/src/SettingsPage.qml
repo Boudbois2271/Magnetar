@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Settings: base functions (Win Key Lock, Combo Optimization, Adaptive Calibration), the way into
-// key calibration, polling rate, and what the app knows about the keyboard,
-// and About (the not-affiliated notice and the licence).
+// key calibration, polling rate, profile backup to a file and back, what the app knows about the
+// keyboard, and About (the not-affiliated notice and the licence).
 // Controls show what the keyboard reported; after a change they go back to that read-back.
 // Calibration opens as its own screen pushed over Settings; leaving Settings closes it.
+import QtCore
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Dialogs
 import QtQuick.Layouts
 
 Item {
@@ -71,6 +73,60 @@ Item {
         objectName: "settingsStack"
         anchors.fill: parent
         initialItem: settings
+    }
+
+    // What the last profile save or restore did, in the user's language.
+    function profileFileStatus() {
+        const r = backend.profileFileResult
+        if (backend.profileFileBusy)
+            return qsTr("Working… keep the keyboard plugged in.")
+        if (r.action === undefined)
+            return ""
+        const name = r.file.split("/").pop()
+        if (r.ok) {
+            if (r.action === "save")
+                return qsTr("Saved to %1.").arg(name)
+            if (r.changes === 0)
+                return qsTr("Nothing to restore: the profile already matches %1.").arg(name)
+            if (r.action === "undo")
+                return qsTr("Restore undone.")
+            return r.matches ? qsTr("Restored from %1.").arg(name)
+                             : qsTr("Restored from %1, but some values read back differently.").arg(name)
+        }
+        switch (r.refusal) {
+        case "notProfile": return qsTr("Not restored: %1 isn't a Magnetar profile file.").arg(name)
+        case "otherDevice": return qsTr("Not restored: %1 is for another device.").arg(name)
+        case "newerVersion": return qsTr("Not restored: %1 comes from a newer Magnetar.").arg(name)
+        case "badValue": return qsTr("Not restored: the keyboard can't take a value in %1 (%2).").arg(name).arg(r.detail)
+        case "unreadable": return qsTr("Couldn't read %1 (%2).").arg(name).arg(r.detail)
+        case "unwritable": return qsTr("Couldn't save %1 (%2).").arg(name).arg(r.detail)
+        case "backupFailed": return qsTr("Not restored: the current profile couldn't be backed up first (%1).").arg(r.detail)
+        }
+        if (r.action === "save")
+            return qsTr("Saving stopped (%1).").arg(r.detail)
+        return r.backup ? qsTr("Restoring stopped partway (%1). Undo restore puts the previous profile back.").arg(r.detail)
+                        : qsTr("Restoring stopped (%1).").arg(r.detail)
+    }
+
+    FileDialog {
+        id: saveDialog
+        objectName: "saveProfileDialog"
+        title: qsTr("Save profile to file")
+        fileMode: FileDialog.SaveFile
+        nameFilters: [qsTr("Magnetar profiles (*.json)"), qsTr("All files (*)")]
+        defaultSuffix: "json"
+        currentFolder: StandardPaths.writableLocation(StandardPaths.DocumentsLocation)
+        onAccepted: backend.saveProfileFile(selectedFile)
+    }
+
+    FileDialog {
+        id: restoreDialog
+        objectName: "restoreProfileDialog"
+        title: qsTr("Restore profile from file")
+        fileMode: FileDialog.OpenFile
+        nameFilters: [qsTr("Magnetar profiles (*.json)"), qsTr("All files (*)")]
+        currentFolder: StandardPaths.writableLocation(StandardPaths.DocumentsLocation)
+        onAccepted: backend.restoreProfileFile(selectedFile)
     }
 
     Component {
@@ -185,6 +241,58 @@ Item {
                                 visible: backend.restarting
                                 text: qsTr("Restarting the keyboard…")
                             }
+                        }
+                    }
+
+                    // The active profile to a file and back. The file holds everything the
+                    // profile stores; a restore keeps the profile as it was in an automatic backup.
+                    Card {
+                        objectName: "profileBackupSection"
+                        title: qsTr("Profile backup")
+                        Label {
+                            Layout.fillWidth: true
+                            wrapMode: Text.WordWrap
+                            color: theme.secondary
+                            font.pixelSize: ui.small
+                            text: qsTr("Everything %1 stores: keymap, travel, advanced keys, macros, key colours, lighting, name and Win Key Lock.")
+                                  .arg(backend.profileNames[backend.profile - 1] || qsTr("Profile %1").arg(backend.profile))
+                        }
+                        // Wraps when the labels are long (French) rather than running past the column.
+                        Flow {
+                            Layout.fillWidth: true
+                            spacing: 8 * ui.unit
+                            AppButton {
+                                objectName: "saveProfileButton"
+                                text: qsTr("Save to file…")
+                                enabled: !backend.profileFileBusy
+                                onClicked: {
+                                    saveDialog.selectedFile = saveDialog.currentFolder + "/" + backend.profileFileName()
+                                    saveDialog.open()
+                                }
+                            }
+                            AppButton {
+                                objectName: "restoreProfileButton"
+                                text: qsTr("Restore from file…")
+                                enabled: !backend.profileFileBusy
+                                onClicked: restoreDialog.open()
+                            }
+                            AppButton {
+                                objectName: "undoRestoreButton"
+                                kind: "quiet"
+                                text: qsTr("Undo restore")
+                                visible: backend.canUndoRestore
+                                enabled: !backend.profileFileBusy
+                                onClicked: backend.undoRestore()
+                            }
+                        }
+                        Label {
+                            objectName: "profileFileStatus"
+                            Layout.fillWidth: true
+                            wrapMode: Text.WordWrap
+                            font.pixelSize: ui.small
+                            visible: text !== ""
+                            color: backend.profileFileResult.ok === false && !backend.profileFileBusy ? theme.error : theme.secondary
+                            text: page.profileFileStatus()
                         }
                     }
 

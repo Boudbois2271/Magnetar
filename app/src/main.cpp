@@ -56,6 +56,8 @@ int main(int argc, char *argv[])
     // ~/.config/magnetar/key-colors.ini: the last good key colours of each profile, to restore.
     backend.setColorBackupFile(QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation)
                                + "/key-colors.ini");
+    // ~/.config/magnetar/backups/: the profile as it was before each restore from a file.
+    backend.setProfileBackupDir(QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation) + "/backups");
     // The audio visualiser; declared after the backend, so it stops streaming before the
     // backend goes.
     MuralController mural(backend, settings);
