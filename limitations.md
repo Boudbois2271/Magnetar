@@ -60,7 +60,7 @@ reflected in `akko-protocol.md`.
 - **Layer reset** `11 LL` payload `01`: SEEN on Default, Fn and Fn1 (`akko-capture14.txt`). The Fn read
   after it matches our factory Fn table (`tests/fixtures/vendor-actions.txt`). Fn1's reset was captured
   on an unmodified layer, so its effect wasn't seen; the read after it matches our factory Fn1
-  table (a copy of Default). Magnetar offers it; not yet used on the board.
+  table (a copy of Default). Magnetar's Fn1 reset used on the board (Ilan, 2026-11-29).
 - **Key calibration**: Finish (`94 04`) is understood, but the stored bottom of F12 after a full
   press (2225) is not exactly the lowest `94 02` min seen (2204). The bit-15 flag in `94 02` is a
   unknown (not "reached bottom": it is set on untouched keys too). Bottom drift between sessions is
@@ -144,7 +144,7 @@ reflected in `akko-protocol.md`.
 - Advanced tab: hold time 0–1000 ms and Multi-Point depths 0.10–3.40 mm are the vendor app's
   (`akko-capture13.txt`). Hold time was captured on Mod-Tap only; Toggle uses the same range,
   assumed. DKS depths are the vendor app's 0.10–4.00 mm in 0.005 mm steps, one travel unit
-  (`akko-capture14.txt` marks 5, 7); depths above 3.50 mm were never sent to the board. Multi-Point
+  (`akko-capture14.txt` marks 5, 7); a 4.00 mm depth saved, read back and worked on the board (Ilan, 2026-11-29). Multi-Point
   depths move in 0.01 mm steps (the vendor's step isn't known).
 - Advanced tab: an advanced key fires on the Default layer only: Fn+Insert with a Release trigger
   on Insert did not fire it (2026-11-25). How it combines with the key's keymap action isn't
@@ -214,7 +214,7 @@ reflected in `akko-protocol.md`.
   offered (Lighting, Mouse, Media), used on the board (Ilan, by 2026-11-28); Fn+Left/Right show the vendor's swapped
   "Direction right"/"Direction left".
 - Keys page: "Reset … layer to factory" (`11 LL`, then the layer read again) is offered on all three
-  layers; Default and Fn used on the board (Ilan, by 2026-11-28), Fn1 (`11 02`, `akko-capture14.txt`) not yet. It resets at once, no confirmation; undone
+  layers; Default and Fn used on the board (Ilan, by 2026-11-28), Fn1 (`11 02`, `akko-capture14.txt`) on 2026-11-29. It resets at once, no confirmation; undone
   only by setting the keys again. Per-key "Restore default" uses the factory table in `core/keymap.cpp`.
 - Keycap labels follow the desktop's layout (Wayland compositor keymap, else `XKB_DEFAULT_LAYOUT`,
   first group), read at start. On Qt's Wayland platform the app then follows a new keymap and the
