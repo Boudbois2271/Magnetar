@@ -119,13 +119,15 @@ reflected in `akko-protocol.md`.
   profile switch shows the board's values either way. The page shows the
   switches by name only: Combo Optimization's effect is unknown and Adaptive Calibration's is a
   likely match, not confirmed (see above).
-- Profile backup (Settings, `docs/profile-file.md`): fake keyboard only, never run on the board.
+- Profile backup (Settings, `docs/profile-file.md`): used on the board (Ilan, 2026-11-29): save,
+  restore, restore onto a near-factory profile, Undo restore, a file saved under another effect,
+  swapping a SOCD pair, and hand-edited files refused with nothing changed all passed.
   The file holds the active effect's colour and speed only (each effect keeps its own; the others
   aren't read); the effect is set with `04 02`, then the whole `04 01` block. A stock profile name
   (all `ff`) can't be written back, so restoring a file with a stock name over a renamed profile
   keeps the new name. Polling rate, Combo Optimization, Adaptive Calibration, switch model and
   calibration are not in the file. A restore writes only what differs, but on a factory profile
-  that is still up to 249 single-key `03 LL` writes; how long that takes on the board isn't known.
+  that is still up to 249 single-key `03 LL` writes; acceptable on the board, not timed precisely.
   A write the board doesn't keep stops the restore partway (error banner); Undo restore puts back
   the automatic backup, the newest 20 kept in `~/.config/magnetar/backups/`. Keymap actions in
   GUESS forms (`07`, `09`, `08 09`) are refused unless they are the key's factory action, like
