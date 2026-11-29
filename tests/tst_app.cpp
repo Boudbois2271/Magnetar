@@ -2797,6 +2797,31 @@ private slots:
         QVERIFY2(w.warnings.isEmpty(), qPrintable(w.warningText()));
     }
 
+    // A Material scroll bar takes clicks even while hidden: on every page, a list that fits has
+    // none at all (Keys with a key selected, so the picker and its list show).
+    void noIdleScrollBarOverAList()
+    {
+        KeysWindow w;
+        QVERIFY(w.open());
+        QTRY_VERIFY(w.backend.keymapReady() && w.backend.advancedReady());
+        w.click(0x14);
+        for (int page : {PageKeys, PageLighting, PageMacros, PageSettings}) {
+            w.window->setProperty("page", page);
+            QTest::qWait(50);
+            std::function<void(QQuickItem *)> check = [&](QQuickItem *i) {
+                for (auto *c : i->childItems()) {
+                    if (c->inherits("QQuickScrollBar") && c->isVisible()) {
+                        QVERIFY2(c->property("size").toReal() < 1.0,
+                                 qPrintable(QString("page %1, %2").arg(page).arg(c->parentItem()->objectName())));
+                    }
+                    check(c);
+                }
+            };
+            check(w.window->contentItem());
+        }
+        QVERIFY2(w.warnings.isEmpty(), qPrintable(w.warningText()));
+    }
+
     void keysPageSavesAdvancedKeys()
     {
         KeysWindow w;

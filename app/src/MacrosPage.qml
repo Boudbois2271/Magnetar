@@ -606,6 +606,9 @@ Item {
                         // fraction of a pixel taller: no scrollbar until a step really overflows.
                         ScrollBar.vertical.policy: contentHeight > availableHeight + 1
                                                    ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
+                        // Never scrolls sideways, and a hidden Material scroll bar still takes
+                        // clicks: the horizontal one lay over the last step.
+                        ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
                         ColumnLayout {
                             id: steps

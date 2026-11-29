@@ -309,6 +309,11 @@ Item {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         contentWidth: availableWidth
+                        // A hidden Material scroll bar still takes clicks (over the last row of
+                        // chips): only a list that overflows gets one.
+                        ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                        ScrollBar.vertical.policy: contentHeight > availableHeight + 1
+                                                   ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
 
                         Flow {
                             id: advancedList
