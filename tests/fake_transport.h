@@ -3,6 +3,7 @@
 #pragma once
 
 #include "frame.h"
+#include "keyboard.h"
 #include "keymap.h"
 #include "travel.h"
 #include "transport.h"
@@ -389,5 +390,40 @@ struct FakeKeyboard {
         return {echo};
     }
 };
+
+// Gives the active profile something in every part a profile backup holds, all unlike the
+// factory profile: name, macros, a key on each layer, advanced keys (a SOCD pair too), travel,
+// key colours, Win Key Lock and lighting.
+inline void makeDistinctProfile(Keyboard &kb, int profile = 0)
+{
+    kb.setProfileName(profile, "Backup test");
+    Macro m{"ab", {{true, 50, 0x04}, {false, 50, 0x04}, {true, 50, 0x05}, {false, 1, 0x05}}};
+    kb.writeMacros(std::vector<Macro>{m});
+    kb.setKey(0, 0x62, keyAction(0x0a));                 // Insert → G
+    kb.setKey(1, 0x62, macroAction({0, MacroLoop::Times, 1}));
+    kb.setKey(2, 0x1d, comboAction(0x01, std::vector<std::uint8_t>{0x19}));  // Fn1+Q → Ctrl+V
+    AdvancedKey release = makeAdvanced(AdvancedType::Release, 0x64);
+    release.action = keyAction(0x05);
+    AdvancedKey socd = makeAdvanced(AdvancedType::Socd, 0x66);
+    socd.key2 = 0x67;
+    socd.mode = SocdMode::LastInput;
+    kb.setAdvanced(std::vector<AdvancedKey>{release, socd});
+    KeyTravel t = kb.readTravel(std::vector<std::uint16_t>{0x0d})[0];
+    t.actuation = 274;
+    t.rapidTrigger = true;
+    t.press = 26;
+    t.release = 57;
+    t.deadZones = true;
+    t.deadTop = 37;
+    kb.setTravel(TravelPart::Actuation, std::vector<KeyTravel>{t});
+    kb.setTravel(TravelPart::RapidTrigger, std::vector<KeyTravel>{t});
+    kb.setTravel(TravelPart::DeadZones, std::vector<KeyTravel>{t});
+    kb.setColors(std::vector<KeyColor>{{0x01, {0xff, 0x00, 0x00}}, {0x46, {0x00, 0x80, 0xff}}});
+    kb.setBaseSetting(BaseSetting::WinKeyLock, 1);
+    kb.setEffect(kEffectCustom);
+    Lighting l;
+    l.bytes = {kEffectCustom, 0x00, 0x12, 0x34, 0x56, 10, 3};
+    kb.setLighting(l);
+}
 
 }  // namespace akko::test
