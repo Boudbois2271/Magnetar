@@ -14,7 +14,7 @@ One protocol library (`core/`) is shared by the CLI and the app.
 
 What exists today: the core library; `akkoctl`, a CLI on top of it covering profile switching,
 global lighting (effect, colour, brightness), the keymap and the Base Functions settings; an Omarchy bar widget that shells out to `akkoctl`;
-and **Magnetar**, the desktop app (sidebar of pages: Keys, with Action / Travel / Advanced tabs on one shared selection, Lighting (with per-key colours, and Visualiser, an audio visualiser streamed while the app is open), Mural (the workbench where app-streamed effects are tried before they join Lighting), Macros, and Settings, which also opens Calibration and shows the device info).
+and **Magnetar**, the desktop app (sidebar of pages: Keys, with Action / Travel / Advanced tabs on one shared selection, Lighting (with per-key colours, and Visualiser, an audio visualiser streamed while the app is open), Macros, and Settings, which also opens Calibration and shows the device info). `MuralPage.qml`, the workbench where app-streamed effects are tried before they join Lighting, is kept but has no sidebar entry: add it back while a new effect is worked on.
 
 Names: the project, repo and desktop app are **Magnetar**. `akkoctl` is the CLI inside it, and keeps
 that name everywhere it appears (command, `akkoctl.lock`, `~/.local/state/akkoctl/`, log).

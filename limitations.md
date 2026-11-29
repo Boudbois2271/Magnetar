@@ -108,7 +108,8 @@ reflected in `akko-protocol.md`.
 ## Magnetar (desktop app)
 
 - Pages: Keys (tabs Action, Travel, Advanced), Lighting (with per-key colours and the Visualiser
-  effect), Mural (workbench for app-streamed effects), Macros, Settings (with Calibration and Device).
+  effect), Macros, Settings (with Calibration and Device). Mural (workbench for app-streamed
+  effects) has no sidebar entry: its code and tests stay, it comes back while a new effect is worked on.
 - Settings page: used by hand on the board (2026-11-25): Win Key Lock and polling rates 8000,
   4000, 2000 and 1000 Hz all work (typing checked after each). Win Key Lock is per profile (checked 2026-11-26);
   the polling rate looks global and the other two are unknown. All four are read with every batch, so a

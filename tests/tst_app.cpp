@@ -228,7 +228,8 @@ std::map<std::uint8_t, std::uint16_t> lastMuralFrame(FakeBoard &board)
 }  // namespace
 
 // Sidebar order; pages are told apart by these, never by bare numbers.
-enum Page { PageKeys, PageLighting, PageMural, PageMacros, PageSettings };
+// PageMural has no sidebar entry: it is shown by index only.
+enum Page { PageKeys, PageLighting, PageMacros, PageSettings, PageMural };
 
 // The window on the Keys page with a fake keyboard, read and ready.
 struct KeysWindow {

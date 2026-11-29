@@ -226,7 +226,6 @@ ApplicationWindow {
                         model: [
                             { label: qsTr("Keys"), icon: "keyboard" },
                             { label: qsTr("Lighting"), icon: "lightbulb" },
-                            { label: qsTr("Mural"), icon: "audio-lines" },
                             { label: qsTr("Macros"), icon: "clapperboard" },
                             { label: qsTr("Settings"), icon: "settings" }
                         ]
@@ -319,9 +318,11 @@ ApplicationWindow {
 
                     KeysPage { objectName: "keysPage" }
                     LightingPage { objectName: "lightingPage" }
-                    MuralPage { objectName: "muralPage" }
                     MacrosPage { objectName: "macrosPage" }
                     SettingsPage { id: settingsPage; objectName: "settingsPage" }
+                    // Not in the sidebar: the workbench for app-streamed effects, shown while one is
+                    // being worked on (tests reach it by index).
+                    MuralPage { objectName: "muralPage" }
                 }
             }
         }
