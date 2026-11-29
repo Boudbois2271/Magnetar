@@ -109,7 +109,8 @@ reflected in `akko-protocol.md`.
 
 - Pages: Keys (tabs Action, Travel, Advanced), Lighting (with per-key colours and the Visualiser
   effect), Macros, Settings (with Calibration and Device). Mural (workbench for app-streamed
-  effects) has no sidebar entry: its code and tests stay, it comes back while a new effect is worked on.
+  effects) has no sidebar entry: its code and tests stay, it comes back while a new effect is worked on. Sidebar
+  checked in the installed package (Ilan, 2026-11-29).
 - Settings page: used by hand on the board (2026-11-25): Win Key Lock and polling rates 8000,
   4000, 2000 and 1000 Hz all work (typing checked after each). Win Key Lock is per profile (checked 2026-11-26);
   the polling rate looks global and the other two are unknown. All four are read with every batch, so a
@@ -145,7 +146,8 @@ reflected in `akko-protocol.md`.
 - Advanced tab: hold time 0–1000 ms and Multi-Point depths 0.10–3.40 mm are the vendor app's
   (`akko-capture13.txt`). Hold time was captured on Mod-Tap only; Toggle uses the same range,
   assumed. DKS depths are the vendor app's 0.10–4.00 mm in 0.005 mm steps, one travel unit
-  (`akko-capture14.txt` marks 5, 7); a 4.00 mm depth saved, read back and worked on the board (Ilan, 2026-11-29). Multi-Point
+  (`akko-capture14.txt` marks 5, 7); a 4.00 mm depth saved, read back and worked on the board (Ilan, 2026-11-29). Depth boxes show
+  three decimals whole (`3.000`, installed package, Ilan, 2026-11-29). Multi-Point
   depths move in 0.01 mm steps (the vendor's step isn't known).
 - Advanced tab: an advanced key fires on the Default layer only: Fn+Insert with a Release trigger
   on Insert did not fire it (2026-11-25). How it combines with the key's keymap action isn't
