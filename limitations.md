@@ -134,6 +134,13 @@ reflected in `akko-protocol.md`.
   GUESS forms (`07`, `09`, `08 09`) are refused unless they are the key's factory action, like
   `akkoctl key` (the check is duplicated in `core/profile.cpp`, the CLI's copy left alone). Lighting
   on/off `07 00 00 0b` is accepted on any key by the restore, still refused by `akkoctl key`.
+- Effect keys (Keys → Action → Lighting, "Effect: <name>", one per Lighting page effect, Visualiser
+  included): the board has no "select effect" action (`08 09 nn` only cycles a group), so the key sends
+  consumer usage `07` + effect (`02 00 00 07`–`1b`, reserved, ignored by the desktop) and Magnetar, while
+  running, hears it read-only on the consumer node and sets the effect like the Lighting page. Needs the app
+  running (no hint shown, on purpose); over 2.4 GHz/Bluetooth there is no node, so nothing happens. Not
+  checked on the board: that the board puts these usages in its consumer report `04`, and that nothing
+  shows on the desktop. Other OSes ignore reserved usages, likely.
 - Polling rate: the board drops off USB right after the write and is back after ~1 s. The app waits
   1.2 s, then retries quietly for up to 10 s before showing an error. Anything queued in the same
   batch after the change is dropped.

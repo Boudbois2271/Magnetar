@@ -15,6 +15,7 @@
 #include "keyboard_layout.h"
 #include "mural_controller.h"
 #include "report_listener.h"
+#include "effect_key_listener.h"
 #include "theme.h"
 #include "translator.h"
 
@@ -61,6 +62,10 @@ int main(int argc, char *argv[])
     // The audio visualiser; declared after the backend, so it stops streaming before the
     // backend goes.
     MuralController mural(backend, settings);
+    // Keys bound to an effect (Keys → Action → Lighting) switch to it while the app runs.
+    EffectKeyListener effectKeys;
+    QObject::connect(&effectKeys, &EffectKeyListener::effectKeyPressed, &mural, &MuralController::selectEffect);
+    backend.setEffectKeyListener(&effectKeys);
 
     // Keycap labels in the desktop's layout, read at start, then following a layout switch.
     KeyboardLayout keyLayout;

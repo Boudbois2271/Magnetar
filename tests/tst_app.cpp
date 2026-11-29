@@ -5,6 +5,7 @@
 #include "hotplug_watch.h"
 #include "keyboard_layout.h"
 #include "report_listener.h"
+#include "effect_key_listener.h"
 
 #include <fcntl.h>
 #include <unistd.h>
@@ -2626,15 +2627,21 @@ private slots:
         QTRY_COMPARE(w.cap(0x62), QString("Speed cycle"));
         QCOMPARE(w.item("currentAction")->property("text").toString(), QString("Speed cycle"));
 
-        // Lighting on/off (07 00 00 0b, the factory Fn+L) ends the Lighting list, named as such.
+        // Lighting on/off (07 00 00 0b, the factory Fn+L) follows the vendor's 15, named as such.
         QVariantList lighting;
         for (const auto &c : picker->property("categories").toList())
             if (c.toMap().value("name").toString() == "Lighting")
                 lighting = c.toMap().value("items").toList();
-        QCOMPARE(lighting.last().toMap().value("code").toString(), QString("07 00 00 0b"));
-        QCOMPARE(lighting.last().toMap().value("label").toString(), QString("Lighting on/off"));
+        QCOMPARE(lighting[15].toMap().value("code").toString(), QString("07 00 00 0b"));
+        QCOMPARE(lighting[15].toMap().value("label").toString(), QString("Lighting on/off"));
         QMetaObject::invokeMethod(tab, "assign", Q_ARG(QVariant, w.backend.lightingToggleCode()));
         QTRY_COMPARE(w.cap(0x62), QString("Lighting on/off"));
+        // Then one effect key per Lighting page effect, named after it.
+        QCOMPARE(lighting.size(), 15 + 1 + 21);
+        QCOMPARE(lighting[16].toMap().value("label").toString(), QString("Effect: Off"));
+        QCOMPARE(lighting.last().toMap().value("code").toString(), w.backend.effectKeyCode(20));
+        QMetaObject::invokeMethod(tab, "assign", Q_ARG(QVariant, w.backend.effectKeyCode(2)));
+        QTRY_COMPARE(w.cap(0x62), QString("Effect: Breathing"));
         QCOMPARE(w.backend.actionInfo("07 00 00 04").value("kind").toString(), QString("system"));
 
         // Reset Fn layer: one 11 01, then the layer read again; the Default layer is left alone.
@@ -4137,6 +4144,67 @@ private slots:
         r = report(second);
         QCOMPARE(::write(writeEnds.back(), r.data(), r.size()), ssize_t(r.size()));
         QTRY_COMPARE(b.brightness(), second);
+    }
+
+    // Effect keys: a key bound to consumer usage 07 + effect switches to that effect, heard on the
+    // consumer node (read-only) and set as the Lighting page does; Visualiser starts the Mural.
+    void effectKeysSwitchTheEffect()
+    {
+        FakeBoard board;
+        QTemporaryDir dir;
+        Backend b(fakeSessions(board), dir.filePath("state.json"));
+        FakeAudio audio;
+        MuralController mural(b, dir.filePath("settings.ini"), audio.factory());
+        int writeEnd = -1;
+        auto cleanup = qScopeGuard([&] { if (writeEnd >= 0) ::close(writeEnd); });
+        EffectKeyListener listener;
+        listener.setOpener([&] {
+            int fds[2];
+            if (::pipe2(fds, O_NONBLOCK | O_CLOEXEC) != 0)
+                return -1;
+            writeEnd = fds[1];
+            return fds[0];
+        });
+        connect(&listener, &EffectKeyListener::effectKeyPressed, &mural, &MuralController::selectEffect);
+        QSignalSpy pressed(&listener, &EffectKeyListener::effectKeyPressed);
+        b.setEffectKeyListener(&listener);
+        QTRY_VERIFY(b.ready());
+        QVERIFY(listener.listening());
+        auto send = [&](std::initializer_list<std::uint8_t> bytes) {
+            std::vector<std::uint8_t> r(bytes);
+            r.resize(64);  // one read per report, as hidraw gives them (a pipe would run them together)
+            QCOMPARE(::write(writeEnd, r.data(), r.size()), ssize_t(r.size()));
+        };
+
+        QCOMPARE(b.effectKeyCode(2), QString("02 00 00 09"));
+        QCOMPARE(b.effectKeyCode(20), QString("02 00 00 1b"));
+        QCOMPARE(b.effectKeyCode(21), QString());
+        QCOMPARE(b.actionInfo("02 00 00 09").value("effect").toInt(), 2);
+        QVERIFY(!b.actionInfo("02 00 00 e9").contains("effect"));  // volume up
+
+        QVERIFY(b.effect() != 5);
+        const int effectWrites = board.writesOf(0x04, 0x02);
+        send({0x04, 0x0c, 0x00});  // Walking in the rain pressed
+        send({0x04, 0x0c, 0x00});  // still held: not a second press
+        send({0x04, 0x00, 0x00});  // released
+        send({0x04, 0xe9, 0x00});  // volume up: not an effect key
+        send({0x04, 0x00, 0x00});
+        send({0x07, 0x09, 0x00, 0x00});  // another report: ignored
+        QTRY_COMPARE(b.effect(), 5);
+        QCOMPARE(pressed.count(), 1);
+        QCOMPARE(board.writesOf(0x04, 0x02), effectWrites + 1);
+
+        send({0x04, 0x1b, 0x00});  // Visualiser
+        QTRY_VERIFY(mural.on());
+        send({0x04, 0x00, 0x00});
+        send({0x04, 0x07, 0x00});  // Off: a board effect, so the visualiser stops
+        QTRY_VERIFY(!mural.on());
+        QTRY_COMPARE(b.effect(), 0);
+        QCOMPARE(pressed.count(), 3);
+
+        ::close(writeEnd);  // like an unplug: the listener lets go until the next read
+        writeEnd = -1;
+        QTRY_VERIFY(!listener.listening());
     }
 };
 

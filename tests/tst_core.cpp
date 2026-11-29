@@ -1927,6 +1927,38 @@ private slots:
         QCOMPARE(QString::fromStdString(findHidraw(dir.path().toStdString())), QString("/dev/hidraw10"));
     }
 
+    void findConsumerHidrawPicksConsumerInterface()
+    {
+        QTemporaryDir dir;
+        const QString root = dir.path();
+        addHidraw(root, "hidraw0", kAkkoUevent, kKeyboardRdesc);
+        addHidraw(root, "hidraw1", kAkkoUevent, QByteArray::fromHex("050c0901a1018504"));  // media keys
+        addHidraw(root, "hidraw2", kAkkoUevent, kVendorRdesc);
+        QCOMPARE(QString::fromStdString(findConsumerHidraw(root.toStdString())), QString("/dev/hidraw1"));
+        QVERIFY_THROWS_EXCEPTION(Error, findConsumerHidraw((root + "/missing").toStdString()));
+    }
+
+    void effectKeysAndConsumerReports()
+    {
+        QCOMPARE(effectKeyAction(0), (Action{0x02, 0x00, 0x00, 0x07}));
+        QCOMPARE(effectKeyAction(kEffectKeyCount - 1), (Action{0x02, 0x00, 0x00, 0x1b}));
+        QVERIFY_THROWS_EXCEPTION(Error, effectKeyAction(kEffectKeyCount));
+        QVERIFY_THROWS_EXCEPTION(Error, effectKeyAction(-1));
+        for (int e = 0; e < kEffectKeyCount; ++e) {
+            QCOMPARE(effectKeyEffect(effectKeyAction(e)), std::optional<int>(e));
+            QVERIFY(capturedActionForm(effectKeyAction(e)));  // kept by profile backup
+        }
+        QCOMPARE(effectKeyEffect(consumerAction(0xe9)), std::nullopt);
+        QCOMPARE(effectKeyEffect(consumerAction(0x06)), std::nullopt);
+        QCOMPARE(effectKeyEffect(consumerAction(0x1c)), std::nullopt);
+        QCOMPARE(effectKeyEffect(keyAction(0x09)), std::nullopt);
+        const std::uint8_t held[] = {0x04, 0x0a, 0x00}, wide[] = {0x04, 0x83, 0x01}, other[] = {0x07, 0x0a, 0x00};
+        QCOMPARE(consumerUsage(held), std::optional<std::uint16_t>(0x0a));
+        QCOMPARE(consumerUsage(wide), std::optional<std::uint16_t>(0x183));
+        QCOMPARE(consumerUsage(other), std::nullopt);
+        QCOMPARE(consumerUsage(std::span(held, 2)), std::nullopt);
+    }
+
     void findHidrawReportsMissingKeyboard()
     {
         QTemporaryDir dir;

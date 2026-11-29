@@ -341,5 +341,6 @@
   "Save to file…": "Enregistrer dans un fichier…",
   "Restore from file…": "Restaurer depuis un fichier…",
   "Undo restore": "Annuler la restauration",
-  "Lighting on/off": "Éclairage marche/arrêt"
+  "Lighting on/off": "Éclairage marche/arrêt",
+  "Effect: %1": "Effet : %1"
 }

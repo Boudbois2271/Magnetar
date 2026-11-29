@@ -4,6 +4,9 @@
 
 #include "transport.h"
 
+#include <cstdint>
+#include <optional>
+#include <span>
 #include <string>
 
 namespace akko {
@@ -14,6 +17,14 @@ constexpr unsigned kProductId = 0x0016;
 // The /dev/hidrawN node of the vendor interface (usage page 0xFF60), found by scanning sysfs.
 // sysRoot is only changed by tests.
 std::string findHidraw(const std::string &sysRoot = "/sys/class/hidraw");
+
+// The node of the keyboard's Consumer Control collection (interface 1: media keys), read
+// read-only by the app to see effect keys (keymap.h). Same errors as findHidraw.
+std::string findConsumerHidraw(const std::string &sysRoot = "/sys/class/hidraw");
+// Its report: ID 04, then the consumer usage held as a u16 little-endian, 0 once released (from
+// the board's report descriptor). The usage, or nullopt for any other report.
+constexpr std::uint8_t kConsumerReportId = 0x04;
+std::optional<std::uint16_t> consumerUsage(std::span<const std::uint8_t> report);
 
 // $XDG_RUNTIME_DIR/akkoctl.lock, shared with the bar widget and the capture workflow.
 std::string defaultLockPath();

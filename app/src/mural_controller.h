@@ -58,6 +58,9 @@ public:
 
     bool on() const { return m_on; }
     void setOn(bool on);
+    // An effect as the Lighting page lists them (and as effect keys send them): 0–19 the board's,
+    // which stops the visualiser, 20 the visualiser.
+    void selectEffect(int effect);
     bool rainbow() const { return m_settings.rainbow; }
     void setRainbow(bool on);
     QString color() const;

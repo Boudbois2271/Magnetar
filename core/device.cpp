@@ -35,7 +35,10 @@ bool readFile(const fs::path &path, std::string &out)
 
 }  // namespace
 
-std::string findHidraw(const std::string &sysRoot)
+namespace {
+
+// The first /dev/hidrawN of the keyboard whose report descriptor contains `signature`.
+std::string findNode(const std::string &sysRoot, const std::string &signature)
 {
     std::vector<std::string> names;
     std::error_code ec;
@@ -45,17 +48,35 @@ std::string findHidraw(const std::string &sysRoot)
 
     char id[24];
     std::snprintf(id, sizeof id, "%08X:%08X", kVendorId, kProductId);
-    const std::string usagePage("\x06\x60\xff", 3);  // Usage Page (Vendor 0xFF60)
-
     for (const auto &name : names) {
         const fs::path dev = fs::path(sysRoot) / name / "device";
         std::string uevent, rdesc;
         if (!readFile(dev / "uevent", uevent) || !readFile(dev / "report_descriptor", rdesc))
             continue;
-        if (uevent.find(id) != std::string::npos && rdesc.find(usagePage) != std::string::npos)
+        if (uevent.find(id) != std::string::npos && rdesc.find(signature) != std::string::npos)
             return "/dev/" + name;
     }
     throw Error("keyboard not found (is it plugged in?)");
+}
+
+}  // namespace
+
+std::string findHidraw(const std::string &sysRoot)
+{
+    return findNode(sysRoot, std::string("\x06\x60\xff", 3));  // Usage Page (Vendor 0xFF60)
+}
+
+std::string findConsumerHidraw(const std::string &sysRoot)
+{
+    // Usage Page (Consumer), Usage (Consumer Control), Collection (Application)
+    return findNode(sysRoot, std::string("\x05\x0c\x09\x01\xa1\x01", 6));
+}
+
+std::optional<std::uint16_t> consumerUsage(std::span<const std::uint8_t> report)
+{
+    if (report.size() < 3 || report[0] != kConsumerReportId)
+        return std::nullopt;
+    return static_cast<std::uint16_t>(report[1] | report[2] << 8);
 }
 
 std::string defaultLockPath()

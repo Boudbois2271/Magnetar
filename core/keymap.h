@@ -55,6 +55,16 @@ constexpr Action kUnbound{0xff, 0xff, 0xff, 0xff};
 enum class LightingTarget : std::uint8_t { Effect, Direction, Colour, Brightness, Speed };
 enum class LightingStep : std::uint8_t { Cycle, Increase, Decrease };
 Action lightingAction(LightingTarget target, LightingStep step);
+// Effect keys: "switch to effect N", done by Magnetar while it runs, not by the board. The key sends
+// consumer usage 07 + N (02 00 00 nn), from 0x07–0x1f, reserved in the HID Usage Tables and left
+// unmapped by Linux (KEY_UNKNOWN, no keysym): the desktop does nothing with it, and the app sees it
+// in the board's consumer reports (device.h). N: the board's effects 00–13, then 14 = the app's
+// Visualiser.
+constexpr int kEffectKeyCount = 0x15;
+constexpr std::uint16_t kEffectKeyFirstUsage = 0x07;
+Action effectKeyAction(int effect);                     // throws Error unless 0 <= effect < kEffectKeyCount
+std::optional<int> effectKeyEffect(std::uint16_t usage);  // the effect, or nullopt
+std::optional<int> effectKeyEffect(const Action &a);
 // Lighting on/off, a System action: the factory Fn+L (checked on the board, akko-protocol.md, Units).
 constexpr Action kLightingToggle{0x07, 0x00, 0x00, 0x0b};
 

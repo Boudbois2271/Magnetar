@@ -143,6 +143,21 @@ QtObject {
         [qsTr("Speed cycle"), qsTr("Speed +"), qsTr("Speed −")]
     ]
 
+    // The Lighting page's effects, indexed by effect number (00 … 13, akko-protocol.md), then the
+    // app's Visualiser: also what effect keys (backend.effectKeyCode) switch to.
+    readonly property var effects: [
+        qsTr("Off"), qsTr("Steady"), qsTr("Breathing"), qsTr("Dream rainbow"),
+        qsTr("Instant trigger"), qsTr("Walking in the rain"), qsTr("Rainbow wheel"), qsTr("Ripple"),
+        qsTr("Starry night"), qsTr("Snow trail"), qsTr("Endless flow"), qsTr("Flowing water"),
+        qsTr("Shadow follow"), qsTr("Sine wave"), qsTr("Left-right scan"), qsTr("Spinning windmill"),
+        qsTr("Colorful waterfall"), qsTr("Blossom prosperity"), qsTr("Spinning storm"),
+        qsTr("Custom (per-key colors)"), qsTr("Visualiser")
+    ]
+
+    function effectKeyName(effect) {
+        return qsTr("Effect: %1").arg(effects[effect])
+    }
+
     // 07 00 00 0b, the factory Fn+L.
     readonly property string lightingToggle: qsTr("Lighting on/off")
 
@@ -203,7 +218,7 @@ QtObject {
             return [modifierPrefix(info.modifiers)].concat(keys).join("+")
         }
         case "mouse": return mouseName(info.value)
-        case "consumer": return consumerName(info.value)
+        case "consumer": return info.effect !== undefined ? effectKeyName(info.effect) : consumerName(info.value)
         case "macro": {
             const what = macroName(info.value)
             switch (info.loop) {
