@@ -240,14 +240,16 @@ click 500Hz", the app reconnecting) the list answered `92 00 00 01 00 d8` (108 I
 `92 00 00 04 01`, `… 04 02`, `… 04 03` (count = ceil(len / 56), empty payload) and each answer echoed
 count and index and carried the next IDs, lens `38 38 30` (56 + 56 + 56 + 48 = 216). `akko-capture.txt`
 (2026-10-03) shows the same exchange. Those 108 IDs were a layout table (column-major 6 × 18, 0 = no
-key, every key once) while each key's own read answered "none": not a real list, so packets past 28
-*advanced keys* are still a GUESS (proving it needs > 28 of them, i.e. writes). Our own reads
+key, every key once) while each key's own read answered "none": not a real list.
+DECODED past 28 *advanced keys* (2026-11-29, 40 Release keys written by `core/`): the list said 40
+IDs, packet 1 of 2 (`92 00 00 02 01`) carried the 12 after the first 28, lens added up, no per-key
+fallback; the 40 records read back equal to what was written, then all cleared. Our own reads
 (2026-11-27, profile 0, no advanced key): `92 00 00 nn ii` with count/index `01/01`, `02/00`, `02/01`,
 `03/01`, `03/02`, `04/01` each answered one frame with count and index echoed and len `00`.
 Magnetar asks for the packets like the vendor app, checks that their lens add up to the list's and
 that no ID repeats; otherwise it reads each key the first packet didn't show with `92 00 key` and
-refuses a total that differs from len / 2 (`core/`, `advancedListPast28*` tests; not yet run on the
-board with more than 28).
+refuses a total that differs from len / 2 (`core/`, `advancedListPast28*` tests; the packet path
+ran on the board with 40, 2026-11-29).
 
 ### Per-key travel (Parameter Settings → Actuation Settings)
 Source: `akko-capture3.txt` (2026-11-18). Test key F12 = `0d`. Writes are echoed, then the web app

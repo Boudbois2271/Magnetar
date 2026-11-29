@@ -139,8 +139,9 @@ reflected in `akko-protocol.md`.
 - Advanced keys past 28: the `92 00` list answer is one frame whose len counts every ID (`a0` for
   80 keys) while only 28 fit. The core asks for the rest in packets as the vendor app does
   (`92 00 00 nn ii`, seen only on a 108-ID layout table in `akko-capture6b.txt`); if they don't add
-  up, it reads each other key on its own and throws if the count differs. Fake device only: not
-  yet run on the board with more than 28 advanced keys.
+  up, it reads each other key on its own and throws if the count differs. On the board with 40
+  advanced keys (2026-11-29) the packets added up and every record read back; the per-key
+  fallback still runs against the fake device only.
 - Advanced keys: Toggle (holds the action until the next tap), Multi-Point, Release and DKS were
   used from the page on the board (2026-11-25); Mod-Tap and SOCD too (Ilan, by 2026-11-28).
 - Advanced tab: hold time 0–1000 ms and Multi-Point depths 0.10–3.40 mm are the vendor app's
@@ -299,8 +300,8 @@ reflected in `akko-protocol.md`.
   Breathing runs sticks (read back under Breathing, Custom and Steady, 2026-11-26).
 - Per-key colours, unexplained reset (2026-11-26): during a board read (Steady, Breathing, one key
   written, Custom, back), profile 0's layout was found replaced by another one (73 of 83 keys:
-  1–7, QWER, ASDF, ZXC, Space coloured, rest black). No Fn shortcut, no other tool; the same steps
-  run twice more changed nothing. Restored from a full read made 20 minutes before. Where that layout
+  1–7, QWER, ASDF, ZXC, Space coloured, rest black). No Fn shortcut; the bar widget or the vendor
+  app may have caused it (not ruled out). The same steps run twice more changed nothing. Restored from a full read made 20 minutes before. Where that layout
   comes from (factory Custom layout?) and what loads it are unknown; Magnetar keeps no copy of
   the colours, so such a reset can't be undone from the app.
 
