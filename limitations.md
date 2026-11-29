@@ -57,6 +57,8 @@ reflected in `akko-protocol.md`.
   actions are SEEN (`akko-capture13.txt`); Magnetar offers all but "www"; lighting, mouse back/forward and media used on the board (Ilan, by 2026-11-28).
   "www" types `r`, the vendor's URL and Enter (`akko-capture14.txt`), so Magnetar leaves it out.
   `08 09 nn` (select effect) is not in the vendor's list; seen on the board only as the factory Fn keys.
+  Lighting on/off (`07 00 00 0b`, factory Fn+L, checked on the board 2026-11-29) is not offered under
+  Action → Lighting yet (cycle, + and − only); the app can't see it toggled, as it sends no report.
 - **Layer reset** `11 LL` payload `01`: SEEN on Default, Fn and Fn1 (`akko-capture14.txt`). The Fn read
   after it matches our factory Fn table (`tests/fixtures/vendor-actions.txt`). Fn1's reset was captured
   on an unmodified layer, so its effect wasn't seen; the read after it matches our factory Fn1
