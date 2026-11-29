@@ -80,15 +80,8 @@ Item {
         return true
     }
 
-    // Indexed by effect number (00 … 13), as decoded in akko-protocol.md.
-    readonly property var effectNames: [
-        qsTr("Off"), qsTr("Steady"), qsTr("Breathing"), qsTr("Dream rainbow"),
-        qsTr("Instant trigger"), qsTr("Walking in the rain"), qsTr("Rainbow wheel"), qsTr("Ripple"),
-        qsTr("Starry night"), qsTr("Snow trail"), qsTr("Endless flow"), qsTr("Flowing water"),
-        qsTr("Shadow follow"), qsTr("Sine wave"), qsTr("Left-right scan"), qsTr("Spinning windmill"),
-        qsTr("Colorful waterfall"), qsTr("Blossom prosperity"), qsTr("Spinning storm"),
-        qsTr("Custom (per-key colors)"), qsTr("Visualiser")
-    ]
+    // Indexed by effect number (00 … 13), as decoded in akko-protocol.md, then Visualiser.
+    readonly property var effectNames: names.effects
     readonly property int visualiserEffect: page.effectNames.length - 1
     readonly property int shownEffect: page.visualiserOn ? page.visualiserEffect : backend.effect
     // An effect from the list: the visualiser, or one of the board's (which stops the visualiser).

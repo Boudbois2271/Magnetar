@@ -77,6 +77,27 @@ Action lightingAction(LightingTarget target, LightingStep step)
     return {0x08, static_cast<std::uint8_t>(target), static_cast<std::uint8_t>(step), 0x00};
 }
 
+Action effectKeyAction(int effect)
+{
+    if (effect < 0 || effect >= kEffectKeyCount)
+        throw Error("no effect key " + std::to_string(effect));
+    return consumerAction(static_cast<std::uint16_t>(kEffectKeyFirstUsage + effect));
+}
+
+std::optional<int> effectKeyEffect(std::uint16_t usage)
+{
+    if (usage < kEffectKeyFirstUsage || usage >= kEffectKeyFirstUsage + kEffectKeyCount)
+        return std::nullopt;
+    return usage - kEffectKeyFirstUsage;
+}
+
+std::optional<int> effectKeyEffect(const Action &a)
+{
+    if (actionKind(a) != ActionKind::Consumer || a[1] != 0x00)
+        return std::nullopt;
+    return effectKeyEffect(static_cast<std::uint16_t>(a[2] << 8 | a[3]));
+}
+
 Action layerAction(int layer)
 {
     return {0x0d, static_cast<std::uint8_t>(layer), 0x00, 0x00};

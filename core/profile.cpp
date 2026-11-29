@@ -41,6 +41,7 @@ bool capturedActionForm(const Action &a)
     case ActionKind::Layer: return (a[1] == 0x00 || a[1] == 0x01) && a[2] == 0x00 && a[3] == 0x00;
     case ActionKind::Special: return true;  // only 11 00 00 00 maps to Special
     case ActionKind::Unbound: return true;
+    case ActionKind::System: return a == kLightingToggle;  // Magnetar offers it under Action
     default: return false;
     }
 }

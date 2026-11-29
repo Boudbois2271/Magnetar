@@ -3,6 +3,7 @@
 
 #include "backend.h"
 #include "color_palette.h"
+#include "keymap.h"
 
 #include <QColor>
 
@@ -82,6 +83,16 @@ void MuralController::setOn(bool on)
     m_file.setValue("on", on);
     apply();
     emit settingsChanged();
+}
+
+void MuralController::selectEffect(int effect)
+{
+    if (effect < 0 || effect >= akko::kEffectKeyCount)
+        return;
+    const bool visualiser = effect == akko::kEffectKeyCount - 1;
+    setOn(visualiser);
+    if (!visualiser)
+        m_backend.setEffect(effect);
 }
 
 void MuralController::setCurve(bool on)

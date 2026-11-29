@@ -6,6 +6,7 @@
 #include "macro.h"
 #include "profile_file.h"
 #include "report_listener.h"
+#include "effect_key_listener.h"
 #include "scancodes.h"
 
 #include <QDateTime>
@@ -120,7 +121,11 @@ QVariantMap info(const akko::Action &a)
         break;
     }
     case akko::ActionKind::Mouse: m["value"] = int(a[1]); break;
-    case akko::ActionKind::Consumer: m["value"] = int(a[2] << 8 | a[3]); break;
+    case akko::ActionKind::Consumer:
+        m["value"] = int(a[2] << 8 | a[3]);
+        if (const auto effect = akko::effectKeyEffect(a))
+            m["effect"] = *effect;
+        break;
     case akko::ActionKind::Layer: m["value"] = int(a[1]); break;
     case akko::ActionKind::Macro:
         m["value"] = int(a[3]);
@@ -210,6 +215,16 @@ QString Backend::lightingCode(int target, int step) const
     if (target < 0 || target > 4 || step < 0 || step > 2)
         return {};
     return code(akko::lightingAction(static_cast<akko::LightingTarget>(target), static_cast<akko::LightingStep>(step)));
+}
+
+QString Backend::lightingToggleCode() const
+{
+    return code(akko::kLightingToggle);
+}
+
+QString Backend::effectKeyCode(int effect) const
+{
+    return effect >= 0 && effect < akko::kEffectKeyCount ? code(akko::effectKeyAction(effect)) : QString();
 }
 
 bool Backend::setKeyAction(int layer, int key, const QString &c)
@@ -1313,6 +1328,8 @@ void Backend::applyState(const Snapshot &s)
     m_retry.stop();
     if (m_reports)
         m_reports->open();
+    if (m_effectKeys)
+        m_effectKeys->open();
     if (wasRestarting || !m_connected || !m_errorKind.isEmpty()) {
         m_connected = true;
         m_errorKind.clear();
@@ -1335,6 +1352,12 @@ void Backend::keyboardRemoved(const QString &node)
         return;
     m_worker->invalidateKeymap();  // whatever comes back is read whole
     applyError("keyboard not found (is it plugged in?)");
+}
+
+void Backend::setEffectKeyListener(EffectKeyListener *listener)
+{
+    m_effectKeys = listener;
+    listener->open();
 }
 
 void Backend::setReportListener(ReportListener *listener)

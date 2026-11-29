@@ -32,8 +32,16 @@ before/after, never sent by us · **DECODED** = read-only structure, clear · **
     `akko-capture8.txt` marks 2, 4; all five `akko-capture13.txt` mark 12, table below)
   - `02 00 hi lo` consumer usage (HID page 0x0C, u16 BE); Volume Up = `02 00 00 e9` (SEEN, capture8 mark 6;
     the vendor's whole list in the table below)
+    - Magnetar's effect keys (not the vendor's): `02 00 00 07`–`02 00 00 1b` = effect 00–13, then 14 = the app's
+      Visualiser. Usages 0x07–0x1f are reserved in the HID Usage Tables and Linux leaves them unmapped
+      (hid-input: KEY_UNKNOWN, no XKB keysym), so the desktop does nothing with them. The app reads the press
+      read-only on the Consumer Control collection (interface 1, hidraw1: report `04 lo hi`, usage u16 LE,
+      `04 00 00` on release, DECODED from its report descriptor) and sets the effect itself (`04 02`, then the
+      `04 01` block). GUESS: that the board sends these usages in report `04` like its media keys (not checked
+      on the board)
   - `07 00 00 nn` system function (Fn+Win = 01 Win lock?, Fn+W = 00 WASD swap?) GUESS; `0b` = lighting
-    on/off toggle, no `fe 0b` report (factory Fn+L pressed on the board, 2026-11-29); `04` (Fn+`), `16`
+    on/off toggle, no `fe 0b` report (factory Fn+L pressed on the board, 2026-11-29: behaviour confirmed;
+    Magnetar offers it under Keys → Action → Lighting, written to another key not yet checked); `04` (Fn+`), `16`
     (Fn+Right Alt) and `15` (Fn+Right Ctrl) show nothing on the board or the host and change nothing
     readable (same day; `04` with a read-only HID listener)
   - `08 gg oo 00` lighting control: group gg 00 effect, 01 direction, 02 colour, 03 brightness, 04 speed;

@@ -340,5 +340,7 @@
   "Everything %1 stores: keymap, travel, advanced keys, macros, key colours, lighting, name and Win Key Lock.": "Tout ce que %1 contient : affectation des touches, profondeur, touches avancées, macros, couleurs des touches, éclairage, nom et verrouillage de la touche Windows.",
   "Save to file…": "Enregistrer dans un fichier…",
   "Restore from file…": "Restaurer depuis un fichier…",
-  "Undo restore": "Annuler la restauration"
+  "Undo restore": "Annuler la restauration",
+  "Lighting on/off": "Éclairage marche/arrêt",
+  "Effect: %1": "Effet : %1"
 }

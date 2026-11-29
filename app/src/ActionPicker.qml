@@ -66,7 +66,9 @@ ColumnLayout {
         { name: qsTr("Media and mouse"), items: names.media.map(m => ({ label: m.name, code: backend.consumerCode(m.usage) })).concat(
               [1, 2, 3, 4, 5].map(b => ({ label: names.mouseName(b), code: backend.mouseCode(b) }))) },
         { name: qsTr("Lighting"), items: [].concat(...names.lighting.map((row, t) => row.map(
-              (label, s) => ({ label: label, code: backend.lightingCode(t, s) })))) }
+              (label, s) => ({ label: label, code: backend.lightingCode(t, s) }))),
+              [{ label: names.lightingToggle, code: backend.lightingToggleCode() }],
+              names.effects.map((n, e) => ({ label: names.effectKeyName(e), code: backend.effectKeyCode(e) }))) }
     ]
     readonly property bool onMacros: picker.search.trim() === "" && picker.categories[picker.category].macros === true
 

@@ -21,6 +21,7 @@
 #include <memory>
 
 class ReportListener;
+class EffectKeyListener;
 
 class Backend : public QObject {
     Q_OBJECT
@@ -186,13 +187,16 @@ public:
     // (a missed unplug, USB re-enumeration after suspend) is listened to again. When the listener
     // loses its node, the board is read at once to find out whether it's still there.
     void setReportListener(ReportListener *listener);
+    // Effect keys (keymap.h) heard while the app runs: (re)opened like the report listener.
+    void setEffectKeyListener(EffectKeyListener *listener);
     Q_INVOKABLE void reload();  // refresh, keymap included (Ctrl+R)
 
     // What an action is, for QML to name it: {code: "00 01 19 00", kind: "key" | "mouse" |
     // "consumer" | "macro" | "system" | "lighting" | "profile" | "layer" | "special" | "unbound" | "unknown",
     // modifiers, keys: [usages], value}. value = mouse button, consumer usage, macro index,
     // layer, profile (0-based), the last byte for system, gg << 8 | oo for lighting. A macro also has loop
-    // ("times" | "untilKeyPressed" | "whileHeld", "" if unknown) and count.
+    // ("times" | "untilKeyPressed" | "whileHeld", "" if unknown) and count. An effect key (a
+    // consumer action, keymap.h) also has effect: 0–19 the board's, 20 Visualiser.
     Q_INVOKABLE QVariantMap actionInfo(const QString &code) const;
     Q_INVOKABLE QVariantMap factoryAction(int layer, int key) const;
     // Action codes for the picker; an empty string when the input can't be encoded.
@@ -205,6 +209,10 @@ public:
     // 08 gg oo 00: target 0 effect, 1 direction, 2 colour, 3 brightness, 4 speed; step 0 cycle,
     // 1 increase (direction: left), 2 decrease (direction: right).
     Q_INVOKABLE QString lightingCode(int target, int step) const;
+    // 07 00 00 0b: lighting on/off (the factory Fn+L).
+    Q_INVOKABLE QString lightingToggleCode() const;
+    // 02 00 00 nn: the key switches to that effect while Magnetar runs (0–19 the board's, 20 Visualiser).
+    Q_INVOKABLE QString effectKeyCode(int effect) const;
     // Writes the action, the drawing then shows the board's read-back. False (nothing sent) for
     // a bad layer, key or code.
     Q_INVOKABLE bool setKeyAction(int layer, int key, const QString &code);
@@ -371,6 +379,7 @@ private:
     bool m_hotplugWatched = false;
     bool m_restarting = false;
     QPointer<ReportListener> m_reports;
+    QPointer<EffectKeyListener> m_effectKeys;
     QTimer m_restartWait;  // single shot: read the keyboard again
     QTimer m_reportRead;   // single shot: read the board once a burst of Fn reports is over
     QElapsedTimer m_restartClock;
