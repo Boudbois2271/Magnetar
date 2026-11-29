@@ -33,8 +33,9 @@ before/after, never sent by us · **DECODED** = read-only structure, clear · **
   - `02 00 hi lo` consumer usage (HID page 0x0C, u16 BE); Volume Up = `02 00 00 e9` (SEEN, capture8 mark 6;
     the vendor's whole list in the table below)
   - `07 00 00 nn` system function (Fn+Win = 01 Win lock?, Fn+W = 00 WASD swap?) GUESS; `0b` = lighting
-    on/off toggle, no `fe 0b` report (factory Fn+L pressed on the board, 2026-11-29); `04` (Fn+`) sends
-    nothing to the host and changes nothing readable (same day)
+    on/off toggle, no `fe 0b` report (factory Fn+L pressed on the board, 2026-11-29); `04` (Fn+`), `16`
+    (Fn+Right Alt) and `15` (Fn+Right Ctrl) show nothing on the board or the host and change nothing
+    readable (same day; `04` with a read-only HID listener)
   - `08 gg oo 00` lighting control: group gg 00 effect, 01 direction, 02 colour, 03 brightness, 04 speed;
     op oo 00 cycle, 01 increase / left, 02 decrease / right (SEEN, all 15, `akko-capture13.txt` mark 10, table
     below). Brightness Cycle `08 03 00 00` steps 0→5→10→15→20 on the board (`akko-capture11.txt` mark 14).
