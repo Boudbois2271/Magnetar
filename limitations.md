@@ -59,7 +59,7 @@ reflected in `akko-protocol.md`.
   `08 09 nn` (select effect) is not in the vendor's list; seen on the board only as the factory Fn keys.
   Lighting on/off (`07 00 00 0b`, factory Fn+L, checked on the board 2026-11-29) is offered under
   Action → Lighting (named on the drawing, restored by profile backup on any key); assigned to another
-  key by Magnetar not yet checked on the board. The app can't see it toggled, as it sends no report.
+  key on Fn1 by Magnetar works on the board (Ilan, 2026-11-29). The app can't see it toggled, as it sends no report.
 - **Layer reset** `11 LL` payload `01`: SEEN on Default, Fn and Fn1 (`akko-capture14.txt`). The Fn read
   after it matches our factory Fn table (`tests/fixtures/vendor-actions.txt`). Fn1's reset was captured
   on an unmodified layer, so its effect wasn't seen; the read after it matches our factory Fn1
@@ -138,9 +138,9 @@ reflected in `akko-protocol.md`.
   included): the board has no "select effect" action (`08 09 nn` only cycles a group), so the key sends
   consumer usage `07` + effect (`02 00 00 07`–`1b`, reserved, ignored by the desktop) and Magnetar, while
   running, hears it read-only on the consumer node and sets the effect like the Lighting page. Needs the app
-  running (no hint shown, on purpose); over 2.4 GHz/Bluetooth there is no node, so nothing happens. Not
-  checked on the board: that the board puts these usages in its consumer report `04`, and that nothing
-  shows on the desktop. Other OSes ignore reserved usages, likely.
+  running (no hint shown, on purpose); over 2.4 GHz/Bluetooth there is no node, so nothing happens. Used on
+  the board from Fn1 (Ilan, 2026-11-29): the effect switches, nothing shows on the desktop. Other OSes
+  ignore reserved usages, likely.
 - Polling rate: the board drops off USB right after the write and is back after ~1 s. The app waits
   1.2 s, then retries quietly for up to 10 s before showing an error. Anything queued in the same
   batch after the change is dropped.

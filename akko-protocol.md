@@ -32,8 +32,8 @@ before/after, never sent by us · **DECODED** = read-only structure, clear · **
     `akko-capture8.txt` marks 2, 4; all five `akko-capture13.txt` mark 12, table below)
   - `02 00 hi lo` consumer usage (HID page 0x0C, u16 BE); Volume Up = `02 00 00 e9` (SEEN, capture8 mark 6;
     the vendor's whole list in the table below)
-    - Magnetar's effect keys (not the vendor's): `02 00 00 07`–`02 00 00 1b` = effect 00–13, then 14 = the app's
-      Visualiser. Usages 0x07–0x1f are reserved in the HID Usage Tables and Linux leaves them unmapped
+    - Magnetar's effect keys (not the vendor's, KNOWN: bound on Fn1, the board sends them, 2026-11-29):
+      `02 00 00 07`–`02 00 00 1b` = effect 00–13, then 14 = the app's Visualiser. Usages 0x07–0x1f are reserved in the HID Usage Tables and Linux leaves them unmapped
       (hid-input: KEY_UNKNOWN, no XKB keysym), so the desktop does nothing with them. The app reads the press
       read-only on the Consumer Control collection (interface 1, hidraw1: report `04 lo hi`, usage u16 LE,
       `04 00 00` on release, DECODED from its report descriptor) and sets the effect itself (`04 02`, then the
