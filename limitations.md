@@ -326,12 +326,19 @@ reflected in `akko-protocol.md`.
   are left to the backend: none are measured.
 - Still v2-only, to move to the model with the v1 backend: the app's limits (`Backend`'s brightness,
   custom effect, profile name length, polling-rate list), the profile file and `planRestore` range
-  checks, Visualiser background levels, the CLI's argument checks (polling rates), the Fn-shortcut
+  checks, Visualiser background levels, the Fn-shortcut
   report listener (`fe 0b`/`fe 09`), the effect-key listener (`findConsumerHidraw`, report ID 04)
   and the hotplug watch (`38ee:0016` only). The snapshot carries the board's model for that.
 - Board identity is `HID_PHYS` without `/inputN` (the USB port path): the same board moved to
   another port is a new identity. A board without `HID_PHYS` is known by its config node only, and
   its consumer node isn't matched to it.
+
+- `akkoctl` on a v1 (checked against a v2 fake behind the v1 model only): layers, settings and
+  polling rates follow the model, but key IDs (`key`, `keymap`) and factory actions are still the
+  v2's (`layout()`, `factoryAction`), `settings` prints all four Base Functions though the v1 has
+  only the polling rate, and `capturedAction` allows v2-captured action forms. The remembered
+  `lastBrightness` (state.json) is shared by both boards: a v2 value above 4 is clamped on a v1.
+  `status` has no model field (the widget doesn't need one; `boards` has it).
 
 ## Firmware behaviour
 - Older TAC75 HE units (serial's last 5 digits ≤ 32000) use a RongYuan controller, USB `3151:502d`,

@@ -1,8 +1,8 @@
 # Magnetar
 
-Open-source tools to configure the **Akko TAC75 HE** magnetic keyboard (USB `38ee:0016`) on Linux,
-without the vendor's web configurator: **Magnetar**, a desktop app, and `akkoctl`, a command-line
-tool for scripts and status bars.
+Open-source tools to configure the **Akko TAC75 HE** magnetic keyboard on Linux, without the
+vendor's configurator: **Magnetar**, a desktop app, and `akkoctl`, a command-line tool for scripts
+and status bars.
 
 > **Unofficial project.** It is not affiliated with, endorsed by or supported by Akko or the
 > keyboard's firmware vendor. "Akko" and "TAC75 HE" are used only to name the hardware this works
@@ -11,6 +11,20 @@ tool for scripts and status bars.
 > [monsgeek-akko-linux](https://github.com/echtzeit-solutions/monsgeek-akko-linux) (GPL-3.0);
 > no vendor code or firmware is included. Use at your own risk: writing to the
 > keyboard changes its onboard settings.
+
+## Which TAC75 HE do I have?
+
+The TAC75 HE ships with two unrelated controllers that look and type the same:
+
+| | v2 (newer units) | v1 (older units) |
+|---|---|---|
+| USB ID (`lsusb`) | `38ee:0016` (BY Tech firmware) | `3151:502d` (RongYuan firmware) |
+| Serial number, last 5 digits (label under the board) | > 32000 | ≤ 32000 |
+| Vendor configurator | web driver (WebHID) | Akko Cloud Driver v4 |
+| Magnetar | supported | in progress |
+
+`akkoctl boards` lists the ones plugged in. What each revision can do, and so what Magnetar can
+offer on it, is in the "v1 vs v2" table of `akko-protocol-3151.md`.
 
 ## What's here
 
@@ -21,8 +35,9 @@ tool for scripts and status bars.
 | `core/` | The C++ library that talks to the keyboard, shared by the CLI and Magnetar. |
 | `tests/` | Automated tests (no keyboard needed). |
 | `omarchy-widget/boudbois.akko/` | Bar widget for [Omarchy](https://omarchy.org) built on `akkoctl`. |
-| `udev/70-akko-tac75-he.rules` | udev rule giving your user access to the keyboard. |
-| `akko-protocol.md` | The decoded HID protocol, with how confident we are in each part. |
+| `udev/70-akko-tac75-he.rules` | udev rule giving your user access to the keyboard (both revisions). |
+| `akko-protocol.md` | The decoded HID protocol of the v2, with how confident we are in each part. |
+| `akko-protocol-3151.md` | The v1 (RongYuan): identification, protocol, what each revision can do. |
 | `akko-capture.js` | Browser console logger used to record the official web app's traffic. |
 | `limitations.md` | What isn't decoded or supported yet. |
 | `docs/` | Longer references, e.g. `docs/capture.md` (how traffic is recorded). |
@@ -74,7 +89,7 @@ The widget runs `~/.local/bin/akkoctl` when it exists, else the packaged `/usr/b
 ```sh
 akkoctl                      # print state as JSON (same as `akkoctl status`)
 akkoctl profile 2            # switch to onboard profile 2
-akkoctl brightness 10        # 0-20
+akkoctl brightness 10        # 0-20 on v2, 0-4 on v1
 akkoctl color '#ff6a00'      # fixed colour, or: akkoctl color rainbow
 akkoctl toggle               # also: on, off (off remembers the last brightness)
 akkoctl keymap fn            # a layer of the active profile: default, fn or fn1
@@ -85,7 +100,14 @@ akkoctl key default 2a factory        # also: unbound (the key does nothing)
 akkoctl settings             # Base Functions: Win key lock, polling rate, combo optimization, adaptive calibration
 akkoctl settings win-key-lock on      # also: combo-optimization, adaptive-calibration (on/off)
 akkoctl settings polling-rate 1000    # 125-8000 Hz; the keyboard restarts after a change
+akkoctl boards               # the supported keyboards plugged in, and which one akkoctl uses
+akkoctl --keyboard v1 status # with both plugged in: pick one (v1, v2, or an identity from `boards`)
 ```
+
+With several keyboards plugged in, `akkoctl` uses the first one `boards` lists unless
+`--keyboard` (or the `AKKOCTL_KEYBOARD` environment variable) names another. A named keyboard that
+isn't plugged in is an error, never a fallback to the other one. Ranges (brightness, polling rates,
+layers, settings) are those of the keyboard in use.
 
 Key IDs and the 4-byte action format are in `akko-protocol.md` (Units, Keymap). `akkoctl key`
 only sends action forms captured from the vendor app (keys and shortcuts, mouse buttons, media,
