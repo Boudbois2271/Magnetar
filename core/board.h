@@ -173,6 +173,11 @@ public:
     // frames stop.
     virtual void streamMural(const std::function<bool()> &keepGoing,
                              const std::function<bool(std::vector<KeyColor> &)> &nextColors) = 0;
+
+    // The on-board music visualiser (Model::visualiserBands): band levels 0-6 streamed while
+    // keepGoing() returns true; nextBands(out) returns true when they changed. Throws Error on a
+    // board without one.
+    virtual void streamBands(const std::function<bool()> &keepGoing, const std::function<bool(std::array<std::uint8_t, 16> &)> &nextBands);
 };
 
 }  // namespace akko

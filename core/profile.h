@@ -15,6 +15,8 @@
 
 namespace akko {
 
+struct Model;
+
 struct ProfileData {
     std::optional<std::string> name;  // nullopt = the stock name (all ff): never written
     Lighting lighting;                // 84 01: the active effect, its colour, brightness, speed
@@ -28,7 +30,8 @@ struct ProfileData {
     bool operator==(const ProfileData &) const = default;
 };
 
-// Reads everything above from the active profile; `profile` (0-based) only picks the name to read.
+// Reads everything above that the board's model has from the active profile; `profile`
+// (0-based) only picks the name to read. Parts the model lacks stay empty.
 ProfileData readProfile(Board &kb, int profile);
 
 // One write of a restore, in the order applyRestore() sends them.
@@ -62,6 +65,8 @@ struct RestoreStep {
 // as the editors use them, keymap actions in a form captured from the vendor app (or the key's
 // factory action), advanced keys and macros as advancedProblem() / macrosProblem() check them.
 // Values equal to what the board holds are not checked: they aren't written.
+// Ranges, layers and parts come from `model` (the board's); without one, the TAC75 HE v2's.
+std::vector<RestoreStep> planRestore(const ProfileData &want, const ProfileData &now, const Model &model);
 std::vector<RestoreStep> planRestore(const ProfileData &want, const ProfileData &now);
 
 // Sends the steps planned for `want` in order to the active profile; `profile` (0-based) is where

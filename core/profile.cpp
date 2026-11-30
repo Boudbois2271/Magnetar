@@ -2,6 +2,7 @@
 #include "profile.h"
 
 #include "bytech_board.h"
+#include "models.h"
 
 #include <algorithm>
 #include <map>
@@ -11,16 +12,23 @@ namespace akko {
 
 ProfileData readProfile(Board &kb, int profile)
 {
+    const Model &m = kb.model();
     ProfileData d;
-    d.name = kb.profileName(profile);
+    if (m.profileNames())
+        d.name = kb.profileName(profile);
     d.lighting = kb.lighting();
-    d.winKeyLock = kb.baseFunctions().winKeyLock;
-    for (int layer = 0; layer < kLayerCount; ++layer)
+    if (m.has(BaseSetting::WinKeyLock))
+        d.winKeyLock = kb.baseFunctions().winKeyLock;
+    for (int layer = 0; layer < std::min(m.layerCount(), kLayerCount); ++layer)
         d.keymap[layer] = kb.readLayer(layer);
-    d.travel = kb.readTravel();
-    d.colors = kb.readColors();
-    d.advanced = kb.readAdvancedKeys();
-    d.macros = kb.readMacros();
+    if (m.travel)
+        d.travel = kb.readTravel();
+    if (m.perKeyColors)
+        d.colors = kb.readColors();
+    if (!m.advancedTypes.empty())
+        d.advanced = kb.readAdvancedKeys();
+    if (m.macros)
+        d.macros = kb.readMacros();
     return d;
 }
 
@@ -87,18 +95,22 @@ std::map<std::uint16_t, T> byKey(const std::vector<T> &entries, KeyOf keyOf, con
     return m;
 }
 
-constexpr const char *kLayerNames[kLayerCount] = {"Default layer", "Fn layer", "Fn1 layer"};
-
 }  // namespace
 
 std::vector<RestoreStep> planRestore(const ProfileData &want, const ProfileData &now)
+{
+    return planRestore(want, now, *findModel(kModelTac75heV2));
+}
+
+std::vector<RestoreStep> planRestore(const ProfileData &want, const ProfileData &now, const Model &model)
 {
     using Kind = RestoreStep::Kind;
     std::vector<RestoreStep> steps;
 
     // Everything is checked before the first step is planned, so a refused file sends nothing.
-    if (want.name && want.name != now.name) {
-        if (const auto p = profileNameProblem(*want.name, kMaxProfileName); !p.empty())
+    // What the model doesn't have is neither read (readProfile) nor written.
+    if (model.profileNames() && want.name && want.name != now.name) {
+        if (const auto p = profileNameProblem(*want.name, model.maxProfileName); !p.empty())
             throw Error("profile name: " + p);
         steps.push_back({Kind::Name});
     }
@@ -109,22 +121,23 @@ std::vector<RestoreStep> planRestore(const ProfileData &want, const ProfileData 
             out.push_back(normalizedMacro(m));
         return out;
     };
-    if (normalized(want.macros) != normalized(now.macros)) {
+    if (model.macros && normalized(want.macros) != normalized(now.macros)) {
         if (const auto p = macrosProblem(want.macros); !p.empty())
             throw Error("macros: " + p);
         steps.push_back({Kind::Macros});
     }
 
-    for (int layer = 0; layer < kLayerCount; ++layer) {
+    for (int layer = 0; layer < std::min(model.layerCount(), kLayerCount); ++layer) {
         const auto first = [](const auto &e) { return e.first; };
-        const auto w = byKey(want.keymap[layer], first, kLayerNames[layer]);
-        const auto n = byKey(now.keymap[layer], first, kLayerNames[layer]);
+        const std::string layerName = model.layerNames[std::size_t(layer)] + " layer";
+        const auto w = byKey(want.keymap[layer], first, layerName);
+        const auto n = byKey(now.keymap[layer], first, layerName);
         for (const auto &[key, entry] : w) {
             const Action &a = entry.second;
             if (n.at(key).second == a)
                 continue;
             if (!capturedActionForm(a) && a != factoryAction(layer, key))
-                throw Error(std::string(kLayerNames[layer]) + ": key " + hexKey(key) + ": action " + actionHex(a) +
+                throw Error(layerName + ": key " + hexKey(key) + ": action " + actionHex(a) +
                             " is not a form captured from the vendor app");
             RestoreStep s{Kind::Key};
             s.layer = layer;
@@ -137,13 +150,16 @@ std::vector<RestoreStep> planRestore(const ProfileData &want, const ProfileData 
     // Advanced keys: records the board doesn't hold exactly are written (their keys cleared
     // first by setAdvanced); records the file doesn't have are cleared (a SOCD pair whole).
     std::set<std::uint16_t> used;
-    for (const auto &a : want.advanced)
+    for (const auto &a : want.advanced) {
+        if (!model.has(a.type))
+            throw Error("advanced keys: this keyboard has no type " + std::to_string(int(a.type)) + " advanced keys");
         for (auto id : advancedKeyIds(a)) {
             if (!allKeys().count(id))
                 throw Error("advanced keys: no key " + hexKey(id) + " on this keyboard");
             if (!used.insert(id).second)
                 throw Error("advanced keys: two on key " + hexKey(id));
         }
+    }
     RestoreStep clear{Kind::ClearAdvanced};
     for (const auto &a : now.advanced)
         if (std::find(want.advanced.begin(), want.advanced.end(), a) == want.advanced.end())
@@ -157,8 +173,8 @@ std::vector<RestoreStep> planRestore(const ProfileData &want, const ProfileData 
         }
 
     const auto travelKey = [](const KeyTravel &t) { return t.key; };
-    const auto wt = byKey(want.travel, travelKey, "travel");
-    const auto nt = byKey(now.travel, travelKey, "travel");
+    const auto wt = model.travel ? byKey(want.travel, travelKey, "travel") : std::map<std::uint16_t, KeyTravel>{};
+    const auto nt = model.travel ? byKey(now.travel, travelKey, "travel") : std::map<std::uint16_t, KeyTravel>{};
     std::vector<RestoreStep> travel;
     for (auto part : {TravelPart::Actuation, TravelPart::RapidTrigger, TravelPart::DeadZones}) {
         RestoreStep s{Kind::Travel};
@@ -175,16 +191,16 @@ std::vector<RestoreStep> planRestore(const ProfileData &want, const ProfileData 
     }
 
     const auto colorKey = [](const KeyColor &c) { return c.key; };
-    const auto wc = byKey(want.colors, colorKey, "key colours");
-    const auto nc = byKey(now.colors, colorKey, "key colours");
+    const auto wc = model.perKeyColors ? byKey(want.colors, colorKey, "key colours") : std::map<std::uint16_t, KeyColor>{};
+    const auto nc = model.perKeyColors ? byKey(now.colors, colorKey, "key colours") : std::map<std::uint16_t, KeyColor>{};
     RestoreStep colors{Kind::Colors};
     for (const auto &[key, c] : wc)
         if (c != nc.at(key))
             colors.colors.push_back(c);
 
     const auto &l = want.lighting;
-    if (l[Lighting::Effect] > kEffectCustom || l[Lighting::ColorMode] > 7 || l[Lighting::Brightness] > kMaxBrightness ||
-        l[Lighting::Speed] > 4)
+    if (!model.effect(l[Lighting::Effect]) || l[Lighting::ColorMode] > 7 || l[Lighting::Brightness] > model.maxBrightness ||
+        l[Lighting::Speed] > model.maxSpeed)
         throw Error("lighting: a value out of range");
 
     if (!clear.keys.empty())
@@ -195,7 +211,7 @@ std::vector<RestoreStep> planRestore(const ProfileData &want, const ProfileData 
         steps.push_back(std::move(s));
     if (!colors.colors.empty())
         steps.push_back(std::move(colors));
-    if (want.winKeyLock != now.winKeyLock)
+    if (model.has(BaseSetting::WinKeyLock) && want.winKeyLock != now.winKeyLock)
         steps.push_back({Kind::WinKeyLock});
     // 04 02 loads the new effect's own colour and speed, so the whole block follows it.
     if (l[Lighting::Effect] != now.lighting[Lighting::Effect])
