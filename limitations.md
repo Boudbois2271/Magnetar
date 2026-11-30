@@ -324,11 +324,22 @@ reflected in `akko-protocol.md`.
 - The feature-report path (`HidrawTransport::setFeature/getFeature`, `featureTransact`) is tested
   against a fake and against a non-HID node only, never a board. Its read delay and retry counts
   are left to the backend: none are measured.
-- Still v2-only, to move to the model with the v1 backend: the app's limits (`Backend`'s brightness,
-  custom effect, profile name length, polling-rate list), the profile file and `planRestore` range
-  checks, Visualiser background levels, the CLI's argument checks (polling rates), the Fn-shortcut
-  report listener (`fe 0b`/`fe 09`), the effect-key listener (`findConsumerHidraw`, report ID 04)
-  and the hotplug watch (`38ee:0016` only). The snapshot carries the board's model for that.
+- Still v2-only: the CLI's argument checks (polling rates; the CLI session's work).
+- App, several keyboards (not checked on a board, the v1 backend isn't merged here): the choice
+  is a model id, so two boards of the same model plugged in at once can't be told apart (the
+  first is used; `chooseBoard` also takes an identity, the app doesn't offer it). Automatic picks
+  the first in registry order when a session opens and doesn't switch while connected.
+- App on the v1: its events (report 05 on its consumer node, interface 1) map effect, brightness
+  and profile directly, the rest to a read; the values (brightness 0–4, effect = LED mode,
+  0-based profile) are assumed from the codec, not seen. That node also carries keystrokes,
+  read and dropped by the listeners. Effect keys are hidden on the v1 (no Lighting actions);
+  its effects 20–22 (host-fed music and screen modes) are listed like the others. The
+  Visualiser streams 16 band levels (0–6, rounded from the spectrum) through `streamBands`,
+  tested against a fake only; the page's preview draws rainbow bars without a background,
+  as the board is expected to.
+- Profile files record the model id and its USB ID; a restore refuses a file whose USB ID isn't
+  the board's (files from before carry the v2's). planRestore checks a lighting value only when
+  it differs from the board's.
 - Board identity is `HID_PHYS` without `/inputN` (the USB port path): the same board moved to
   another port is a new identity. A board without `HID_PHYS` is known by its config node only, and
   its consumer node isn't matched to it.
