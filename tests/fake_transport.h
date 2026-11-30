@@ -66,6 +66,54 @@ public:
     }
 };
 
+// A pretend board that talks through feature reports (TransportKind::Feature): records every
+// setFeature and answers getFeature from a script. Like a real device, a getFeature with
+// nothing new ready reads the previous answer again, and zeros before the first one.
+class FakeFeatureTransport : public Transport {
+public:
+    // Called on every setFeature with the report ID and the data sent; returns the answers the
+    // device gets ready, read one per getFeature, in order.
+    std::function<std::vector<Bytes>(std::uint8_t, const Bytes &)> respond;
+    // getFeature calls after each setFeature that still read the previous answer (a read
+    // made too early).
+    int staleReads = 0;
+
+    std::vector<std::pair<std::uint8_t, Bytes>> sent;  // every setFeature
+    int gets = 0;                                      // getFeature calls
+    std::deque<Bytes> ready;                           // answers not read yet
+    Bytes last;                                        // what getFeature returns while nothing is ready
+
+    void drain() override {}
+    void write(std::span<const std::uint8_t>) override { throw Error("this board has no output reports"); }
+    std::optional<Bytes> read(int) override { return std::nullopt; }
+
+    void setFeature(std::uint8_t reportId, std::span<const std::uint8_t> data) override
+    {
+        sent.emplace_back(reportId, Bytes(data.begin(), data.end()));
+        early_ = staleReads;
+        if (respond)
+            for (auto &r : respond(reportId, sent.back().second))
+                ready.push_back(std::move(r));
+    }
+
+    Bytes getFeature(std::uint8_t, std::size_t length) override
+    {
+        ++gets;
+        if (early_ > 0) {
+            --early_;
+        } else if (!ready.empty()) {
+            last = std::move(ready.front());
+            ready.pop_front();
+        }
+        Bytes out = last;
+        out.resize(length, 0);
+        return out;
+    }
+
+private:
+    int early_ = 0;
+};
+
 // A keyboard that echoes writes and answers reads from a small state, like the real one.
 struct FakeKeyboard {
     std::uint8_t profile = 0;

@@ -1972,6 +1972,247 @@ private slots:
         QVERIFY_THROWS_EXCEPTION(Error, findHidraw((dir.path() + "/missing").toStdString()));
     }
 
+    // ---- several boards: registry, discovery, selection --------------------
+    void modelRegistry()
+    {
+        const auto all = models();
+        QVERIFY(all.size() >= 2);
+        for (std::size_t i = 0; i < all.size(); ++i) {
+            const Model &m = all[i];
+            QVERIFY(!m.id.empty() && !m.name.empty());
+            QCOMPARE(findModel(m.id), &m);
+            QCOMPARE(findModel(m.vendorId, m.productId), &m);
+            for (std::size_t j = i + 1; j < all.size(); ++j)
+                QVERIFY(all[j].id != m.id && (all[j].vendorId != m.vendorId || all[j].productId != m.productId));
+            QVERIFY(!m.configDescriptor.empty() && !m.layerNames.empty() && !m.effects.empty());
+            QVERIFY(m.profileCountFallback >= 1 && m.profileCountFallback <= m.maxProfiles);
+            QVERIFY(m.customEffect < 0 || m.effect(m.customEffect));
+            std::set<int> ids;
+            for (const auto &e : m.effects)
+                QVERIFY(ids.insert(e.id).second && !e.name.empty());
+            for (int code = 0; code < int(m.pollingRates.size()); ++code)
+                QCOMPARE(m.pollingRateCode(m.pollingRateHz(code)), code);
+        }
+        QCOMPARE(findModel("nope"), nullptr);
+        QCOMPARE(findModel(0x3151, 0x502A), nullptr);  // the RongYuan bootloader, never a keyboard
+
+        // v2 holds exactly what the BY Tech code has always used.
+        const Model &v2 = *findModel(kModelTac75heV2);
+        QCOMPARE(QString::fromStdString(v2.name), QString("Akko TAC75 HE v2"));
+        QCOMPARE(v2.vendorId, std::uint16_t(0x38EE));
+        QCOMPARE(v2.productId, std::uint16_t(0x0016));
+        QCOMPARE(v2.transport, TransportKind::Reports);
+        QCOMPARE(v2.consumerReportId, kConsumerReportId);
+        QCOMPARE(v2.layerCount(), kLayerCount);
+        QCOMPARE(v2.keyCount, kKeyCount);
+        QCOMPARE(v2.maxBrightness, kMaxBrightness);
+        QCOMPARE(v2.maxSpeed, kMaxSpeed);
+        QCOMPARE(v2.customEffect, kEffectCustom);
+        QCOMPARE(int(v2.effects.size()), kEffectCustom + 1);
+        QCOMPARE(v2.maxProfileName, kMaxProfileName);
+        QCOMPARE(v2.profileCountFallback, 3);
+        for (int code = -1; code < 8; ++code)
+            QCOMPARE(v2.pollingRateHz(code), pollingRateHz(code));
+        QVERIFY(v2.has(BaseSetting::WinKeyLock) && v2.has(AdvancedType::Release) && v2.has(ActionKind::Lighting));
+        QVERIFY(v2.mural && v2.calibration && v2.layerReset && v2.macros && v2.perKeyColors && !v2.provisional);
+        QVERIFY(v2.open);
+
+        const Model &v1 = *findModel(kModelTac75heV1);
+        QCOMPARE(QString::fromStdString(v1.name), QString("Akko TAC75 HE v1"));
+        QCOMPARE(v1.vendorId, std::uint16_t(0x3151));
+        QCOMPARE(v1.productId, std::uint16_t(0x502D));
+        QCOMPARE(v1.transport, TransportKind::Feature);
+        QCOMPARE(v1.configReportId, std::uint8_t(0));
+        QCOMPARE(v1.consumerReportId, std::uint8_t(0x03));
+        QCOMPARE(v1.visualiserBands, 16);
+        QVERIFY(v1.provisional && !v1.profileNames() && !v1.mural);
+        QCOMPARE(&all[0], &v2);  // automatic selection prefers today's board
+    }
+
+    void openBoardPerModel()
+    {
+        FakeKeyboard fake;
+        fake.profile = 1;
+        FakeTransport t;
+        t.respond = std::ref(fake);
+        const auto board = openBoard(*findModel(kModelTac75heV2), t);
+        QVERIFY(dynamic_cast<ByTechBoard *>(board.get()));
+        QCOMPARE(QString::fromStdString(board->model().id), QString("tac75he-v2"));
+        QCOMPARE(board->profile(), 1);
+
+        FakeFeatureTransport ft;
+        try {
+            openBoard(*findModel(kModelTac75heV1), ft);
+            QFAIL("expected an error");
+        } catch (const Error &e) {
+            QCOMPARE(QString(e.what()), QString("Akko TAC75 HE v1 is not supported yet"));
+        }
+        QVERIFY(ft.sent.empty());
+    }
+
+    // Both revisions plugged in at once, with their real report descriptors (the v1's read from
+    // sysfs on our board, akko-protocol-3151.md), plus the v1's bootloader and another device.
+    void findBoardsFindsEveryModel()
+    {
+        QTemporaryDir dir;
+        const QString root = dir.path();
+        const QByteArray v1 = "DRIVER=hid-generic\nHID_ID=0003:00003151:0000502D\nHID_NAME=       Akko Keyboard\n"
+                              "HID_PHYS=usb-0000:04:00.3-2/input";
+        const QByteArray v2 = "DRIVER=hid-generic\nHID_ID=0003:000038EE:00000016\nHID_NAME=TAC75 HE\n"
+                              "HID_PHYS=usb-0000:04:00.3-1/input";
+        const QByteArray v1Config = QByteArray::fromHex("06ffff0902a10109021580257f95407508b102c0");
+        const QByteArray v1Consumer =
+            QByteArray::fromHex("050c0901a101850319002a3c031500263c03950175108100c005010980a1018502");
+        addHidraw(root, "hidraw0", v1 + "0\n", kKeyboardRdesc);
+        addHidraw(root, "hidraw1", v1 + "1\n", v1Consumer + QByteArray::fromHex("06ffff0901a1018505"));
+        addHidraw(root, "hidraw2", v1 + "2\n", v1Config);
+        addHidraw(root, "hidraw3", "HID_ID=0003:00003151:0000502A\nHID_PHYS=usb-0000:04:00.3-3/input2\n", v1Config);
+        addHidraw(root, "hidraw4", "HID_ID=0018:0000048D:00008353\nHID_PHYS=i2c-ITE8353:00\n", kVendorRdesc);
+        addHidraw(root, "hidraw5", v2 + "0\n", kKeyboardRdesc);
+        addHidraw(root, "hidraw6", v2 + "1\n", QByteArray::fromHex("050c0901a1018504"));
+        addHidraw(root, "hidraw7", v2 + "2\n", kVendorRdesc);
+
+        const auto boards = findBoards(root.toStdString());
+        QCOMPARE(boards.size(), std::size_t(2));
+        QCOMPARE(QString::fromStdString(boards[0].model->id), QString("tac75he-v2"));  // registry order
+        QCOMPARE(QString::fromStdString(boards[0].configNode), QString("/dev/hidraw7"));
+        QCOMPARE(QString::fromStdString(boards[0].consumerNode), QString("/dev/hidraw6"));
+        QCOMPARE(QString::fromStdString(boards[0].identity), QString("usb-0000:04:00.3-1"));
+        QCOMPARE(QString::fromStdString(boards[1].model->id), QString("tac75he-v1"));
+        QCOMPARE(QString::fromStdString(boards[1].configNode), QString("/dev/hidraw2"));
+        QCOMPARE(QString::fromStdString(boards[1].consumerNode), QString("/dev/hidraw1"));
+        QCOMPARE(QString::fromStdString(boards[1].identity), QString("usb-0000:04:00.3-2"));
+        // The v2-only helpers still find the v2's nodes.
+        QCOMPARE(QString::fromStdString(findHidraw(root.toStdString())), QString("/dev/hidraw7"));
+        QCOMPARE(QString::fromStdString(findConsumerHidraw(root.toStdString())), QString("/dev/hidraw6"));
+    }
+
+    void findBoardsGroupsAndOrdersNodes()
+    {
+        QTemporaryDir dir;
+        const QString root = dir.path();
+        const QByteArray v1 = "HID_ID=0003:00003151:0000502D\nHID_PHYS=usb-0000:00:14.0-";
+        const QByteArray v1Config = QByteArray::fromHex("06ffff0902a101");
+        // Two v1 boards: ports 9 and 4, nodes listed in name order (hidraw10 before hidraw2).
+        addHidraw(root, "hidraw10", v1 + "9/input2\n", v1Config);
+        addHidraw(root, "hidraw2", v1 + "4/input2\n", v1Config);
+        addHidraw(root, "hidraw3", v1 + "4/input1\n", QByteArray::fromHex("050c0901a1018503"));
+        // The v1's config signature somewhere other than the start isn't its config node.
+        addHidraw(root, "hidraw4", v1 + "7/input1\n", QByteArray::fromHex("050c0901a10106ffff0902a101"));
+        // A v2 without HID_PHYS: known by its node, and its consumer node can't be matched to it.
+        addHidraw(root, "hidraw5", kAkkoUevent, kVendorRdesc);
+        addHidraw(root, "hidraw6", kAkkoUevent, QByteArray::fromHex("050c0901a1018504"));
+
+        const auto boards = findBoards(root.toStdString());
+        QCOMPARE(boards.size(), std::size_t(3));
+        QCOMPARE(QString::fromStdString(boards[0].identity), QString("/dev/hidraw5"));
+        QCOMPARE(QString::fromStdString(boards[0].consumerNode), QString());
+        QCOMPARE(QString::fromStdString(boards[1].identity), QString("usb-0000:00:14.0-4"));
+        QCOMPARE(QString::fromStdString(boards[1].configNode), QString("/dev/hidraw2"));
+        QCOMPARE(QString::fromStdString(boards[1].consumerNode), QString("/dev/hidraw3"));
+        QCOMPARE(QString::fromStdString(boards[2].identity), QString("usb-0000:00:14.0-9"));
+        QCOMPARE(QString::fromStdString(boards[2].configNode), QString("/dev/hidraw10"));
+        QCOMPARE(findBoards(root.toStdString()), boards);  // stable
+
+        QVERIFY(findBoards((root + "/missing").toStdString()).empty());
+    }
+
+    void chooseBoardRules()
+    {
+        const Model *v1 = findModel(kModelTac75heV1), *v2 = findModel(kModelTac75heV2);
+        const std::vector<FoundBoard> boards{{v2, "/dev/hidraw7", "/dev/hidraw6", "usb-a-1"},
+                                             {v1, "/dev/hidraw2", "/dev/hidraw1", "usb-a-2"},
+                                             {v1, "/dev/hidraw9", "", "usb-a-3"}};
+        QCOMPARE(chooseBoard(boards), &boards[0]);                // automatic: the first
+        QCOMPARE(chooseBoard(boards, ""), &boards[0]);
+        QCOMPARE(chooseBoard(boards, "tac75he-v1"), &boards[1]);  // by model: its first board
+        QCOMPARE(chooseBoard(boards, "usb-a-3"), &boards[2]);     // by identity
+        QCOMPARE(chooseBoard(boards, "tac75he-v9"), &boards[0]);  // not plugged in: automatic
+        QCOMPARE(chooseBoard(std::span(boards).subspan(1), "tac75he-v2"), &boards[1]);
+        QCOMPARE(chooseBoard({}, "tac75he-v2"), nullptr);
+        QCOMPARE(chooseBoard({}), nullptr);
+
+        QTemporaryDir dir;
+        addHidraw(dir.path(), "hidraw0", kAkkoUevent, kKeyboardRdesc);
+        try {
+            findBoard({}, dir.path().toStdString());
+            QFAIL("expected an error");
+        } catch (const Error &e) {
+            QCOMPARE(QString(e.what()), QString("keyboard not found (is it plugged in?)"));
+        }
+        addHidraw(dir.path(), "hidraw1", kAkkoUevent, kVendorRdesc);
+        const FoundBoard b = findBoard("tac75he-v1", dir.path().toStdString());
+        QCOMPARE(b.model, v2);
+        QCOMPARE(QString::fromStdString(b.configNode), QString("/dev/hidraw1"));
+    }
+
+    void consumerReportIds()
+    {
+        const std::uint8_t v1[] = {0x03, 0x0a, 0x00}, v2[] = {0x04, 0x0a, 0x00};
+        QCOMPARE(consumerUsage(v1, 0x03), std::optional<std::uint16_t>(0x0a));
+        QCOMPARE(consumerUsage(v1), std::nullopt);
+        QCOMPARE(consumerUsage(v2, findModel(kModelTac75heV2)->consumerReportId), std::optional<std::uint16_t>(0x0a));
+    }
+
+    // ---- feature-report transport ----------------------------------------
+    void featureTransactPadsAndMatches()
+    {
+        FakeFeatureTransport t;
+        t.staleReads = 1;  // the first read after each request still holds the previous answer
+        t.respond = [](std::uint8_t, const Bytes &req) {
+            Bytes answer(64, 0);
+            answer[0] = req[0];
+            answer[1] = 0xaa;
+            return std::vector<Bytes>{answer};
+        };
+        const auto isAnswerTo = [](std::uint8_t cmd) {
+            return [cmd](std::span<const std::uint8_t> a) { return a[0] == cmd; };
+        };
+        const std::uint8_t first[] = {0x80}, second[] = {0x84, 0x01};
+        auto a = featureTransact(t, 0, first, 64, isAnswerTo(0x80), "80", 0, 3, 0);
+        QCOMPARE(a.size(), std::size_t(64));
+        QCOMPARE(a[0], std::uint8_t(0x80));
+        QCOMPARE(t.sent.size(), std::size_t(1));
+        QCOMPARE(t.sent[0].first, std::uint8_t(0));         // report ID 0: none on the wire
+        QCOMPARE(t.sent[0].second.size(), std::size_t(64));  // padded with zeros
+        QCOMPARE(t.sent[0].second[0], std::uint8_t(0x80));
+        QVERIFY(std::all_of(t.sent[0].second.begin() + 1, t.sent[0].second.end(), [](auto b) { return b == 0; }));
+        QCOMPARE(t.gets, 2);  // the stale read, then the answer
+        a = featureTransact(t, 0, second, 64, isAnswerTo(0x84), "84", 0, 3, 0);
+        QCOMPARE(a[0], std::uint8_t(0x84));
+        QCOMPARE(t.gets, 4);  // the first read saw 80's answer again and was skipped
+    }
+
+    void featureTransactGivesUp()
+    {
+        FakeFeatureTransport t;  // never answers
+        const std::uint8_t req[] = {0x8f};
+        try {
+            featureTransact(t, 0, req, 64, [](std::span<const std::uint8_t> a) { return a[0] == 0x8f; },
+                            "8f", 0, 3, 2);
+            QFAIL("expected an error");
+        } catch (const Error &e) {
+            QCOMPARE(QString(e.what()), QString("no response to 8f"));
+        }
+        QCOMPARE(t.sent.size(), std::size_t(3));  // 1 + retries
+        QCOMPARE(t.gets, 9);                      // reads per request
+        const Bytes tooLong(65, 0);
+        QVERIFY_THROWS_EXCEPTION(Error, featureTransact(t, 0, tooLong, 64, [](auto) { return true; }, "x", 0, 1, 0));
+        QCOMPARE(t.sent.size(), std::size_t(3));  // nothing sent
+    }
+
+    void transportsWithoutFeatureReports()
+    {
+        FakeTransport t;  // the BY Tech fake: reports only
+        const std::uint8_t data[] = {0x80};
+        QVERIFY_THROWS_EXCEPTION(Error, t.setFeature(0, data));
+        QVERIFY_THROWS_EXCEPTION(Error, t.getFeature(0, 64));
+        // A node that isn't hidraw refuses the ioctls with an Error, not a crash.
+        HidrawTransport notHid("/dev/null");
+        QVERIFY_THROWS_EXCEPTION(Error, notHid.setFeature(0, data));
+        QVERIFY_THROWS_EXCEPTION(Error, notHid.getFeature(0, 64));
+    }
+
     // ---- profile backup --------------------------------------------------
     // A profile read from one board and restored to a factory one: the writes go in
     // planRestore's order, only where the boards differ, and the board ends up the same.
