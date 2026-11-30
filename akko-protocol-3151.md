@@ -53,7 +53,32 @@ take stay DOCUMENTED until our code has used them on the board (then KNOWN), and
 fake-device test and Ilan's yes before its first send.
 
 Code: `core/rongyuan_protocol.*` (frames, `akko::ry`), `core/rongyuan_map.*` (to Magnetar's types),
-tests in `tests/tst_rongyuan.cpp`. No backend uses them yet, and nothing has been sent to the board.
+`core/rongyuan_board.*` (`RongYuanBoard`, the backend: what it sends below), tests in
+`tests/tst_rongyuan.cpp` and `tests/tst_rongyuan_board.cpp`. Nothing has been sent to the board yet.
+
+### What the backend sends (all DOCUMENTED until checked on our board)
+
+| Board call | Requests | Notes |
+|---|---|---|
+| reads | `84`, `87`, `8f`, `83`; `8a`/`90` pages; `8b` pages (until the macro's end marker); `8c` × 6; `e5` tables `00 01 02 03 04 06 07 09 0a fb fe` | read-only |
+| `setProfile` | `04 p` | then `84` |
+| `setLighting`, `setEffect` | `07` (current `87` modified: direction kept, effect 13 gets slot 0) | then `87` |
+| `setBaseSetting` (polling rate) | `03 00 code` | then `83` |
+| `setKey`, `resetLayer` | `0a` per key (commit on the last), `10` per key (Fn, Windows); `0b` first when a "Times n" binding changes the macro's repeat | then `8a`/`90` |
+| `setTravel` | `65` per key, subs `00 01` / `02 03 07` / `fb 06`, only values that change, last commits | then the `e5` tables |
+| `setColors` | `0c` × 7, user picture slot 0 | then `8c` |
+| DKS | `65 00`, `65 01` (only if the actuation point moves), `65 07` mode 2, `65 04`, `65 08`, then `0a` layers 0-3 | order of monsgeek-akko-linux's `set_dks_config` |
+| Snap Tap (SOCD) | `65 09` both keys; clearing writes `ff` | |
+| clear DKS | `65 07` back to mode 0 (Rapid Trigger bit kept), `0a` layer 1 emptied | layer 0 left as it is |
+| macros | `0b` pages per slot that changes; slot 0-15, ≤ 256 bytes (the firmware's 9 chunks / 514 bytes never reached) | then `8b` |
+| `calibrate` | `1c 01`, ~2 s, `1c 00`; `1e 01`, `e5 fe` polled, `1e 00` (also on errors) | |
+| `streamBands` | `07` Music bars (unless 20/22 is on), `0d` every 20 ms, `07` back as it was | |
+
+Never sent: `01` (factory reset), `06`, `09`, `11`, `17`, `08` (side LEDs).
+
+Transport timing (none measured): 20 ms before each read, 5 reads, 3 resends; 30 ms after a write,
+250 ms after one that commits. An answer equal to the last write, or (paged reads) to the request,
+is not an answer; one equal to the previous answer is read again and taken after 3 identical reads.
 
 ### Frames
 
@@ -212,13 +237,13 @@ v1 = this RongYuan board (`3151:502d`), v2 = the BY Tech board (`38ee:0016`) Mag
 | Feature | v2 (BY Tech) | v1 (RongYuan) | Codec |
 |---|---|---|---|
 | Profiles | yes, named | 4, no names | profile switch |
-| Global lighting effect, speed, brightness, colour | yes | yes (26 effects, own list) | `Led`; effect numbers don't match v2's |
+| Global lighting effect, speed, brightness, colour | yes | yes (26 effects, own list) | `Led`; effect numbers don't match v2's; colour mode 7 = rainbow (backend) |
 | Lighting on/off | yes | effect 0 | |
-| Per-key colours | yes | 5 user pictures | `setUserpic` |
-| Live per-key stream (Mural, Visualiser) | yes, stock firmware | no documented stream | — |
-| On-board music visualiser | no | effects 20, 22 + bands | `setMusicMode`, `musicBands` |
+| Per-key colours | yes | 5 user pictures | `setUserpic`; backend uses slot 0 under effect 13 |
+| Live per-key stream (Mural, Visualiser) | yes, stock firmware | no documented stream | — (`streamMural` throws) |
+| On-board music visualiser | no | effects 20, 22 + bands | `streamBands` |
 | Side LEDs | no | read answers; presence unknown | `Led` |
-| Keymap Default / Fn | yes | keymatrix 0 / Fn table | yes |
+| Keymap Default / Fn | yes | keymatrix 0 / Fn table | yes; reset = our board's read tables; other configs kept raw |
 | Fn1 layer | yes | no | — |
 | Alternate layer (swaps the base layer) | no | keymatrix 1 | configs only |
 | Mac Fn table | no | yes | configs only |
@@ -229,13 +254,13 @@ v1 = this RongYuan board (`3151:502d`), v2 = the BY Tech board (`38ee:0016`) Mag
 | Actuation, Rapid Trigger, dead zones | yes | yes | `toTravel`, `fromTravel` |
 | Separate release point | no | yes | kept as read |
 | DKS | 4 depths | 2 points (trigger, actuation) | `toAdvanced`, `toRyDks` |
-| Mod-Tap | yes | key mode 3 | — (where its actions live: unknown) |
-| Toggle | yes | key modes 4, 5 | — (same) |
+| Mod-Tap | yes | key mode 3 | — (where its actions live: unknown; not offered) |
+| Toggle | yes | key modes 4, 5 | — (same; not offered) |
 | SOCD | 4 modes | Snap Tap pairs | `snapTapAsSocd` (last input, GUESS) |
 | Multi-Point, Release | yes | no | — |
-| Calibration | yes | yes | `calibrateRest`, `calibrateBottom` |
+| Calibration | yes | yes, progress only (no stored values) | rest then bottom; progress as samples |
 | Polling rate | yes | yes (to 8000 Hz) | yes |
-| Debounce, sleep times, anti-mistouch, RT stability, OS mode | no | yes | yes |
+| Debounce, sleep times, anti-mistouch, RT stability, OS mode | no | yes | codec only (no Board API) |
 | Factory reset | | `01` | documented only |
 | Board events | `fe 0b`, `fe 09` | report `05` | `parseEvent` |
 
