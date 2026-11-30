@@ -315,10 +315,30 @@ reflected in `akko-protocol.md`.
   Settings puts Device and About in a second column; Calibration's drawing shrinks to the height
   left (never under the smallest drawing). Checked on the desktop (tiled window, 1440p at 125 %).
 
+## Several keyboards (`core/board.h`, `core/models.h`)
+- The `tac75he-v1` model entry (RongYuan `3151:502d`) is provisional: USB ID and report descriptors
+  are read from our board's sysfs, the rest (effects 0–25, brightness and speed 0–4, polling rates,
+  4 profiles, 2 layers, no profile names, 16 visualiser bands, advanced types, 83 keys) is taken from
+  monsgeek-akko-linux's docs and unchecked. It has no backend yet: opening it throws
+  "Akko TAC75 HE v1 is not supported yet".
+- The feature-report path (`HidrawTransport::setFeature/getFeature`, `featureTransact`) is tested
+  against a fake and against a non-HID node only, never a board. Its read delay and retry counts
+  are left to the backend: none are measured.
+- Still v2-only, to move to the model with the v1 backend: the app's limits (`Backend`'s brightness,
+  custom effect, profile name length, polling-rate list), the profile file and `planRestore` range
+  checks, Visualiser background levels, the CLI's argument checks (polling rates), the Fn-shortcut
+  report listener (`fe 0b`/`fe 09`), the effect-key listener (`findConsumerHidraw`, report ID 04)
+  and the hotplug watch (`38ee:0016` only). The snapshot carries the board's model for that.
+- Board identity is `HID_PHYS` without `/inputN` (the USB port path): the same board moved to
+  another port is a new identity. A board without `HID_PHYS` is known by its config node only, and
+  its consumer node isn't matched to it.
+
 ## Firmware behaviour
 - Older TAC75 HE units (serial's last 5 digits ≤ 32000) use a RongYuan controller, USB `3151:502d`,
-  configured through 64-byte feature reports. Magnetar, `akkoctl` and the widget don't find them
-  (2026-11-30, white K0028: `keyboard not found`). Only the BY Tech `38ee:0016` is supported.
+  configured through 64-byte feature reports. Magnetar, `akkoctl` and the widget didn't find them
+  (2026-11-30, white K0028: `keyboard not found`); core now finds them but has no backend for them
+  yet ("Akko TAC75 HE v1 is not supported yet", not checked on the board). Only the BY Tech
+  `38ee:0016` is supported.
   What's known and the capture plan: `akko-protocol-3151.md`.
 - Two concurrent HID sessions wedge the keyboard: it stops sending keystrokes until a clean command
   arrives. Any tool must serialise access; the web app and our code can't run together.
