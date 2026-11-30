@@ -15,6 +15,14 @@ Item {
 
     property var selection: []  // key IDs, in the order they were picked
     property int tab: 0
+    // Tabs the board has (its model): Action always, Travel and Advanced when it has them.
+    readonly property var tabShown: [true, backend.features.travel, backend.features.advancedTypes.length > 0]
+    onTabShownChanged: if (!page.tabShown[page.tab]) page.tab = 0
+    // Another board may have fewer layers than the one being edited.
+    readonly property int layerCount: backend.layerNames.length
+    onLayerCountChanged: if (actionTab.activeLayer >= page.layerCount) actionTab.activeLayer = 0
+
+    KeyNames { id: names }
     readonly property var tabs: [actionTab, travelTab, advancedTab]
     readonly property var current: page.tabs[page.tab]
 
@@ -121,8 +129,8 @@ Item {
                 currentIndex: page.tab
                 onCurrentIndexChanged: page.tab = currentIndex
                 TabButton { objectName: "keysTab_0"; text: qsTr("Action"); width: implicitWidth; FocusRing {} }
-                TabButton { objectName: "keysTab_1"; text: qsTr("Travel"); width: implicitWidth; FocusRing {} }
-                TabButton { objectName: "keysTab_2"; text: qsTr("Advanced"); width: implicitWidth; FocusRing {} }
+                TabButton { objectName: "keysTab_1"; text: qsTr("Travel"); visible: page.tabShown[1]; width: visible ? implicitWidth : 0; FocusRing {} }
+                TabButton { objectName: "keysTab_2"; text: qsTr("Advanced"); visible: page.tabShown[2]; width: visible ? implicitWidth : 0; FocusRing {} }
             }
             Item { Layout.fillWidth: true }
             RowLayout {
@@ -252,7 +260,7 @@ Item {
                             Segmented {
                                 objectName: "layerSwitch"
                                 visible: page.tab === 0
-                                model: [qsTr("Default layer"), qsTr("Fn layer"), qsTr("Fn1 layer")]
+                                model: backend.layerNames.map(n => names.layerName(n))
                                 currentIndex: actionTab.activeLayer
                                 onActivated: (index) => actionTab.activeLayer = index
                             },
@@ -260,7 +268,7 @@ Item {
                             // Undone only by setting the keys again.
                             IconButton {
                                 objectName: "resetLayer"
-                                visible: page.tab === 0
+                                visible: page.tab === 0 && backend.features.layerReset
                                 iconName: "rotate-ccw"
                                 // The layer switch beside it says which layer.
                                 text: qsTr("Reset layer")

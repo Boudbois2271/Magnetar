@@ -50,7 +50,16 @@ ColumnLayout {
     readonly property var symbols: picker.range(0x1e, 0x27).concat(picker.range(0x2d, 0x31), picker.range(0x33, 0x38))
     readonly property var functionKeys: picker.range(0x3a, 0x45).concat(picker.range(0x68, 0x73))
 
-    // Every action the picker offers, by category. "shortcut" is the builder, not a list.
+    // What the keyboard's keys can be set to (its model's action kinds).
+    function can(kind) {
+        return backend.features.actionKinds.indexOf(kind) >= 0
+    }
+    // Effect keys: the board's effects that have one, then the Visualiser if the board has it.
+    readonly property var effectKeys: backend.effects.filter(e => e.id < backend.visualiserEffectKey).map(e => e.id)
+        .concat(backend.features.visualiser ? [backend.visualiserEffectKey] : [])
+
+    // Every action the picker offers, by category, without those the keyboard can't take.
+    // "shortcut" is the builder, not a list.
     readonly property var categories: [
         { name: qsTr("Typing"), items: picker.typingItems() },
         { name: qsTr("Function keys and numpad"), items: picker.keyItems(picker.functionKeys.concat(picker.range(0x53, 0x63))) },
@@ -58,18 +67,20 @@ ColumnLayout {
         // "Nothing" (unbound) ends this list, unless the picker doesn't offer it.
         { name: qsTr("Modifiers and layers"), items: [1, 2, 4, 8, 16, 32, 64, 128].map(
               b => ({ label: names.modifierName(b), code: backend.comboCode(b, []) })).concat(
-              [{ label: "Fn", code: backend.layerCode(0) }, { label: "Fn1", code: backend.layerCode(1) }],
+              picker.can("layer") ? [{ label: "Fn", code: backend.layerCode(0) }, { label: "Fn1", code: backend.layerCode(1) }]
+                                    .slice(0, backend.layerNames.length - 1) : [],
               picker.offerNothing ? [{ label: qsTr("Nothing (the key does nothing)"), code: backend.unboundCode() }] : []) },
         { name: qsTr("Shortcut"), shortcut: true, items: [] },
         { name: qsTr("Macros"), macros: true, items: backend.macros.map((m, i) => ({
               label: names.macroName(i), code: backend.macroCode(i, picker.macroLoop, picker.macroCount) })) },
-        { name: qsTr("Media and mouse"), items: names.media.map(m => ({ label: m.name, code: backend.consumerCode(m.usage) })).concat(
-              [1, 2, 3, 4, 5].map(b => ({ label: names.mouseName(b), code: backend.mouseCode(b) }))) },
-        { name: qsTr("Lighting"), items: [].concat(...names.lighting.map((row, t) => row.map(
-              (label, s) => ({ label: label, code: backend.lightingCode(t, s) }))),
-              [{ label: names.lightingToggle, code: backend.lightingToggleCode() }],
-              names.effects.map((n, e) => ({ label: names.effectKeyName(e), code: backend.effectKeyCode(e) }))) }
-    ]
+        { name: qsTr("Media and mouse"), items: (picker.can("consumer") ? names.media.map(m => ({ label: m.name, code: backend.consumerCode(m.usage) })) : []).concat(
+              picker.can("mouse") ? [1, 2, 3, 4, 5].map(b => ({ label: names.mouseName(b), code: backend.mouseCode(b) })) : []) },
+        { name: qsTr("Lighting"), items: [].concat(picker.can("lighting") ? [].concat(...names.lighting.map((row, t) => row.map(
+              (label, s) => ({ label: label, code: backend.lightingCode(t, s) })))) : [],
+              picker.can("system") ? [{ label: names.lightingToggle, code: backend.lightingToggleCode() }] : [],
+              picker.can("consumer") && picker.can("lighting")
+                  ? picker.effectKeys.map(e => ({ label: names.effectKeyName(e), code: backend.effectKeyCode(e) })) : []) }
+    ].filter(c => c.shortcut ? picker.can("key") : c.macros ? picker.can("macro") && backend.features.macros : c.items.length > 0)
     readonly property bool onMacros: picker.search.trim() === "" && picker.categories[picker.category].macros === true
 
     // A key that runs a macro opens on Macros, with its loop mode and count.

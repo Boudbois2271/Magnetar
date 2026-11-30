@@ -7,7 +7,9 @@
 // streamed by the app while it is open; rainbow and colour then set its colours. The board keeps
 // its own effect underneath and goes back to it when another effect is picked. Its background
 // (every key a colour where no bar lights it) has a switch, a brightness of its own and a colour:
-// the picker's Background tab.
+// the picker's Background tab. A board with its own music visualiser instead of Mural frames
+// (features.mural false, visualiserBands) draws the bars itself, in its rainbow: no colour or
+// background there. Effects, ranges and per-key colours follow the board's model.
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
@@ -51,7 +53,10 @@ Item {
     }
 
     readonly property bool perKey: page.selection.length > 0
-    readonly property bool visualiserOn: mural.on
+    readonly property bool perKeyColors: backend.features.perKeyColors
+    readonly property bool visualiserOn: mural.on && backend.features.visualiser
+    // The board draws the bars itself (band levels): their colour and background are its own.
+    readonly property bool onBoardBars: page.visualiserOn && !backend.features.mural
     readonly property bool customOn: !page.visualiserOn && backend.effect === backend.customEffect
     readonly property var keyColors: backend.colorsReady ? backend.keyColors : ({})
     // The colour every selected key has, or "" when they differ.
@@ -59,7 +64,7 @@ Item {
     readonly property string shared: page.picked.length > 0 && page.picked.every(c => c === page.picked[0]) ? page.picked[0] : ""
     // With the visualiser's background on, what the picker sets: 0 the bars, 1 the background.
     property int colorTab: 0
-    readonly property bool backgroundTabs: page.visualiserOn && mural.background && !page.perKey
+    readonly property bool backgroundTabs: page.visualiserOn && !page.onBoardBars && mural.background && !page.perKey
     readonly property bool editingBackground: page.backgroundTabs && page.colorTab === 1
     // What the colour controls show: the selected keys' colour, or the board's.
     readonly property string shownColor: page.perKey ? page.shared
@@ -80,17 +85,21 @@ Item {
         return true
     }
 
-    // Indexed by effect number (00 … 13), as decoded in akko-protocol.md, then Visualiser.
-    readonly property var effectNames: names.effects
-    readonly property int visualiserEffect: page.effectNames.length - 1
-    readonly property int shownEffect: page.visualiserOn ? page.visualiserEffect : backend.effect
+    // The board's effects in its model's order, then Visualiser when the board can show it.
+    readonly property var effectNames: backend.effects.map(e => names.effectName(e.name))
+        .concat(backend.features.visualiser ? [names.visualiser] : [])
+    readonly property int visualiserEffect: backend.features.visualiser ? backend.effects.length : -1
+    function effectIndex(id) {
+        return backend.effects.findIndex(e => e.id === id)
+    }
+    readonly property int shownEffect: page.visualiserOn ? page.visualiserEffect : page.effectIndex(backend.effect)
     // An effect from the list: the visualiser, or one of the board's (which stops the visualiser).
     function setEffect(index) {
         if (index === page.visualiserEffect) {
             mural.on = true
         } else {
             mural.on = false
-            backend.setEffect(index)
+            backend.setEffect(backend.effects[index].id)
         }
     }
     // Black is "off" for a key; the board's colour has no black.
@@ -102,9 +111,15 @@ Item {
     readonly property real rowHeight: 34 * ui.unit  // the app's control height
     readonly property real sliderWidth: 160 * ui.unit  // Brightness and Speed alike
 
-    // The brightness levels offered: the board's 20 steps are barely told apart. A level the
-    // board reports outside the list shows on the nearest one, and is left as it is.
-    readonly property var levels: [0, 1, 5, 10, 15, 20].filter(v => v <= backend.maxBrightness)
+    // The brightness levels offered: every step of a short scale; of a long one (the v2's 20,
+    // barely told apart) 0, 1 and quarters. A level the board reports outside the list shows on
+    // the nearest one, and is left as it is.
+    readonly property var levels: {
+        const max = backend.maxBrightness
+        if (max <= 8)
+            return Array.from({ length: max + 1 }, (_, i) => i)
+        return [0, 1].concat([1, 2, 3, 4].map(q => Math.round(max * q / 4)))
+    }
     function nearestLevel(value) {
         let best = 0
         for (let i = 1; i < page.levels.length; ++i)
@@ -211,7 +226,7 @@ Item {
             Item { Layout.fillWidth: true }
             AppButton {
                 objectName: "restoreColors"
-                visible: backend.savedColorsDiffer
+                visible: page.perKeyColors && backend.savedColorsDiffer
                 kind: "primary"
                 text: qsTr("Restore saved key colors")
                 ToolTip.visible: hovered
@@ -221,12 +236,13 @@ Item {
             }
             AppButton {
                 objectName: "keepColors"
-                visible: backend.savedColorsDiffer
+                visible: page.perKeyColors && backend.savedColorsDiffer
                 text: qsTr("Keep the board's")
                 onClicked: backend.keepBoardColors()
             }
             IconButton {
                 objectName: "undoColors"
+                visible: page.perKeyColors
                 Layout.leftMargin: 16 * ui.unit
                 iconName: "undo-2"
                 iconOnly: frame.width < 640 * ui.unit || backend.savedColorsDiffer
@@ -236,6 +252,7 @@ Item {
             }
             IconButton {
                 objectName: "redoColors"
+                visible: page.perKeyColors
                 iconName: "redo-2"
                 iconOnly: frame.width < 640 * ui.unit || backend.savedColorsDiffer
                 text: qsTr("Redo key colors")
@@ -268,8 +285,9 @@ Item {
                 }
                 colorFor: function (id) { return page.previewColor(page.keyById[id]) }
                 selectedKeys: page.selection
-                onKeyClicked: (id, modifiers) => page.click(id, modifiers)
-                onBoxSelected: (ids, modifiers) => page.box(ids, modifiers)
+                // Keys are picked to colour them one by one: not on a board without per-key colours.
+                onKeyClicked: (id, modifiers) => { if (page.perKeyColors) page.click(id, modifiers) }
+                onBoxSelected: (ids, modifiers) => { if (page.perKeyColors) page.box(ids, modifiers) }
 
                 SpectrumCurve {
                     objectName: "spectrumCurve"
@@ -298,8 +316,14 @@ Item {
                     anchors.leftMargin: preview.inset
                     anchors.rightMargin: preview.inset
 
-                    AppButton { text: qsTr("All keys"); onClicked: page.select(page.allKeys()) }
                     AppButton {
+                        objectName: "lightingAllKeys"
+                        visible: page.perKeyColors
+                        text: qsTr("All keys")
+                        onClicked: page.select(page.allKeys())
+                    }
+                    AppButton {
+                        visible: page.perKeyColors
                         text: qsTr("Invert")
                         onClicked: page.select(page.allKeys().filter(id => page.selection.indexOf(id) < 0))
                     }
@@ -348,7 +372,7 @@ Item {
                             visible: page.perKey && !page.customOn
                             kind: "primary"
                             text: qsTr("Switch to Custom")
-                            onClicked: page.setEffect(backend.customEffect)
+                            onClicked: page.setEffect(page.effectIndex(backend.customEffect))
                         }
                     ]
                 }
@@ -464,7 +488,7 @@ Item {
                         Layout.preferredHeight: page.rowHeight
                         Layout.leftMargin: -leftPadding - handle.width / 2  // the track lines up
                         from: 0
-                        to: 4
+                        to: backend.maxSpeed
                         // No stepSize: Material would draw a tick dot per step.
                         onMoved: backend.setSpeed(Math.round(value))
                         Binding on value {
@@ -474,11 +498,12 @@ Item {
                         }
                     }
                     Label {
-                        text: Math.round(speed.value) + " / 4"
+                        text: Math.round(speed.value) + " / " + backend.maxSpeed
                         font.features: { "tnum": 1 }
                     }
                 }
                 RowLayout {
+                    visible: !page.onBoardBars
                     Layout.minimumHeight: page.rowHeight
                     Layout.maximumHeight: page.rowHeight
                     spacing: 0
@@ -502,7 +527,8 @@ Item {
                 }
                 // The visualiser's background: a switch, then its own brightness on the same row.
                 RowLayout {
-                    visible: page.visualiserOn
+                    objectName: "backgroundRow"
+                    visible: page.visualiserOn && !page.onBoardBars
                     Layout.minimumHeight: page.rowHeight
                     Layout.maximumHeight: page.rowHeight
                     spacing: 0
@@ -618,6 +644,8 @@ Item {
             ColorPicker {
                 id: picker
                 objectName: "colorPicker"
+                // On-board bars come in the board's own rainbow.
+                visible: !page.onBoardBars || page.perKey
                 Layout.alignment: Qt.AlignTop
                 Layout.leftMargin: options.stacked ? 0 : options.gap
                 Layout.fillWidth: true

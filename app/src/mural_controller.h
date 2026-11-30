@@ -107,6 +107,8 @@ private:
     void updateLevels();  // the visualiser's levels into m_levels
     void followBoard();  // the board's brightness into the colours
     int maxLevel() const;  // the board's brightness scale, at least 1
+    // m_settings as the board shows them (an on-board visualiser has its own colours).
+    VisualiserSettings shownSettings() const;
 
     Backend &m_backend;
     AudioCaptureFactory m_audio;

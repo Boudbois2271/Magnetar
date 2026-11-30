@@ -48,7 +48,7 @@ MuralController::MuralController(Backend &backend, const QString &settingsFile, 
         m_settings.backgroundColor = {std::uint8_t(back.red()), std::uint8_t(back.green()), std::uint8_t(back.blue())};
     m_backgroundBrightness = std::clamp(m_file.value("backgroundBrightness", 10).toInt(), 0, maxLevel());
     m_settings.backgroundLevel = double(m_backgroundBrightness) / maxLevel();
-    m_shared->visualiser.setSettings(m_settings);
+    m_shared->visualiser.setSettings(shownSettings());
     m_curve = m_file.value("curve", true).toBool();
     m_target.kind = m_file.value("source", "device").toString() == "app" ? AudioTarget::App : AudioTarget::Device;
     m_device = {m_file.value("device").toString().toStdString(), m_file.value("deviceLabel").toString().toStdString(),
@@ -64,12 +64,13 @@ MuralController::MuralController(Backend &backend, const QString &settingsFile, 
         if (level != m_backgroundBrightness || double(level) / maxLevel() != m_settings.backgroundLevel) {
             m_backgroundBrightness = level;
             m_settings.backgroundLevel = double(level) / maxLevel();
-            {
-                std::lock_guard lock(m_shared->mutex);
-                m_shared->visualiser.setSettings(m_settings);
-            }
             emit settingsChanged();
         }
+        // The page's preview follows the board: its own rainbow bars for an on-board visualiser.
+        std::lock_guard lock(m_shared->mutex);
+        m_shared->visualiser.setSettings(shownSettings());
+        m_shared->colors = m_shared->visualiser.colors();
+        ++m_shared->sequence;
     });
     followBoard();
     m_tick.setInterval(kTickMs);
@@ -222,6 +223,17 @@ void MuralController::setBackgroundColor(const QString &color)
     changed();
 }
 
+VisualiserSettings MuralController::shownSettings() const
+{
+    VisualiserSettings shown = m_settings;
+    const akko::Model &m = m_backend.model();
+    if (!m.mural && m.visualiserBands > 0) {
+        shown.rainbow = true;  // the board draws its bars in its rainbow, on black
+        shown.background = false;
+    }
+    return shown;
+}
+
 int MuralController::maxLevel() const
 {
     return std::max(1, m_backend.maxBrightness());
@@ -246,7 +258,7 @@ void MuralController::changed()
     m_file.setValue("backgroundBrightness", m_backgroundBrightness);
     {
         std::lock_guard lock(m_shared->mutex);
-        m_shared->visualiser.setSettings(m_settings);
+        m_shared->visualiser.setSettings(shownSettings());
         m_shared->colors = m_shared->visualiser.colors();
         ++m_shared->sequence;
     }
