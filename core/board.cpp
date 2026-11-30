@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "board.h"
 
+#include "frame.h"
+#include "models.h"
+
 #include <cstdio>
 
 namespace akko {
@@ -22,6 +25,11 @@ std::string formatFirmware(std::uint16_t version)
     char buf[16];
     std::snprintf(buf, sizeof buf, "v%x.%02x", version >> 8, version & 0xFF);
     return buf;
+}
+
+void Board::streamBands(const std::function<bool()> &, const std::function<bool(std::array<std::uint8_t, 16> &)> &)
+{
+    throw Error(model().name + " has no music visualiser");
 }
 
 }  // namespace akko

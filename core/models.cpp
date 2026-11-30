@@ -2,6 +2,7 @@
 #include "models.h"
 
 #include "bytech_board.h"
+#include "rongyuan_board.h"
 #include "frame.h"
 
 #include <algorithm>
@@ -60,9 +61,9 @@ Model tac75heV2()
     return m;
 }
 
-// TAC75 HE v1: PROVISIONAL. Identification is DECODED from our board's sysfs
-// (akko-protocol-3151.md); the rest is DOCUMENTED from monsgeek-akko-linux's docs/PROTOCOL.md
-// (RY5088 family, firmware v407, not ours) and finalised with the backend.
+// TAC75 HE v1: PROVISIONAL until checked on our board. Identification is DECODED from our
+// board's sysfs (akko-protocol-3151.md); the rest is DOCUMENTED from monsgeek-akko-linux's
+// docs/PROTOCOL.md and code (RY5088 family) and what RongYuanBoard maps (rongyuan_board.h).
 Model tac75heV1()
 {
     Model m;
@@ -80,32 +81,35 @@ Model tac75heV1()
     m.consumerDescriptor = std::string("\x05\x0c\x09\x01\xa1\x01", 6);  // then 85 03 on our board
     m.consumerReportId = 0x03;
     m.keyCount = kKeyCount;            // same case and switches as v2; key IDs translated by the backend
-    m.layerNames = {"Default", "Fn"};  // keymatrix layers and the Fn table: to settle with the backend
-    m.maxProfiles = 4;                 // SET_PROFILE 0-3
-    m.profileCountFallback = 4;
+    m.layerNames = {"Default", "Fn"};  // keymatrix layer 0 and the Windows Fn table
+    m.maxProfiles = ry::kProfileCount;
+    m.profileCountFallback = ry::kProfileCount;
     m.maxProfileName = 0;  // no profile names documented
-    m.maxBrightness = 4;
-    m.maxSpeed = 4;
+    m.maxBrightness = ry::kMaxBrightness;
+    m.maxSpeed = ry::kMaxSpeed;
     // LED modes 0-25. 20 and 22 render bands the host streams (visualiserBands), 21 a colour it
     // streams; they show nothing on their own.
     m.effects = effects({"Off", "Constant", "Breathing", "Neon", "Wave", "Ripple", "Raindrop", "Snake", "Reactive",
                          "Converge", "Sine wave", "Kaleidoscope", "Line wave", "User picture", "Laser",
                          "Circle wave", "Rainbow", "Rain down", "Meteor", "Reactive off", "Music patterns",
                          "Screen sync", "Music bars", "Train", "Fireworks", "Per-key animation"});
-    m.customEffect = 13;
-    m.pollingRates = {8000, 4000, 2000, 1000, 500, 250, 125};
+    m.customEffect = ry::kModeUserPicture;
+    m.pollingRates.assign(ry::pollingRates().begin(), ry::pollingRates().end());
     m.baseSettings = {BaseSetting::PollingRate};
-    m.actionKinds = {ActionKind::Key, ActionKind::Mouse, ActionKind::Consumer, ActionKind::Macro};
-    m.advancedTypes = {AdvancedType::Toggle, AdvancedType::ModTap, AdvancedType::Dks, AdvancedType::Socd};
+    // Lighting: brightness, speed and direction ± and colour cycle only; Layer: Fn only (no Fn1).
+    m.actionKinds = {ActionKind::Key,   ActionKind::Mouse,    ActionKind::Consumer,
+                     ActionKind::Macro, ActionKind::Lighting, ActionKind::Layer};
+    // Mod-Tap and Toggle exist (key modes 3-5), but where their actions live isn't documented.
+    m.advancedTypes = {AdvancedType::Dks, AdvancedType::Socd};
     m.travel = true;
     m.perKeyColors = true;
     m.mural = false;
-    m.visualiserBands = 16;
+    m.visualiserBands = int(ry::kMusicBands);
     m.calibration = true;
-    m.layerReset = false;
+    m.layerReset = true;  // writes back the tables read on our board
     m.macros = true;
     m.provisional = true;
-    m.open = nullptr;  // the RongYuan backend comes next
+    m.open = [](Transport &t) -> std::unique_ptr<Board> { return std::make_unique<RongYuanBoard>(t); };
     return m;
 }
 

@@ -173,6 +173,12 @@ public:
     // frames stop.
     virtual void streamMural(const std::function<bool()> &keepGoing,
                              const std::function<bool(std::vector<KeyColor> &)> &nextColors) = 0;
+
+    // The board's own music visualiser (Model::visualiserBands) fed by the app while keepGoing()
+    // returns true: nextBands(out) fills 16 band levels 0-6 and returns true when they changed.
+    // The board's lighting is put back afterwards. By default: Error("<name> has no music visualiser").
+    virtual void streamBands(const std::function<bool()> &keepGoing,
+                             const std::function<bool(std::array<std::uint8_t, 16> &)> &nextBands);
 };
 
 }  // namespace akko
