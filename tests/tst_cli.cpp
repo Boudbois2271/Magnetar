@@ -68,6 +68,35 @@ Run runOn(FakeKeyboard &fake, const std::vector<std::string> &args)
     return r;
 }
 
+// The v2 protocol behind the v1's model: enough to test the CLI's per-model checks before the
+// v1 backend exists (they all run before anything is sent).
+class V1ShapedBoard : public ByTechBoard {
+public:
+    using ByTechBoard::ByTechBoard;
+    const Model &model() const override { return *findModel(kModelTac75heV1); }
+};
+
+Run runOnV1(FakeKeyboard &fake, const std::vector<std::string> &args)
+{
+    const cli::Parsed p = cli::parseArgs(args);
+    if (!p.command)
+        return {QString::fromStdString(p.message), {}, true};
+    FakeTransport t;
+    t.respond = std::ref(fake);
+    V1ShapedBoard kb(t);
+    QTemporaryDir dir;
+    Run r;
+    try {
+        r.out = QString::fromStdString(cli::execute(kb, *p.command, (dir.path() + "/state.json").toStdString()));
+    } catch (const Error &e) {
+        r.out = QString::fromStdString(cli::errorJson(e.what()));
+        r.failed = true;
+    }
+    for (const auto &w : t.written)
+        r.sent << describeSent(w);
+    return r;
+}
+
 }  // namespace
 
 class CliTests : public QObject {
@@ -339,6 +368,108 @@ private slots:
         QVERIFY(!p.command.has_value());
         QCOMPARE(p.exitCode, 2);
         QVERIFY(QString::fromStdString(p.message).startsWith("usage: akkoctl"));
+    }
+
+    void keyboardOption()
+    {
+        const auto keyboard = [](std::vector<std::string> args) {
+            const auto p = cli::parseArgs(args);
+            return p.command ? QString::fromStdString(p.command->keyboard) : QString("error");
+        };
+        QCOMPARE(keyboard({"status"}), QString());
+        QCOMPARE(keyboard({"--keyboard", "v1", "status"}), QString("tac75he-v1"));
+        QCOMPARE(keyboard({"--keyboard=V2"}), QString("tac75he-v2"));
+        QCOMPARE(keyboard({"brightness", "3", "--keyboard", "TAC75HE-v1"}), QString("tac75he-v1"));
+        QCOMPARE(keyboard({"--keyboard", "usb-0000:04:00.3-2", "on"}), QString("usb-0000:04:00.3-2"));
+        QCOMPARE(keyboard({"--keyboard"}), QString("error"));
+        QCOMPARE(keyboard({"--keyboard="}), QString("error"));
+        // The option is taken out before the command is parsed.
+        const auto p = cli::parseArgs({"--keyboard", "v2", "profile", "2"});
+        QCOMPARE(p.command->kind, cli::Command::Profile);
+        QCOMPARE(p.command->number, 2);
+        QCOMPARE(cli::parseArgs({"boards"}).command->kind, cli::Command::Boards);
+        QVERIFY(QString::fromStdString(cli::parseArgs({"-h"}).message).contains("--keyboard"));
+        QVERIFY(QString::fromStdString(cli::parseArgs({"-h"}).message).contains("0-20 on v2, 0-4 on v1"));
+    }
+
+    void pickBoardNeverFallsBack()
+    {
+        const Model *v1 = findModel(kModelTac75heV1);
+        const Model *v2 = findModel(kModelTac75heV2);
+        const std::vector<FoundBoard> both{{v2, "/dev/hidraw7", "/dev/hidraw6", "usb-a-1"},
+                                           {v1, "/dev/hidraw2", "/dev/hidraw1", "usb-b-2"}};
+        QCOMPARE(cli::pickBoard(both, "").configNode, std::string("/dev/hidraw7"));
+        QCOMPARE(cli::pickBoard(both, "tac75he-v1").configNode, std::string("/dev/hidraw2"));
+        QCOMPARE(cli::pickBoard(both, "usb-a-1").configNode, std::string("/dev/hidraw7"));
+
+        const std::vector<FoundBoard> onlyV2{both[0]};
+        const auto error = [](std::span<const FoundBoard> boards, const std::string &wanted) {
+            try {
+                cli::pickBoard(boards, wanted);
+            } catch (const Error &e) {
+                return QString(e.what());
+            }
+            return QString("no error");
+        };
+        QCOMPARE(error(onlyV2, "tac75he-v1"), QString("Akko TAC75 HE v1 not found (is it plugged in?)"));
+        QCOMPARE(error(onlyV2, "usb-z-9"), QString("keyboard 'usb-z-9' not found (is it plugged in?)"));
+        QCOMPARE(error({}, ""), QString("keyboard not found (is it plugged in?)"));
+    }
+
+    void boardsListsWhatIsPluggedIn()
+    {
+        const Model *v1 = findModel(kModelTac75heV1);
+        const Model *v2 = findModel(kModelTac75heV2);
+        const std::vector<FoundBoard> both{{v2, "/dev/hidraw7", "/dev/hidraw6", "usb-a-1"},
+                                           {v1, "/dev/hidraw2", "/dev/hidraw1", "usb-b-2"}};
+        QCOMPARE(QString::fromStdString(cli::boardsJson({}, "")), QString("{\"boards\": []}\n"));
+        const QString line = QString::fromStdString(cli::boardsJson(both, "tac75he-v1"));
+        const QJsonArray list = QJsonDocument::fromJson(line.toUtf8())["boards"].toArray();
+        QCOMPARE(list.size(), 2);
+        QCOMPARE(list[0]["model"].toString(), QString("tac75he-v2"));
+        QCOMPARE(list[0]["name"].toString(), QString("Akko TAC75 HE v2"));
+        QCOMPARE(list[0]["identity"].toString(), QString("usb-a-1"));
+        QCOMPARE(list[0]["node"].toString(), QString("/dev/hidraw7"));
+        QCOMPARE(list[0]["supported"].toBool(), true);
+        QCOMPARE(list[0]["selected"].toBool(), false);
+        QCOMPARE(list[1]["model"].toString(), QString("tac75he-v1"));
+        QCOMPARE(list[1]["supported"].toBool(), v1->open != nullptr);
+        QCOMPARE(list[1]["selected"].toBool(), true);
+        // Automatic picks the first; a board that isn't there picks none.
+        QVERIFY(QString::fromStdString(cli::boardsJson(both, "")).contains("\"usb-a-1\", \"node\": \"/dev/hidraw7\", "
+                                                                         "\"supported\": true, \"selected\": true"));
+        QVERIFY(!QString::fromStdString(cli::boardsJson(std::span(both).first(1), "tac75he-v1")).contains("\"selected\": true"));
+    }
+
+    // Ranges and lists come from the connected keyboard's model, not from v2 constants.
+    void checksFollowTheModel()
+    {
+        FakeKeyboard fake;
+        Run r = runOnV1(fake, {"brightness", "10"});
+        QVERIFY(!r.failed);
+        QVERIFY(r.out.contains("\"brightness\": 4,"));
+        QVERIFY(r.out.contains("\"maxBrightness\": 4,"));
+        QCOMPARE(int(fake.lighting[Lighting::Brightness]), 4);
+
+        r = runOnV1(fake, {"keymap", "fn1"});
+        QVERIFY(r.failed);
+        QCOMPARE(r.out, QString("{\"connected\": false, \"error\": \"Akko TAC75 HE v1 has no fn1 layer\"}\n"));
+        QVERIFY(r.sent.isEmpty());
+        r = runOnV1(fake, {"key", "fn1", "2a"});
+        QVERIFY(r.failed);
+        QVERIFY(r.sent.isEmpty());
+
+        r = runOnV1(fake, {"settings", "win-key-lock", "on"});
+        QVERIFY(r.failed);
+        QVERIFY(r.out.contains("Akko TAC75 HE v1 has no win-key-lock setting"));
+        QVERIFY(!r.sent.contains("04 15 01"));
+
+        // The v2 has the same rates as the v1 today, so this is checked with a rate neither has
+        // (refused while parsing) and one both have.
+        QVERIFY(runOnV1(fake, {"settings", "polling-rate", "600"}).out.startsWith("usage: akkoctl"));
+        r = runOnV1(fake, {"settings", "polling-rate", "500"});
+        QVERIFY(!r.failed);
+        QVERIFY(r.out.contains("\"pollingRate\": 500,"));
     }
 
     void numbersParseLikePython()

@@ -24,17 +24,36 @@ namespace akko::cli {
 namespace {
 
 const char *const kUsage =
-    "usage: akkoctl [-h] {status,profile,brightness,color,on,off,toggle,keymap,key,settings} ...\n";
+    "usage: akkoctl [-h] [--keyboard KEYBOARD]\n"
+    "               {status,profile,brightness,color,on,off,toggle,keymap,key,settings,boards} ...\n";
 
-const char *const kHelp =
-    "usage: akkoctl [-h] {status,profile,brightness,color,on,off,toggle,keymap,key,settings} ...\n"
+// Every model's brightness range, "0-20 on v2, 0-4 on v1".
+std::string brightnessRanges()
+{
+    std::string out;
+    for (const Model &m : models()) {
+        const std::string alias = m.id.substr(m.id.rfind('-') + 1);
+        out += (out.empty() ? "" : ", ") + std::string("0-") + std::to_string(m.maxBrightness) + " on " + alias;
+    }
+    return out;
+}
+
+std::string help()
+{
+    return std::string(kUsage) +
     "\n"
     "Akko TAC75 HE profile/lighting control\n"
+    "\n"
+    "options:\n"
+    "  --keyboard KEYBOARD\n"
+    "                the keyboard to use when several are plugged in: v1, v2, a model ID\n"
+    "                (tac75he-v1, tac75he-v2) or a board's identity from 'boards';\n"
+    "                default $AKKOCTL_KEYBOARD, else the first one found\n"
     "\n"
     "commands:\n"
     "  status        print state as JSON (default)\n"
     "  profile N     switch onboard profile (1-based)\n"
-    "  brightness N  set brightness 0-20\n"
+    "  brightness N  set brightness (" + brightnessRanges() + ")\n"
     "  color VALUE   set color #rrggbb, or 'rainbow'\n"
     "  on            lighting on\n"
     "  off           lighting off\n"
@@ -48,10 +67,14 @@ const char *const kHelp =
     "  settings [NAME VALUE]\n"
     "                print or set Base Functions: win-key-lock, combo-optimization,\n"
     "                adaptive-calibration (on/off), polling-rate (Hz; the keyboard restarts)\n"
+    "  boards        list the supported keyboards plugged in\n"
     "\n"
     "Every command prints the keyboard state as one line of JSON.\n";
+}
 
-const char *const kChoices = "status, profile, brightness, color, on, off, toggle, keymap, key, settings";
+const char *const kChoices = "status, profile, brightness, color, on, off, toggle, keymap, key, settings, boards";
+
+Parsed parseCommand(const std::vector<std::string> &args);
 
 Parsed usageError(const std::string &what)
 {
@@ -243,8 +266,16 @@ std::string keyJson(std::uint16_t key, const Action &action, const Action &facto
            actionHex(factory) + "\"";
 }
 
+// The v2 has three layers, the v1 two: the parser knows all three names, the board decides.
+void checkLayer(Board &kb, int layer)
+{
+    if (layer >= kb.model().layerCount())
+        throw Error(kb.model().name + " has no " + kLayerNames[layer] + " layer");
+}
+
 std::string runKey(Board &kb, const Command &cmd)
 {
+    checkLayer(kb, cmd.layer);
     const int profile = kb.profile() + 1;
     const Action factory = factoryAction(cmd.layer, cmd.key);
     // Read first: the answer shows what was there, and an unchanged key is not written.
@@ -266,6 +297,7 @@ std::string runKey(Board &kb, const Command &cmd)
 
 std::string runKeymap(Board &kb, const Command &cmd)
 {
+    checkLayer(kb, cmd.layer);
     const int profile = kb.profile() + 1;
     const auto read = cmd.value == "reset" ? kb.resetLayer(cmd.layer) : kb.readLayer(cmd.layer);
     // Printed in layout order (rows top to bottom), not the read order.
@@ -281,6 +313,27 @@ std::string runKeymap(Board &kb, const Command &cmd)
 }
 
 // ---- Base Functions ----------------------------------------------------------
+
+// Every polling rate some supported keyboard has, ascending, for the parse-time check; the
+// connected keyboard's own list is checked when the command runs.
+std::vector<int> knownPollingRates()
+{
+    std::vector<int> rates;
+    for (const Model &m : models())
+        for (int hz : m.pollingRates)
+            if (std::find(rates.begin(), rates.end(), hz) == rates.end())
+                rates.push_back(hz);
+    std::sort(rates.begin(), rates.end());
+    return rates;
+}
+
+std::string joinRates(const std::vector<int> &rates)
+{
+    std::string out;
+    for (int hz : rates)
+        out += (out.empty() ? "" : ", ") + std::to_string(hz);
+    return out;
+}
 
 struct SettingName {
     const char *name;
@@ -311,9 +364,10 @@ Parsed parseSettings(Command cmd, const std::vector<std::string> &args)
     const std::string value = lower(args[2]);
     if (it->setting == BaseSetting::PollingRate) {
         const auto hz = parseInt(args[2]);
-        if (!hz || pollingRateCode(*hz) < 0)
-            return usageError("argument value: invalid polling rate: '" + args[2] +
-                              "' (choose from 125, 250, 500, 1000, 2000, 4000, 8000)");
+        const auto rates = knownPollingRates();
+        if (!hz || std::find(rates.begin(), rates.end(), *hz) == rates.end())
+            return usageError("argument value: invalid polling rate: '" + args[2] + "' (choose from " +
+                              joinRates(rates) + ")");
         cmd.number = *hz;
     } else if (value == "on" || value == "off") {
         cmd.number = value == "on";
@@ -332,6 +386,15 @@ std::string runSettings(Board &kb, const Command &cmd)
         const auto it = std::find_if(std::begin(kSettings), std::end(kSettings),
                                      [&](const SettingName &s) { return cmd.value == s.name; });
         const BaseSetting s = it->setting;
+        const Model &model = kb.model();
+        if (!model.has(s))
+            throw Error(model.name + " has no " + it->name + " setting");
+        if (s == BaseSetting::PollingRate && model.pollingRateCode(cmd.number) < 0) {
+            std::vector<int> rates = model.pollingRates;
+            std::sort(rates.begin(), rates.end());
+            throw Error(model.name + " has no " + std::to_string(cmd.number) + " Hz polling rate (choose from " +
+                        joinRates(rates) + ")");
+        }
         const std::uint8_t want =
             static_cast<std::uint8_t>(s == BaseSetting::PollingRate ? kb.model().pollingRateCode(cmd.number) : cmd.number);
         const std::uint8_t now = s == BaseSetting::WinKeyLock          ? b.winKeyLock
@@ -365,19 +428,48 @@ std::string runSettings(Board &kb, const Command &cmd)
 
 }  // namespace
 
-Parsed parseArgs(const std::vector<std::string> &args)
+Parsed parseArgs(const std::vector<std::string> &all)
+{
+    for (const auto &a : all)
+        if (a == "-h" || a == "--help")
+            return {std::nullopt, help(), 0};
+
+    // --keyboard X or --keyboard=X, anywhere on the line.
+    std::string keyboard;
+    std::vector<std::string> args;
+    for (std::size_t i = 0; i < all.size(); ++i) {
+        if (all[i] == "--keyboard") {
+            if (i + 1 >= all.size() || all[i + 1].empty())
+                return usageError("argument --keyboard: expected one argument");
+            keyboard = keyboardName(all[++i]);
+        } else if (all[i].rfind("--keyboard=", 0) == 0) {
+            const std::string v = all[i].substr(11);
+            if (v.empty())
+                return usageError("argument --keyboard: expected one argument");
+            keyboard = keyboardName(v);
+        } else {
+            args.push_back(all[i]);
+        }
+    }
+
+    Parsed parsed = parseCommand(args);
+    if (parsed.command)
+        parsed.command->keyboard = keyboard;
+    return parsed;
+}
+
+namespace {
+
+Parsed parseCommand(const std::vector<std::string> &args)
 {
     if (args.empty())
         return {Command{}, {}, 0};
-    for (const auto &a : args)
-        if (a == "-h" || a == "--help")
-            return {std::nullopt, kHelp, 0};
 
     static const std::vector<std::pair<std::string, Command::Kind>> kinds = {
         {"status", Command::Status}, {"profile", Command::Profile}, {"brightness", Command::Brightness},
         {"color", Command::Color},   {"on", Command::On},           {"off", Command::Off},
         {"toggle", Command::Toggle}, {"keymap", Command::Keymap}, {"key", Command::Key},
-        {"settings", Command::Settings},
+        {"settings", Command::Settings}, {"boards", Command::Boards},
     };
     const auto it = std::find_if(kinds.begin(), kinds.end(), [&](auto &k) { return k.first == args[0]; });
     if (it == kinds.end())
@@ -410,6 +502,44 @@ Parsed parseArgs(const std::vector<std::string> &args)
         cmd.number = *n;
     }
     return {cmd, {}, 0};
+}
+
+}  // namespace
+
+std::string keyboardName(const std::string &text)
+{
+    const std::string l = lower(text);
+    for (const Model &m : models())
+        if (l == m.id || l == m.id.substr(m.id.rfind('-') + 1))
+            return m.id;
+    return text;
+}
+
+const FoundBoard &pickBoard(std::span<const FoundBoard> boards, const std::string &wanted)
+{
+    const FoundBoard *b = chooseBoard(boards, wanted);
+    if (!b)
+        throw Error("keyboard not found (is it plugged in?)");
+    if (!wanted.empty() && b->model->id != wanted && b->identity != wanted) {
+        const Model *m = findModel(wanted);
+        throw Error((m ? m->name : "keyboard '" + wanted + "'") + " not found (is it plugged in?)");
+    }
+    return *b;
+}
+
+std::string boardsJson(std::span<const FoundBoard> boards, const std::string &wanted)
+{
+    const FoundBoard *chosen = chooseBoard(boards, wanted);
+    if (chosen && !wanted.empty() && chosen->model->id != wanted && chosen->identity != wanted)
+        chosen = nullptr;
+    std::string list;
+    for (const FoundBoard &b : boards) {
+        list += std::string(list.empty() ? "{" : ", {") + "\"model\": " + jsonString(b.model->id) +
+                ", \"name\": " + jsonString(b.model->name) + ", \"identity\": " + jsonString(b.identity) +
+                ", \"node\": " + jsonString(b.configNode) + ", \"supported\": " +
+                (b.model->open ? "true" : "false") + ", \"selected\": " + (&b == chosen ? "true" : "false") + "}";
+    }
+    return "{\"boards\": [" + list + "]}\n";
 }
 
 std::string defaultStateFile()
@@ -466,6 +596,8 @@ std::string execute(Board &kb, const Command &cmd, const std::string &stateFile)
         return runKey(kb, cmd);
     case Command::Settings:
         return runSettings(kb, cmd);
+    case Command::Boards:
+        throw Error("'boards' doesn't talk to a keyboard (use boardsJson)");
     }
     return statusJson(kb, stateFile);
 }
