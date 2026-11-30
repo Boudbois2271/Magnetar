@@ -36,6 +36,7 @@ there: capture logs stay local and are gitignored.
 | `omarchy-widget/boudbois.akko/` | Omarchy (Quickshell/QML) bar widget: profile picker, lights toggle, brightness, colour. Shells out to `~/.local/bin/akkoctl` if present, else `/usr/bin/akkoctl`, one process at a time. |
 | `udev/70-akko-tac75-he.rules` | Grants the logged-in user access to the keyboard's hidraw nodes. Goes in `/etc/udev/rules.d/`. |
 | `akko-protocol.md` | **Source of truth** for everything decoded. Update it whenever a capture teaches us something. |
+| `akko-protocol-3151.md` | Older TAC75 HE units (RongYuan, `3151:502d`): identification, differences, sources. Not supported yet. |
 | `akko-capture.js` | WebHID logger pasted into the browser DevTools console on the vendor configurator. Read-only: it wraps `sendReport`/`sendFeatureReport`/`receiveFeatureReport` and `inputreport` events, then calls the originals unchanged. |
 | `akko-capture*.txt` | Raw capture logs, one per session. **Gitignored, local only.** Immutable once written. |
 | `screenshots/` | Screenshots of the vendor app's pages, named `date-NN-page.png`. **Gitignored** (vendor UI). |
@@ -46,14 +47,15 @@ there: capture logs stay local and are gitignored.
 The repo copies are the source of truth; the installed copies don't update themselves. After
 editing, run `bin/test`, then `bin/install` for the CLI; `bin/package` updates everything.
 
-## Clean-room rules (legal)
+## Sources rules (legal)
 
-Protocol knowledge comes **only** from observing traffic between the vendor web app and a keyboard
-we own. That is studying how the device behaves, which is what keeps this project on safe legal
-ground. To stay there:
+Protocol knowledge comes from our own traffic captures (vendor software ↔ a keyboard we own) or
+from public open-source projects, credited by name in the protocol doc and the README. Protocol
+facts are interface information, not the vendor's code. To stay on safe ground:
 
-- Never decompile, deobfuscate or copy the vendor's web app JavaScript, firmware or assets, and
-  never paste vendor code into this repo.
+- Never decompile or deobfuscate vendor software ourselves, and never paste vendor code, firmware
+  or assets into this repo.
+- Write our own code from a project's docs; copy its code only if its licence allows, credited.
 - Don't publish firmware images or anything downloaded from the vendor.
 - "Akko" and the product name are only used to say what hardware this works with. No logos, and
   never present the project as official or affiliated.
@@ -79,6 +81,7 @@ cite captures by filename and mark in `akko-protocol.md`.
 - **SEEN**: write captured with a clear before/after, never sent by us.
 - **DECODED**: read-only structure, understood.
 - **GUESS**: plausible, needs a capture.
+- **DOCUMENTED**: taken from a credited third-party project, not yet checked on our board.
 
 Promote a label only with evidence, and say which capture/mark it came from.
 
@@ -89,8 +92,9 @@ The keyboard under test is a daily-use keyboard. Rules:
 - **One session at a time.** Overlapping sessions make the firmware stop sending keystrokes until
   the next clean command. Any tool must hold an exclusive lock (akkoctl uses `flock`), and the web
   configurator must be closed while our code runs.
-- Only send writes that are **SEEN** or **KNOWN**. Never probe unknown `cmd`/`sub` writes; reads
-  (`cmd | 0x80`) are generally safe.
+- Only send writes that are **SEEN**, **KNOWN** or **DOCUMENTED** (the last only after a
+  fake-device test and Ilan's yes for its first send). Never probe unknown `cmd`/`sub` writes;
+  reads (`cmd | 0x80`) are generally safe.
 - Read the current value first, and be able to restore it. For advanced keys the web app always sends
   a type `00` clear before saving: do the same.
 - Ask before running anything that writes to the device, and say exactly what it will change.

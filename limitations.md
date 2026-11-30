@@ -316,6 +316,10 @@ reflected in `akko-protocol.md`.
   left (never under the smallest drawing). Checked on the desktop (tiled window, 1440p at 125 %).
 
 ## Firmware behaviour
+- Older TAC75 HE units (serial's last 5 digits ≤ 32000) use a RongYuan controller, USB `3151:502d`,
+  configured through 64-byte feature reports. Magnetar, `akkoctl` and the widget don't find them
+  (2026-11-30, white K0028: `keyboard not found`). Only the BY Tech `38ee:0016` is supported.
+  What's known and the capture plan: `akko-protocol-3151.md`.
 - Two concurrent HID sessions wedge the keyboard: it stops sending keystrokes until a clean command
   arrives. Any tool must serialise access; the web app and our code can't run together.
 - Each effect stores its own colour and speed; `04 02` loads them (it doesn't reset speed).
@@ -340,3 +344,7 @@ reflected in `akko-protocol.md`.
   engineering. In the EU, studying a program's behaviour (Directive 2009/24/EC, art. 5(3)) can't be
   taken away by contract (art. 8), and the project only observes USB traffic. This is not legal
   advice.
+- The RongYuan (`3151:502d`) work uses monsgeek-akko-linux's public docs, whose authors decompiled
+  the vendor's Windows driver and firmware. Interface facts aren't protected by copyright in the EU
+  (CJEU C-406/10, SAS Institute) and decompiling for interoperability is allowed (2009/24/EC, art.
+  6); we write our own code and credit them. Not legal advice.

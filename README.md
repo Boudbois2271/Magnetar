@@ -7,7 +7,9 @@ tool for scripts and status bars.
 > **Unofficial project.** It is not affiliated with, endorsed by or supported by Akko or the
 > keyboard's firmware vendor. "Akko" and "TAC75 HE" are used only to name the hardware this works
 > with. The protocol was worked out by observing USB traffic between the official web app and a
-> keyboard we own; no vendor code or firmware is included. Use at your own risk: writing to the
+> keyboard we own, and, for the RongYuan variant (`3151:502d`, in progress), from the public docs of
+> [monsgeek-akko-linux](https://github.com/echtzeit-solutions/monsgeek-akko-linux) (GPL-3.0);
+> no vendor code or firmware is included. Use at your own risk: writing to the
 > keyboard changes its onboard settings.
 
 ## What's here
@@ -98,7 +100,7 @@ replug fixes it). `akkoctl` locks the device so two copies of itself can't colli
 Protocol gaps are listed in `limitations.md` and under "Still to capture" in `akko-protocol.md`.
 To help, record the official web app's traffic with `akko-capture.js` (instructions in
 `docs/capture.md`) while changing one setting at a time. Please don't decompile or
-copy the vendor's code or firmware: only observed traffic.
+copy the vendor's code or firmware: observed traffic and credited open-source docs only.
 
 ## License
 
