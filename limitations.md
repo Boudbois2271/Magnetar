@@ -348,3 +348,29 @@ reflected in `akko-protocol.md`.
   the vendor's Windows driver and firmware. Interface facts aren't protected by copyright in the EU
   (CJEU C-406/10, SAS Institute) and decompiling for interoperability is allowed (2009/24/EC, art.
   6); we write our own code and credit them. Not legal advice.
+
+## RongYuan codec (`3151:502d`, `core/rongyuan_*`)
+Written from monsgeek-akko-linux's docs and code plus our read-only dump (`akko-capture-3151-reads1.txt`).
+No backend uses it and nothing has been sent to the board: every write is DOCUMENTED at best.
+- Echoed GETs (`80 83 84 85 86 89 97 e6`): "not handled" and "all fields 0" look the same. Change a
+  value by Fn shortcut, then read again, before trusting profile 0, 8000 Hz, debounce 0 or the options.
+- What v502 answers to a write (echo or not) is unknown.
+- Colour mode 7 vs 8 (one colour / rainbow): their docs and code disagree; ours reads 7 in Constant white.
+- Effect names 16-19 differ between their docs and code; effect 25 is only in the docs.
+- Side LEDs: `88` answers, but whether the board has any is unknown.
+- Magnetism `fb` (top dead zone) pages read odd in their reports; `09` (Snap Tap) page 0 starts
+  `00 00 0b` on ours where `ff` is expected. Unexplained.
+- `04` DKS travel: their docs say 4 bytes per key, their code a u16. The codec uses u16.
+- Mod-Tap and Toggle key modes (3, 4, 5): where their actions and hold time live is not documented
+  well enough to map; not converted.
+- Mouse button numbering (`01 00 bb 00`) assumed 1-5 like Magnetar's: GUESS.
+- Fn function codes `0a 02`, `0a 0b`, `0a 0c`, `0a 17` (on our `` ` ``, RAlt, L, RCtrl): meaning not
+  confirmed (`0c` is "Fn lock" in their code, the event table calls a Fn+L report "backlight").
+- Lighting keys `0d 02/03/05` paired with Magnetar's ± / colour actions by where each factory Fn
+  table puts them, not by a test.
+- DKS row → Magnetar stages: "held to the end" mapped to a stroke ending at the last stage (GUESS).
+  Snap Tap shown as SOCD "last input" (GUESS: the board has no SOCD mode).
+- Macro reads: the 512-byte `GET_MACRO` stride (documented on v407) is assumed on v502; only index
+  0 and 2, page 0, were read. Odd slots (pages 4-7) untested.
+- Keymatrix writes: per-key form only; the docs' paged form is not implemented.
+- Factory reset (`01`) is documented only and must never be sent by Magnetar's normal flows.
