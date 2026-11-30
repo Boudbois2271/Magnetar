@@ -4,6 +4,7 @@
 #include "device.h"
 #include "frame.h"
 #include "keymap.h"
+#include "models.h"
 
 #include <QSocketNotifier>
 
@@ -20,18 +21,16 @@ EffectKeyListener::~EffectKeyListener()
     close();
 }
 
-void EffectKeyListener::open()
+void EffectKeyListener::open(const akko::FoundBoard &board)
 {
-    if (listening())
+    if (listening() && board == m_board)
         return;
-    const int fd = m_opener ? m_opener() : [] {
-        try {
-            const std::string path = akko::findConsumerHidraw();
-            return ::open(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
-        } catch (const akko::Error &) {
-            return -1;  // not plugged in (or wireless): the next read of the board tries again
-        }
-    }();
+    close();
+    m_board = board;
+    // Not plugged in (or wireless, no consumer node): the next read of the board tries again.
+    const int fd = m_opener ? m_opener()
+                 : board.consumerNode.empty() ? -1
+                                              : ::open(board.consumerNode.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
     if (fd >= 0)
         listen(fd);
 }
@@ -65,7 +64,8 @@ void EffectKeyListener::readReports()
             close();
             return;
         }
-        const auto usage = akko::consumerUsage(std::span(buf.data(), std::size_t(n)));
+        const std::uint8_t reportId = m_board.model ? m_board.model->consumerReportId : akko::kConsumerReportId;
+        const auto usage = akko::consumerUsage(std::span(buf.data(), std::size_t(n)), reportId);
         if (!usage || *usage == m_held)
             continue;  // another report, or the same key still held
         m_held = *usage;

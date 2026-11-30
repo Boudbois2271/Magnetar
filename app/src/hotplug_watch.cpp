@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "hotplug_watch.h"
 
+#include "models.h"
+
 #include <QSocketNotifier>
 #include <QStringList>
 
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 #include <libudev.h>
@@ -32,13 +36,28 @@ HotplugWatch::~HotplugWatch()
 
 bool HotplugWatch::isKeyboard(const char *vendor, const char *product)
 {
-    return vendor && product && std::strcmp(vendor, "38ee") == 0 && std::strcmp(product, "0016") == 0;
+    if (!vendor || !product || std::strlen(vendor) != 4 || std::strlen(product) != 4)
+        return false;
+    char *end = nullptr;
+    const unsigned long v = std::strtoul(vendor, &end, 16);
+    if (*end)
+        return false;
+    const unsigned long p = std::strtoul(product, &end, 16);
+    return !*end && akko::findModel(std::uint16_t(v), std::uint16_t(p)) != nullptr;
 }
 
 bool HotplugWatch::isKeyboardDevpath(const char *devpath)
 {
+    if (!devpath)
+        return false;
     // The HID device's directory is named bus:vendor:product.instance, in upper-case hex.
-    return devpath && std::strstr(devpath, ":38EE:0016.") != nullptr;
+    for (const akko::Model &m : akko::models()) {
+        char id[16];
+        std::snprintf(id, sizeof id, ":%04X:%04X.", m.vendorId, m.productId);
+        if (std::strstr(devpath, id))
+            return true;
+    }
+    return false;
 }
 
 void HotplugWatch::readEvents()

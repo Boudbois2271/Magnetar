@@ -10,8 +10,10 @@ namespace {
 
 class HidrawSession : public Session {
 public:
+    explicit HidrawSession(const std::string &wanted) : connection_(wanted) {}
     akko::Board &board() override { return connection_.board(); }
     std::string path() const override { return connection_.path(); }
+    akko::FoundBoard found() const override { return connection_.found(); }
 
 private:
     akko::Connection connection_;
@@ -21,7 +23,7 @@ private:
 
 SessionFactory hidrawSessions()
 {
-    return [] { return std::make_unique<HidrawSession>(); };
+    return [](const std::string &wanted) { return std::make_unique<HidrawSession>(wanted); };
 }
 
 DeviceWorker::DeviceWorker(SessionFactory sessions, std::function<void(const Snapshot &)> onState,
@@ -63,30 +65,57 @@ void DeviceWorker::invalidateKeymap()
     keymapStale_ = true;
 }
 
-void DeviceWorker::setMural(MuralSource source)
+void DeviceWorker::setWanted(std::string wanted)
+{
+    {
+        std::lock_guard lock(mutex_);
+        if (wanted == wanted_)
+            return;
+        wanted_ = std::move(wanted);
+        keymapStale_ = true;
+        ++muralGeneration_;  // a slice on the other board ends now
+    }
+    wake_.notify_one();
+}
+
+void DeviceWorker::setMural(MuralSource source, BandSource bands)
 {
     {
         std::lock_guard lock(mutex_);
         mural_ = std::move(source);
+        bands_ = std::move(bands);
         ++muralGeneration_;
     }
     wake_.notify_one();
 }
 
-bool DeviceWorker::streamSlice(const MuralSource &source, unsigned generation)
+bool DeviceWorker::streamSlice(const MuralSource &source, const BandSource &bands, unsigned generation)
 {
     try {
-        const auto session = sessions_();
+        std::string wanted;
+        {
+            std::lock_guard lock(mutex_);
+            wanted = wanted_;
+        }
+        const auto session = sessions_(wanted);
         akko::Board &kb = session->board();
         const auto end = std::chrono::steady_clock::now() + kMuralSlice;
         bool first = true;  // a new session starts from the current colours, not from dark
-        kb.streamMural(
-            [&] {
-                std::lock_guard lock(mutex_);
-                return !stopping_ && queue_.empty() && muralGeneration_ == generation
-                    && std::chrono::steady_clock::now() < end;
-            },
-            [&](std::vector<akko::KeyColor> &colors) { return source(colors) || std::exchange(first, false); });
+        const auto keepGoing = [&] {
+            std::lock_guard lock(mutex_);
+            return !stopping_ && queue_.empty() && muralGeneration_ == generation
+                && std::chrono::steady_clock::now() < end;
+        };
+        if (kb.model().mural && source)
+            kb.streamMural(keepGoing, [&](std::vector<akko::KeyColor> &colors) {
+                return source(colors) || std::exchange(first, false);
+            });
+        else if (kb.model().visualiserBands > 0 && bands)
+            kb.streamBands(keepGoing, [&](std::array<std::uint8_t, 16> &levels) {
+                return bands(levels) || std::exchange(first, false);
+            });
+        else
+            return false;  // nothing this board can show
         return true;
     } catch (const std::exception &) {
         return false;
@@ -98,18 +127,20 @@ void DeviceWorker::loop()
     for (;;) {
         std::deque<Item> batch;
         bool keymapStale = false;
+        std::string wanted;
         {
             std::unique_lock lock(mutex_);
-            wake_.wait(lock, [this] { return stopping_ || !queue_.empty() || mural_; });
+            wake_.wait(lock, [this] { return stopping_ || !queue_.empty() || mural_ || bands_; });
             if (stopping_)
                 return;
             if (queue_.empty()) {
                 // Nothing to do but the Mural: one slice, then a gap long enough for anyone
                 // waiting on the lock to get it. Actions and changes cut both short.
                 const auto source = mural_;
+                const auto bands = bands_;
                 const unsigned generation = muralGeneration_;
                 lock.unlock();
-                const bool ok = streamSlice(source, generation);
+                const bool ok = streamSlice(source, bands, generation);
                 lock.lock();
                 wake_.wait_for(lock, ok ? kMuralGap : kMuralRetry, [&] {
                     return stopping_ || !queue_.empty() || muralGeneration_ != generation;
@@ -118,11 +149,17 @@ void DeviceWorker::loop()
             }
             batch.swap(queue_);
             keymapStale = std::exchange(keymapStale_, false);
+            wanted = wanted_;
         }
         Snapshot &s = state_;
         try {
-            const auto session = sessions_();
+            const auto session = sessions_(wanted);
             akko::Board &kb = session->board();
+            akko::FoundBoard found = session->found();
+            found.model = &kb.model();
+            if (s.model && (found.model != s.model || found.identity != s.found.identity))
+                s = Snapshot{};  // another keyboard: nothing read from the last one applies
+            s.found = found;
             if (keymapStale)
                 s.keymapProfile = s.travelProfile = s.advancedProfile = s.colorsProfile = s.macrosProfile = -1;
             s.restarting = false;
@@ -144,30 +181,32 @@ void DeviceWorker::loop()
             s.firmware = kb.firmwareVersion();
             s.model = &kb.model();
             s.path = session->path();
+            // What the model lacks isn't read: it stays empty, "read" so the pages don't wait.
+            const akko::Model &m = kb.model();
             if (s.keymapProfile < 0 || s.profileNames.size() != std::size_t(s.profileCount)) {
                 s.profileNames.clear();
                 for (int p = 0; p < s.profileCount; ++p)
-                    s.profileNames.push_back(kb.profileName(p));
+                    s.profileNames.push_back(m.profileNames() ? kb.profileName(p) : std::nullopt);
             }
             if (s.keymapProfile != s.profile) {
-                for (int layer = 0; layer < std::min(kb.model().layerCount(), akko::kLayerCount); ++layer)
-                    s.keymap[layer] = kb.readLayer(layer);
+                for (int layer = 0; layer < akko::kLayerCount; ++layer)
+                    s.keymap[layer] = layer < m.layerCount() ? kb.readLayer(layer) : LayerMap{};
                 s.keymapProfile = s.profile;
             }
             if (s.travelProfile != s.profile) {
-                s.travel = kb.readTravel();
+                s.travel = m.travel ? kb.readTravel() : std::vector<akko::KeyTravel>{};
                 s.travelProfile = s.profile;
             }
             if (s.advancedProfile != s.profile) {
-                s.advanced = kb.readAdvancedKeys();
+                s.advanced = m.advancedTypes.empty() ? std::vector<akko::AdvancedKey>{} : kb.readAdvancedKeys();
                 s.advancedProfile = s.profile;
             }
             if (s.colorsProfile != s.profile) {
-                s.colors = kb.readColors();
+                s.colors = m.perKeyColors ? kb.readColors() : std::vector<akko::KeyColor>{};
                 s.colorsProfile = s.profile;
             }
             if (s.macrosProfile != s.profile) {
-                s.macros = kb.readMacros();
+                s.macros = m.macros ? kb.readMacros() : std::vector<akko::Macro>{};
                 s.macrosProfile = s.profile;
             }
             if (!s.travelUndo.empty() && s.travelUndo.back().profile != s.profile)

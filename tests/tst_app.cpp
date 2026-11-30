@@ -41,6 +41,7 @@
 #include <condition_variable>
 #include <mutex>
 #include <set>
+#include <thread>
 
 using namespace akko;
 using namespace akko::test;
@@ -54,6 +55,10 @@ struct FakeBoard {
     std::vector<Bytes> written;       // every report sent, across sessions
     std::string failWith;             // when set, opening a session throws this
     bool gated = false;               // when set, opening a session waits for release()
+    const Model *model = nullptr;     // what the board says it is; nullptr = the v2 (ByTechBoard)
+    std::string path = "/dev/hidraw-test";
+    std::vector<std::string> wanted;  // what each session was asked for (DeviceWorker::setWanted)
+    std::vector<std::array<std::uint8_t, 16>> bands;  // every band frame streamed (streamBands)
     std::condition_variable gate;
     std::atomic<int> sessions{0};
 
@@ -74,32 +79,77 @@ struct FakeBoard {
     }
 };
 
+// The v2 backend over the fake, saying it is another model: a board with that model's limits
+// and features, for what the app shows and refuses (the v1's backend isn't merged here).
+class ModelBoard : public ByTechBoard {
+public:
+    ModelBoard(Transport &t, const Model *model) : ByTechBoard(t), model_(model) {}
+    const Model &model() const override { return model_ ? *model_ : ByTechBoard::model(); }
+
+    std::function<void(const std::array<std::uint8_t, 16> &)> onBands;  // each frame streamBands sends
+    void streamBands(const std::function<bool()> &keepGoing,
+                     const std::function<bool(std::array<std::uint8_t, 16> &)> &nextBands) override
+    {
+        if (!model().visualiserBands)
+            return Board::streamBands(keepGoing, nextBands);
+        std::array<std::uint8_t, 16> b{};
+        while (keepGoing()) {
+            if (nextBands(b) && onBands)
+                onBands(b);
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+    }
+
+private:
+    const Model *model_;
+};
+
 class FakeSession : public Session {
 public:
-    explicit FakeSession(FakeBoard &board) : board_(board)
+    explicit FakeSession(FakeBoard &board) : board_(board), kb_(transport_, board.model)
     {
         transport_.respond = [this](const Bytes &w) {
             std::lock_guard lock(board_.mutex);
             board_.written.push_back(w);
             return board_.keyboard(w);
         };
+        kb_.onBands = [this](const std::array<std::uint8_t, 16> &b) {
+            std::lock_guard lock(board_.mutex);
+            board_.bands.push_back(b);
+        };
     }
     akko::Board &board() override { return kb_; }
-    std::string path() const override { return "/dev/hidraw-test"; }
+    std::string path() const override { return board_.path; }
 
 private:
     FakeBoard &board_;
     FakeTransport transport_;
-    ByTechBoard kb_{transport_};
+
+public:
+    ModelBoard kb_;
 };
 
 SessionFactory fakeSessions(FakeBoard &board)
 {
-    return [&board]() -> std::unique_ptr<Session> {
+    return [&board](const std::string &wanted) -> std::unique_ptr<Session> {
         std::unique_lock lock(board.mutex);
         board.gate.wait(lock, [&] { return !board.gated; });
+        board.wanted.push_back(wanted);
         if (!board.failWith.empty())
             throw Error(board.failWith);
+        ++board.sessions;
+        return std::make_unique<FakeSession>(board);
+    };
+}
+
+// Two keyboards plugged in at once, as akko::chooseBoard picks: the one `wanted` names (a model
+// id), else the first in the registry's order (the v2).
+SessionFactory twoBoards(FakeBoard &v2, FakeBoard &v1)
+{
+    return [&v2, &v1](const std::string &wanted) -> std::unique_ptr<Session> {
+        FakeBoard &board = wanted == kModelTac75heV1 ? v1 : v2;
+        std::lock_guard lock(board.mutex);
+        board.wanted.push_back(wanted);
         ++board.sessions;
         return std::make_unique<FakeSession>(board);
     };
@@ -669,15 +719,17 @@ private slots:
         ByTechBoard kb(t);
         makeDistinctProfile(kb);
         const ProfileData d = readProfile(kb, 0);
-        const QByteArray json = profileFileJson(d, 0, 0x0108);
+        const Model &v2 = *findModel(kModelTac75heV2);
+        const QByteArray json = profileFileJson(d, 0, 0x0108, v2);
         const auto doc = QJsonDocument::fromJson(json).object();
         QCOMPARE(doc.value("format").toString(), QString("magnetar-profile"));
         QCOMPARE(doc.value("version").toInt(), 1);
         QCOMPARE(doc.value("device").toString(), QString("38ee:0016"));
+        QCOMPARE(doc.value("model").toString(), QString("tac75he-v2"));
         QCOMPARE(doc.value("firmware").toString(), QString("v1.08"));
         QCOMPARE(doc.value("keymap").toObject().value("default").toObject().value("62").toString(),
                  QString("00 00 00 0a"));
-        const auto read = parseProfileFile(json);
+        const auto read = parseProfileFile(json, v2);
         QVERIFY2(read.data, qPrintable(read.detail));
         QVERIFY(*read.data == d);
     }
@@ -1652,7 +1704,7 @@ private slots:
 
     void scanCodesGiveHidUsages()
     {
-        Backend b([]() -> std::unique_ptr<Session> { throw Error("keyboard not found"); });
+        Backend b([](const std::string &) -> std::unique_ptr<Session> { throw Error("keyboard not found"); });
         auto usage = [&](int evdev) { return b.usageForScanCode(evdev + 8); };
         QCOMPARE(usage(30), 0x04);   // A
         QCOMPARE(usage(16), 0x14);   // Q
