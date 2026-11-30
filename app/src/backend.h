@@ -101,6 +101,7 @@ class Backend : public QObject {
     // else the chosen model's, else "Akko TAC75 HE" (product names: never translated).
     Q_PROPERTY(QString boardName READ boardName NOTIFY modelChanged)
     Q_PROPERTY(QString modelId READ modelId NOTIFY modelChanged)
+    Q_PROPERTY(QString modelName READ modelName NOTIFY modelChanged)  // the model's, connected or not
     Q_PROPERTY(QString usbId READ usbId NOTIFY modelChanged)  // "38ee:0016"
     // The board's effects, [{id, name}], name in English (KeyNames.effectName translates it).
     Q_PROPERTY(QVariantList effects READ effects NOTIFY modelChanged)
@@ -110,6 +111,8 @@ class Backend : public QObject {
     // advancedTypes ("toggle", … as in advancedKeys), actionKinds ("key", … as in actionInfo),
     // baseSettings ("winKeyLock", "pollingRate", "comboOptimization", "adaptiveCalibration").
     Q_PROPERTY(QVariantMap features READ features NOTIFY modelChanged)
+    // The effect key that switches to the Visualiser (effectKeyCode); the board's effects below it.
+    Q_PROPERTY(int visualiserEffectKey READ visualiserEffectKey CONSTANT)
     // Which keyboard to talk to: "" = automatic (the first plugged in), else a model id. Kept
     // in the settings file; a change reconnects at once.
     Q_PROPERTY(QString keyboardChoice READ keyboardChoice WRITE setKeyboardChoice NOTIFY keyboardChoiceChanged)
@@ -194,6 +197,8 @@ public:
     const akko::Model &model() const;
     QString boardName() const;
     QString modelId() const { return QString::fromStdString(model().id); }
+    QString modelName() const { return QString::fromStdString(model().name); }
+    int visualiserEffectKey() const;
     QString usbId() const;
     QVariantList effects() const;
     QStringList layerNames() const;

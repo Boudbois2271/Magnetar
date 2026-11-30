@@ -118,6 +118,11 @@ QString Backend::boardName() const
     return QStringLiteral("Akko TAC75 HE");
 }
 
+int Backend::visualiserEffectKey() const
+{
+    return akko::kEffectKeyCount - 1;
+}
+
 QString Backend::usbId() const
 {
     return QString::asprintf("%04x:%04x", model().vendorId, model().productId);
