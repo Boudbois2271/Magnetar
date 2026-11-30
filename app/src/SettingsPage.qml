@@ -207,7 +207,7 @@ Item {
                                 AppComboBox {
                                     id: keyboardBox
                                     objectName: "keyboardChoiceBox"
-                                    Layout.preferredWidth: 250 * ui.unit
+                                    Layout.preferredWidth: 300 * ui.unit
                                     readonly property var choices: [{ id: "", name: qsTr("Automatic"), plugged: false }]
                                                                    .concat(backend.keyboards)
                                     function choiceIndex() {

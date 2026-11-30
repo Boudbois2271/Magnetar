@@ -199,8 +199,9 @@ std::vector<RestoreStep> planRestore(const ProfileData &want, const ProfileData 
             colors.colors.push_back(c);
 
     const auto &l = want.lighting;
-    if (!model.effect(l[Lighting::Effect]) || l[Lighting::ColorMode] > 7 || l[Lighting::Brightness] > model.maxBrightness ||
-        l[Lighting::Speed] > model.maxSpeed)
+    if (l.bytes != now.lighting.bytes
+        && (!model.effect(l[Lighting::Effect]) || l[Lighting::ColorMode] > 7
+            || l[Lighting::Brightness] > model.maxBrightness || l[Lighting::Speed] > model.maxSpeed))
         throw Error("lighting: a value out of range");
 
     if (!clear.keys.empty())

@@ -186,7 +186,7 @@ Item {
             led = draft !== "" && !page.perKey ? draft : backend.color
         if (led === undefined)
             return ""
-        const level = backend.maxBrightness > 0 ? backend.brightness / backend.maxBrightness : 1
+        const level = backend.maxBrightness > 0 ? Math.min(1, backend.brightness / backend.maxBrightness) : 1
         return Qt.tint(theme.capTop, Qt.alpha(led, level)).toString()
     }
     // A colour the visualiser sends, on the cap: its hue at full strength, mixed into the unlit
