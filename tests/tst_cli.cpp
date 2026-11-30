@@ -54,7 +54,7 @@ Run runOn(FakeKeyboard &fake, const std::vector<std::string> &args)
         return {QString::fromStdString(p.message), {}, true};
     FakeTransport t;
     t.respond = std::ref(fake);
-    Keyboard kb(t);
+    ByTechBoard kb(t);
     QTemporaryDir dir;
     Run r;
     try {
@@ -124,7 +124,7 @@ private slots:
 
         FakeTransport t;
         t.respond = std::ref(fake);
-        Keyboard kb(t);
+        ByTechBoard kb(t);
         std::string out;
         int code = 0;
         try {
@@ -362,7 +362,7 @@ private slots:
         // The Python tool crashed with a traceback here; the C++ one reports it like any bad colour.
         FakeTransport t;
         t.respond = FakeKeyboard{};
-        Keyboard kb(t);
+        ByTechBoard kb(t);
         QTemporaryDir dir;
         const auto p = cli::parseArgs({"color", "zzzzzz"});
         try {

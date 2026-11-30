@@ -6,5 +6,5 @@ CONFIG += staticlib c++20 warn_on
 CONFIG -= qt
 QMAKE_CXXFLAGS += -Wextra
 
-HEADERS = frame.h transport.h device.h keyboard.h keymap.h lights.h travel.h advanced.h macro.h calibration.h mural.h profile.h rongyuan_protocol.h rongyuan_map.h
-SOURCES = frame.cpp device.cpp keyboard.cpp keymap.cpp lights.cpp travel.cpp advanced.cpp macro.cpp calibration.cpp mural.cpp profile.cpp rongyuan_protocol.cpp rongyuan_map.cpp
+HEADERS = frame.h transport.h device.h board.h models.h bytech_board.h keymap.h lights.h travel.h advanced.h macro.h calibration.h mural.h profile.h rongyuan_protocol.h rongyuan_map.h
+SOURCES = frame.cpp device.cpp board.cpp models.cpp bytech_board.cpp keymap.cpp lights.cpp travel.cpp advanced.cpp macro.cpp calibration.cpp mural.cpp profile.cpp rongyuan_protocol.cpp rongyuan_map.cpp

@@ -4,7 +4,7 @@
 // ~/.local/state/akkoctl/state.json, so both tools (and the bar widget) agree on it.
 #pragma once
 
-#include "keyboard.h"
+#include "board.h"
 
 #include <array>
 #include <cstdint>
@@ -49,10 +49,10 @@ std::optional<int> brightnessReport(std::span<const std::uint8_t> report);
 enum class LightsAction { On, Off, Toggle };
 
 // Read-modify-write of 04 01, keeping every other lighting byte as it is.
-void setBrightness(Keyboard &kb, int value, const std::string &stateFile);  // clamped to 0..20
-void setColor(Keyboard &kb, const std::array<std::uint8_t, 3> &rgb);         // also leaves rainbow
-void setRainbow(Keyboard &kb, bool on);
-void setSpeed(Keyboard &kb, int speed);                                      // clamped to 0..4
-void switchLights(Keyboard &kb, LightsAction action, const std::string &stateFile);
+void setBrightness(Board &kb, int value, const std::string &stateFile);  // clamped to 0..20
+void setColor(Board &kb, const std::array<std::uint8_t, 3> &rgb);         // also leaves rainbow
+void setRainbow(Board &kb, bool on);
+void setSpeed(Board &kb, int speed);                                      // clamped to 0..4
+void switchLights(Board &kb, LightsAction action, const std::string &stateFile);
 
 }  // namespace akko

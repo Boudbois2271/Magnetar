@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "profile.h"
 
+#include "bytech_board.h"
+
 #include <algorithm>
 #include <map>
 #include <set>
 
 namespace akko {
 
-ProfileData readProfile(Keyboard &kb, int profile)
+ProfileData readProfile(Board &kb, int profile)
 {
     ProfileData d;
     d.name = kb.profileName(profile);
@@ -96,7 +98,7 @@ std::vector<RestoreStep> planRestore(const ProfileData &want, const ProfileData 
 
     // Everything is checked before the first step is planned, so a refused file sends nothing.
     if (want.name && want.name != now.name) {
-        if (const auto p = profileNameProblem(*want.name); !p.empty())
+        if (const auto p = profileNameProblem(*want.name, kMaxProfileName); !p.empty())
             throw Error("profile name: " + p);
         steps.push_back({Kind::Name});
     }
@@ -203,7 +205,7 @@ std::vector<RestoreStep> planRestore(const ProfileData &want, const ProfileData 
     return steps;
 }
 
-void applyRestore(Keyboard &kb, int profile, const ProfileData &want, const std::vector<RestoreStep> &steps)
+void applyRestore(Board &kb, int profile, const ProfileData &want, const std::vector<RestoreStep> &steps)
 {
     using Kind = RestoreStep::Kind;
     for (const auto &s : steps) {

@@ -7,7 +7,7 @@
 // top key of a bar mixes the two). Plain C++, no Qt.
 #pragma once
 
-#include "keyboard.h"
+#include "board.h"
 
 #include <array>
 #include <cstdint>

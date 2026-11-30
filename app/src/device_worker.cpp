@@ -10,7 +10,7 @@ namespace {
 
 class HidrawSession : public Session {
 public:
-    akko::Transport &transport() override { return connection_.transport(); }
+    akko::Board &board() override { return connection_.board(); }
     std::string path() const override { return connection_.path(); }
 
 private:
@@ -77,7 +77,7 @@ bool DeviceWorker::streamSlice(const MuralSource &source, unsigned generation)
 {
     try {
         const auto session = sessions_();
-        akko::Keyboard kb(session->transport());
+        akko::Board &kb = session->board();
         const auto end = std::chrono::steady_clock::now() + kMuralSlice;
         bool first = true;  // a new session starts from the current colours, not from dark
         kb.streamMural(
@@ -122,7 +122,7 @@ void DeviceWorker::loop()
         Snapshot &s = state_;
         try {
             const auto session = sessions_();
-            akko::Keyboard kb(session->transport());
+            akko::Board &kb = session->board();
             if (keymapStale)
                 s.keymapProfile = s.travelProfile = s.advancedProfile = s.colorsProfile = s.macrosProfile = -1;
             s.restarting = false;
@@ -142,6 +142,7 @@ void DeviceWorker::loop()
             s.profile = kb.profile();
             s.profileCount = kb.profileCount();
             s.firmware = kb.firmwareVersion();
+            s.model = &kb.model();
             s.path = session->path();
             if (s.keymapProfile < 0 || s.profileNames.size() != std::size_t(s.profileCount)) {
                 s.profileNames.clear();
@@ -149,7 +150,7 @@ void DeviceWorker::loop()
                     s.profileNames.push_back(kb.profileName(p));
             }
             if (s.keymapProfile != s.profile) {
-                for (int layer = 0; layer < akko::kLayerCount; ++layer)
+                for (int layer = 0; layer < std::min(kb.model().layerCount(), akko::kLayerCount); ++layer)
                     s.keymap[layer] = kb.readLayer(layer);
                 s.keymapProfile = s.profile;
             }

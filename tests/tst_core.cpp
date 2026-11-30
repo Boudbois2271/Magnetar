@@ -2,7 +2,7 @@
 // Core library tests. No keyboard needed: the device is faked and sysfs is a temp tree.
 #include "device.h"
 #include "fake_transport.h"
-#include "keyboard.h"
+#include "bytech_board.h"
 #include "lights.h"
 #include "mural.h"
 #include "profile.h"
@@ -332,7 +332,7 @@ private slots:
     {
         FakeTransport t;
         t.respond = FakeKeyboard{};
-        Keyboard kb(t);
+        ByTechBoard kb(t);
         kb.transact(0x90, 0x00);
         QCOMPARE(t.written.size(), std::size_t(1));
         QCOMPARE(t.written[0].size(), kReportLen);
@@ -350,7 +350,7 @@ private slots:
             keyEvent[0] = 0x01;
             return std::vector<Bytes>{keyEvent, reply(0x84, 0x01), reply(0x90, 0x00, {0x02})};
         };
-        Keyboard kb(t);
+        ByTechBoard kb(t);
         QCOMPARE(kb.profile(), 2);
         QCOMPARE(t.written.size(), std::size_t(1));
     }
@@ -362,7 +362,7 @@ private slots:
         t.respond = [&](const Bytes &) {
             return ++calls < 3 ? std::vector<Bytes>{} : std::vector<Bytes>{reply(0x90, 0x00, {0x01})};
         };
-        Keyboard kb(t);
+        ByTechBoard kb(t);
         QCOMPARE(kb.profile(), 1);
         QCOMPARE(t.written.size(), std::size_t(3));
         QCOMPARE(t.drains, 3);  // stale input is dropped before every attempt
@@ -371,7 +371,7 @@ private slots:
     void transactGivesUpAfterRetries()
     {
         FakeTransport t;  // never answers
-        Keyboard kb(t);
+        ByTechBoard kb(t);
         try {
             kb.transact(0x90, 0x00);
             QFAIL("expected an error");
@@ -388,7 +388,7 @@ private slots:
         FakeKeyboard fake;
         fake.profile = 1;
         t.respond = std::ref(fake);
-        Keyboard kb(t);
+        ByTechBoard kb(t);
         QCOMPARE(kb.profile(), 1);
         kb.setProfile(2);
         QCOMPARE(fake.profile, std::uint8_t(2));
@@ -402,7 +402,7 @@ private slots:
         const auto f = [](const char *name) { return fixtureSection("vendor-profile-names.txt", name).at(0); };
         FakeTransport t;
         replay(t, {f("gaming-write"), f("gaming-read-answer")});
-        Keyboard kb(t);
+        ByTechBoard kb(t);
         QCOMPARE(kb.setProfileName(1, "Gaming"), std::optional<std::string>("Gaming"));
         QCOMPARE(sent(t, 0), f("gaming-write"));
         QCOMPARE(sent(t, 1), f("gaming-read"));
@@ -410,7 +410,7 @@ private slots:
         FakeTransport t2;
         FakeKeyboard fake;
         t2.respond = std::ref(fake);
-        Keyboard kb2(t2);
+        ByTechBoard kb2(t2);
         QCOMPARE(kb2.profileName(0), std::nullopt);  // stock: all ff
         kb2.setProfileName(1, "Onboard Profile 2");
         QCOMPARE(sent(t2, 1), f("back-write"));
@@ -427,14 +427,14 @@ private slots:
         FakeTransport t;
         FakeKeyboard fake;
         t.respond = std::ref(fake);
-        Keyboard kb(t);
+        ByTechBoard kb(t);
         for (const std::string bad : {std::string(), std::string(kMaxProfileName + 1, 'x'), std::string("Caf\xc3\xa9"),
                                       std::string("tab\there")}) {
-            QVERIFY(!profileNameProblem(bad).empty());
+            QVERIFY(!profileNameProblem(bad, kMaxProfileName).empty());
             QVERIFY_THROWS_EXCEPTION(Error, kb.setProfileName(0, bad));
         }
         QVERIFY(t.written.empty());
-        QVERIFY(profileNameProblem("Gaming 2 ~!").empty());
+        QVERIFY(profileNameProblem("Gaming 2 ~!", kMaxProfileName).empty());
 
         fake.ignoreProfileNameWrites = true;
         QVERIFY_THROWS_EXCEPTION(Error, kb.setProfileName(0, "Gaming"));
@@ -447,11 +447,11 @@ private slots:
             FakeKeyboard fake;
             fake.profileCount = static_cast<std::uint8_t>(reported);
             t.respond = std::ref(fake);
-            Keyboard kb(t);
+            ByTechBoard kb(t);
             QCOMPARE(kb.profileCount(), expected);
         }
         FakeTransport silent;
-        Keyboard kb(silent);
+        ByTechBoard kb(silent);
         QCOMPARE(kb.profileCount(), 3);  // no answer to 82 0f is not an error
     }
 
@@ -460,7 +460,7 @@ private slots:
         FakeTransport t;
         FakeKeyboard fake;
         t.respond = std::ref(fake);
-        Keyboard kb(t);
+        ByTechBoard kb(t);
         Lighting l = kb.lighting();
         QCOMPARE(l[Lighting::Brightness], std::uint8_t(20));
         QVERIFY(!l.rainbow());
@@ -478,7 +478,7 @@ private slots:
         FakeTransport t;
         FakeKeyboard fake;
         t.respond = std::ref(fake);
-        Keyboard kb(t);
+        ByTechBoard kb(t);
         kb.setEffect(0x13);
         const Frame f = buildFrame(0x04, 0x02, Bytes{0x13});
         QVERIFY(std::equal(f.begin(), f.end(), t.written.back().begin() + 1));
@@ -489,7 +489,7 @@ private slots:
     {
         FakeTransport t;
         t.respond = FakeKeyboard{};
-        Keyboard kb(t);
+        ByTechBoard kb(t);
         QCOMPARE(kb.firmwareVersion(), std::uint16_t(0x0108));
         QCOMPARE(QString::fromStdString(formatFirmware(0x0108)), QString("v1.08"));
         QCOMPARE(QString::fromStdString(formatFirmware(0x0210)), QString("v2.10"));
@@ -573,7 +573,7 @@ private slots:
         FakeTransport t;
         FakeKeyboard board;
         t.respond = std::ref(board);
-        Keyboard kb(t);
+        ByTechBoard kb(t);
         for (std::size_t i = 0; i < ours.size(); ++i) {
             QVERIFY(kb.setKey(1, 0x62, ours[i]) == ours[i]);
             QCOMPARE(Bytes(t.written[2 * i].begin() + 1, t.written[2 * i].end()), vendor[i]);
@@ -590,7 +590,7 @@ private slots:
         FakeKeyboard board;
         board.keymap[1][0x62] = keyAction(0x04);
         t.respond = std::ref(board);
-        Keyboard kb(t);
+        ByTechBoard kb(t);
         const auto keys = kb.resetLayer(1);
 
         // akko-capture13.txt mark 14: 11 01 then the 10 packets of 83 01.
@@ -645,7 +645,7 @@ private slots:
     {
         FakeTransport t;
         t.respond = FakeKeyboard{};
-        Keyboard kb(t);
+        ByTechBoard kb(t);
         const auto keys = kb.readLayer(0);
         QCOMPARE(keys.size(), std::size_t(kKeyCount));
 
@@ -672,7 +672,7 @@ private slots:
                 r[0][7] = 0x7f;  // last packet names a key we didn't ask for
             return r;
         };
-        Keyboard kb(t);
+        ByTechBoard kb(t);
         QVERIFY_THROWS_EXCEPTION(Error, kb.readLayer(1));
         QVERIFY_THROWS_EXCEPTION(Error, kb.readLayer(3));
     }
@@ -682,7 +682,7 @@ private slots:
         FakeTransport t;
         FakeKeyboard board;
         t.respond = std::ref(board);
-        Keyboard kb(t);
+        ByTechBoard kb(t);
         const Action back = kb.setKey(2, 0x62, keyAction(0x04));
         QVERIFY(back == keyAction(0x04));
         QCOMPARE(t.written.size(), std::size_t(2));
@@ -699,7 +699,7 @@ private slots:
         FakeKeyboard board;
         board.ignoreKeyWrites = true;
         t.respond = std::ref(board);
-        Keyboard kb(t);
+        ByTechBoard kb(t);
         QVERIFY_THROWS_EXCEPTION(Error, kb.setKey(0, 0x62, keyAction(0x04)));
     }
 
@@ -711,7 +711,7 @@ private slots:
         board.base[0x15] = 1;
         board.base[0x17] = 3;
         t.respond = std::ref(board);
-        Keyboard kb(t);
+        ByTechBoard kb(t);
         const BaseFunctions b = kb.baseFunctions();
         QVERIFY(b.winKeyLock);
         QCOMPARE(b.pollingRate, std::uint8_t(3));
@@ -728,7 +728,7 @@ private slots:
         FakeTransport t;
         FakeKeyboard board;
         t.respond = std::ref(board);
-        Keyboard kb(t);
+        ByTechBoard kb(t);
         const auto vendor = loadFrames("vendor-frames.txt");
 
         QCOMPARE(kb.setBaseSetting(BaseSetting::WinKeyLock, 1), std::uint8_t(1));
@@ -747,7 +747,7 @@ private slots:
     {
         FakeTransport t;
         t.respond = FakeKeyboard{};
-        Keyboard kb(t);
+        ByTechBoard kb(t);
         QVERIFY_THROWS_EXCEPTION(Error, kb.setBaseSetting(BaseSetting::WinKeyLock, 2));
         QVERIFY_THROWS_EXCEPTION(Error, kb.setBaseSetting(BaseSetting::PollingRate, 7));
         QVERIFY(t.written.empty());
@@ -759,7 +759,7 @@ private slots:
         FakeKeyboard board;
         board.ignoreBaseWrites = true;
         t.respond = std::ref(board);
-        Keyboard kb(t);
+        ByTechBoard kb(t);
         QVERIFY_THROWS_EXCEPTION(Error, kb.setBaseSetting(BaseSetting::ComboOptimization, 0));
     }
 
@@ -780,7 +780,7 @@ private slots:
     {
         FakeTransport t;
         replay(t, calibrationFrames("read-reply"));
-        Keyboard kb(t);
+        ByTechBoard kb(t);
         const auto keys = kb.readCalibration();
         const auto request = calibrationFrames("read-request");
         QCOMPARE(t.written.size(), request.size());
@@ -809,7 +809,7 @@ private slots:
         for (const auto &f : calibrationFrames("samples"))
             board.calibrationReports.push_back(asReport(f));
         t.respond = std::ref(board);
-        Keyboard kb(t);
+        ByTechBoard kb(t);
         std::vector<CalibrationSample> seen;
         kb.calibrate([&] { return seen.size() < 2; },
                      [&](std::span<const CalibrationSample> s) { seen.insert(seen.end(), s.begin(), s.end()); });
@@ -898,7 +898,7 @@ private slots:
         FakeTransport t;
         FakeKeyboard board;
         t.respond = std::ref(board);
-        Keyboard kb(t);
+        ByTechBoard kb(t);
         int calls = 0;
         QElapsedTimer clock;
         clock.start();
@@ -928,7 +928,7 @@ private slots:
         FakeTransport t;
         FakeKeyboard board;
         t.respond = std::ref(board);
-        Keyboard kb(t);
+        ByTechBoard kb(t);
         kb.streamMural([] { return false; }, [](std::vector<KeyColor> &) { return true; });
         QVERIFY(t.written.empty());
     }
@@ -939,7 +939,7 @@ private slots:
         FakeKeyboard board;
         board.calibrationReports.push_back(asReport(calibrationFrames("samples")[0]));
         t.respond = std::ref(board);
-        Keyboard kb(t);
+        ByTechBoard kb(t);
         QVERIFY_THROWS_EXCEPTION(std::runtime_error,
                                  kb.calibrate([] { return true; },
                                               [](std::span<const CalibrationSample>) { throw std::runtime_error("x"); }));
@@ -951,7 +951,7 @@ private slots:
     {
         FakeTransport t;
         t.respond = FakeKeyboard{};
-        Keyboard kb(t);
+        ByTechBoard kb(t);
         const auto keys = kb.readTravel();
         QCOMPARE(keys.size(), std::size_t(kKeyCount));
 
@@ -974,7 +974,7 @@ private slots:
         FakeTransport t;
         FakeKeyboard board;
         t.respond = std::ref(board);
-        Keyboard kb(t);
+        ByTechBoard kb(t);
         auto keys = kb.readTravel();
         t.written.clear();
         for (auto &k : keys)
@@ -994,7 +994,7 @@ private slots:
         FakeTransport t;
         FakeKeyboard board;
         t.respond = std::ref(board);
-        Keyboard kb(t);
+        ByTechBoard kb(t);
         const std::uint16_t f12[] = {0x0d};
         KeyTravel k = kb.readTravel(f12)[0];
 
@@ -1030,7 +1030,7 @@ private slots:
         FakeTransport t;
         FakeKeyboard board;
         t.respond = std::ref(board);
-        Keyboard kb(t);
+        ByTechBoard kb(t);
         // 9 keys: a frame of 7, then a frame of 2, each a single packet.
         const std::uint16_t ids[] = {0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x0d};
         auto keys = kb.readTravel(ids);
@@ -1070,7 +1070,7 @@ private slots:
         const std::string s = set.toStdString();
         FakeTransport t;
         replay(t, macroFrames(s + "-read-answers"));
-        Keyboard kb(t);
+        ByTechBoard kb(t);
         const auto macros = kb.readMacros();
         const auto frames = macroFrames(s + "-read");
         QCOMPARE(t.written.size(), frames.size());
@@ -1095,12 +1095,12 @@ private slots:
         const std::string s = set.toStdString();
         FakeTransport rt;
         replay(rt, macroFrames(s + "-read-answers"));
-        const auto macros = Keyboard(rt).readMacros();
+        const auto macros = ByTechBoard(rt).readMacros();
 
         FakeTransport t;
         FakeKeyboard board;
         t.respond = std::ref(board);
-        Keyboard kb(t);
+        ByTechBoard kb(t);
         QVERIFY(kb.writeMacros(macros) == macros);
         const auto frames = macroFrames(s + "-write");
         for (std::size_t i = 0; i < frames.size(); ++i)
@@ -1112,7 +1112,7 @@ private slots:
     {
         FakeTransport t;
         replay(t, macroFrames("three-read-answers"));
-        const auto m = Keyboard(t).readMacros();
+        const auto m = ByTechBoard(t).readMacros();
         QCOMPARE(m.size(), std::size_t(3));
         QCOMPARE(m[1].name, std::string("ab"));
         const std::vector<MacroStep> ab{{true, 50, 0x04}, {false, 50, 0x04}, {true, 50, 0x05}, {false, 1, 0x05}};
@@ -1127,7 +1127,7 @@ private slots:
         // akko-capture12.txt mark 8: a modifier step is dir 10 (down) / 90 (up), plain keys 00 / 80.
         FakeTransport t;
         replay(t, macroFrames("mods-read-answers"));
-        const auto m = Keyboard(t).readMacros();
+        const auto m = ByTechBoard(t).readMacros();
         QCOMPARE(m.size(), std::size_t(2));
         QCOMPARE(m[0].name, std::string("sh"));
         const std::vector<MacroStep> sh{{true, 50, 0xe1}, {true, 50, 0x04}, {false, 50, 0x04}, {false, 1, 0xe1}};
@@ -1143,7 +1143,7 @@ private slots:
         FakeKeyboard board;
         board.macros = {0x04, 0x00, 0x03, 0x00, 0x02, 0x61, 0x62};
         t.respond = std::ref(board);
-        Keyboard kb(t);
+        ByTechBoard kb(t);
         QVERIFY(kb.writeMacros({}).empty());
         QCOMPARE(sent(t, 0), macroFrames("empty-write")[0]);
         QCOMPARE(sent(t, 1), macroFrames("empty-read")[0]);
@@ -1169,7 +1169,7 @@ private slots:
         FakeTransport t;
         FakeKeyboard board;
         t.respond = std::ref(board);
-        Keyboard kb(t);
+        ByTechBoard kb(t);
         const Macro m{"xy", {{true, 50, 0x1b}, {false, 300, 0x1b}}};
         const auto back = kb.writeMacros(std::span(&m, 1));
         QCOMPARE(back.at(0).steps.back().delayMs, std::uint16_t(1));
@@ -1197,7 +1197,7 @@ private slots:
         FakeTransport t;
         FakeKeyboard board;
         t.respond = std::ref(board);
-        Keyboard kb(t);
+        ByTechBoard kb(t);
         QVERIFY_THROWS_EXCEPTION(Error, kb.writeMacros(std::span(&m, 1)));
         QVERIFY(t.written.empty());
     }
@@ -1208,7 +1208,7 @@ private slots:
         FakeKeyboard board;
         board.ignoreMacroWrites = true;
         t.respond = std::ref(board);
-        Keyboard kb(t);
+        ByTechBoard kb(t);
         const Macro m{"ab", {{true, 50, 4}, {false, 1, 4}}};
         QVERIFY_THROWS_EXCEPTION(Error, kb.writeMacros(std::span(&m, 1)));
     }
@@ -1222,7 +1222,7 @@ private slots:
         FakeTransport t;
         FakeKeyboard board;
         t.respond = std::ref(board);
-        Keyboard kb(t);
+        ByTechBoard kb(t);
         QVERIFY(kb.writeMacros(ms) == ms);
         QVERIFY(kb.readMacros() == ms);
     }
@@ -1244,7 +1244,7 @@ private slots:
         const std::string s = set.toStdString();
         FakeTransport rt;
         replay(rt, longMacroFrames(s + "-read-answers"));
-        const auto macros = Keyboard(rt).readMacros();
+        const auto macros = ByTechBoard(rt).readMacros();
         const auto reads = longMacroFrames(s + "-read");
         QCOMPARE(rt.written.size(), reads.size());
         for (std::size_t i = 0; i < reads.size(); ++i)
@@ -1256,7 +1256,7 @@ private slots:
         FakeTransport t;
         FakeKeyboard board;
         t.respond = std::ref(board);
-        Keyboard kb(t);
+        ByTechBoard kb(t);
         QVERIFY(kb.writeMacros(macros) == macros);
         const auto writes = longMacroFrames(s + "-write");
         for (std::size_t i = 0; i < writes.size(); ++i)
@@ -1271,7 +1271,7 @@ private slots:
         // akko-capture13.txt mark 7: "ms" = one recorded left click.
         FakeTransport t;
         replay(t, longMacroFrames("mouse-read-answers"));
-        const auto m = Keyboard(t).readMacros();
+        const auto m = ByTechBoard(t).readMacros();
         const auto frames = longMacroFrames("mouse-read");
         QCOMPARE(t.written.size(), frames.size());
         for (std::size_t i = 0; i < frames.size(); ++i)
@@ -1283,7 +1283,7 @@ private slots:
         FakeTransport wt;
         FakeKeyboard board;
         wt.respond = std::ref(board);
-        Keyboard kb(wt);
+        ByTechBoard kb(wt);
         QVERIFY(kb.writeMacros(m) == m);
         QCOMPARE(sent(wt, 0), longMacroFrames("mouse-write")[0]);
         // A mouse step needs a button.
@@ -1320,7 +1320,7 @@ private slots:
         FakeTransport wt;
         FakeKeyboard board;
         wt.respond = std::ref(board);
-        QVERIFY(Keyboard(wt).writeMacros(list) == list);
+        QVERIFY(ByTechBoard(wt).writeMacros(list) == list);
     }
 
     void unknownStepKindsAreKept()
@@ -1362,7 +1362,7 @@ private slots:
         FakeTransport t;
         FakeKeyboard board;
         t.respond = std::ref(board);
-        Keyboard kb(t);
+        ByTechBoard kb(t);
         const std::vector<Macro> ms{{"aa", {{true, 50, 4}, {false, 1, 4}}},
                                     {"bb", {{true, 50, 5}, {false, 1, 5}}},
                                     {"cc", {{true, 50, 6}, {false, 1, 6}}}};
@@ -1403,7 +1403,7 @@ private slots:
             ++n;
             return std::vector<Bytes>{r};
         };
-        Keyboard kb(t);
+        ByTechBoard kb(t);
         const auto colors = kb.readColors();
         const auto frames = colorFrames("read-all");
         QCOMPARE(t.written.size(), frames.size());
@@ -1424,7 +1424,7 @@ private slots:
         FakeTransport t;
         FakeKeyboard board;
         t.respond = std::ref(board);
-        Keyboard kb(t);
+        ByTechBoard kb(t);
         const std::array<std::uint8_t, 3> red{0xff, 0x00, 0x00};
         // The vendor app's batches as the selection grew: Esc, F1-F4, F5-F12, then two more keys.
         const std::vector<std::vector<std::uint16_t>> batches{
@@ -1447,7 +1447,7 @@ private slots:
         FakeTransport t;
         FakeKeyboard board;
         t.respond = std::ref(board);
-        Keyboard kb(t);
+        ByTechBoard kb(t);
         std::vector<KeyColor> keys;
         for (auto id : keyReadOrder())
             keys.push_back({id, {0x12, 0x34, 0x56}});
@@ -1468,7 +1468,7 @@ private slots:
         FakeKeyboard board;
         board.ignoreColorWrites = true;
         t.respond = std::ref(board);
-        Keyboard kb(t);
+        ByTechBoard kb(t);
         const KeyColor k{0x0d, {0xff, 0x00, 0x00}};
         QVERIFY_THROWS_EXCEPTION(Error, kb.setColors(std::span(&k, 1)));
     }
@@ -1477,7 +1477,7 @@ private slots:
     {
         FakeTransport t;
         t.respond = FakeKeyboard{};
-        Keyboard kb(t);
+        ByTechBoard kb(t);
         KeyTravel k;
         k.key = 0x0d;
         k.actuation = 120;
@@ -1501,7 +1501,7 @@ private slots:
         FakeKeyboard board;
         board.ignoreTravelWrites = true;
         t.respond = std::ref(board);
-        Keyboard kb(t);
+        ByTechBoard kb(t);
         const std::uint16_t f12[] = {0x0d};
         KeyTravel k = kb.readTravel(f12)[0];
         k.actuation = 84;
@@ -1614,7 +1614,7 @@ private slots:
         FakeTransport t;
         FakeKeyboard board;
         t.respond = std::ref(board);
-        Keyboard kb(t);
+        ByTechBoard kb(t);
         const auto frames = advancedFrames("mt-p");
         const AdvancedKey mt = advancedOf(frames[0]);
         const auto after = kb.setAdvanced(mt);
@@ -1634,7 +1634,7 @@ private slots:
         FakeTransport t;
         FakeKeyboard board;
         t.respond = std::ref(board);
-        Keyboard kb(t);
+        ByTechBoard kb(t);
         kb.setAdvanced(advancedOf(advancedFrames("mpt-a", true)[0]));
         t.written.clear();
         const auto writes = advancedFrames("mpt-abc", true);  // clear, then the new record
@@ -1652,7 +1652,7 @@ private slots:
         FakeTransport t;
         FakeKeyboard board;
         t.respond = std::ref(board);
-        Keyboard kb(t);
+        ByTechBoard kb(t);
         const auto after = kb.setAdvanced(advancedOf(advancedFrames("socd-ad-last", true)[0]));
         QCOMPARE(after.size(), std::size_t(1));  // one record for the pair
         QCOMPARE(board.advanced.size(), std::size_t(2));
@@ -1680,7 +1680,7 @@ private slots:
         FakeTransport t;
         FakeKeyboard board;
         t.respond = std::ref(board);
-        Keyboard kb(t);
+        ByTechBoard kb(t);
         // P already has a Release: it is cleared before the batch is written.
         AdvancedKey end = makeAdvanced(AdvancedType::Release, 0x26);
         end.action = keyAction(0x22);
@@ -1729,7 +1729,7 @@ private slots:
     {
         FakeTransport t;
         t.respond = FakeKeyboard{};
-        Keyboard kb(t);
+        ByTechBoard kb(t);
         AdvancedKey tgl = makeAdvanced(AdvancedType::Toggle, 0x31);
         tgl.action = keyAction(0x0e);
         tgl.holdMs = 1001;
@@ -1780,7 +1780,7 @@ private slots:
         FakeTransport t;
         FakeKeyboard board;
         t.respond = std::ref(board);
-        Keyboard kb(t);
+        ByTechBoard kb(t);
         const std::uint16_t f12[] = {0x0d};
         KeyTravel k = kb.readTravel(f12)[0];
         auto u16 = [](const Bytes &f, int i) { return std::uint16_t(f[i] << 8 | f[i + 1]); };
@@ -1815,7 +1815,7 @@ private slots:
         FakeKeyboard board;
         board.ignoreAdvancedWrites = true;
         t.respond = std::ref(board);
-        Keyboard kb(t);
+        ByTechBoard kb(t);
         QVERIFY_THROWS_EXCEPTION(Error, kb.setAdvanced(advancedOf(advancedFrames("end-4", true)[0])));
     }
 
@@ -1825,7 +1825,7 @@ private slots:
         // for packets 1-3 of 4 and got the rest. Zeros and IDs that aren't keys are skipped.
         FakeTransport t;
         replay(t, fixtureSection("vendor-advanced.txt", "list-216-in"));
-        Keyboard kb(t);
+        ByTechBoard kb(t);
         auto ids = kb.advancedKeyList();
         const auto out = fixtureSection("vendor-advanced.txt", "list-216-out");
         QCOMPARE(t.written.size(), out.size());
@@ -1845,7 +1845,7 @@ private slots:
         FakeKeyboard board;
         t.respond = std::ref(board);
         const auto want = fillPast28(board);
-        Keyboard kb(t);
+        ByTechBoard kb(t);
 
         QVERIFY(sameIds(kb.advancedKeyList(), board));
         QCOMPARE(t.written.size(), std::size_t(2));
@@ -1878,7 +1878,7 @@ private slots:
         board.listPacketsRepeat = true;
         t.respond = std::ref(board);
         const auto want = fillPast28(board);
-        Keyboard kb(t);
+        ByTechBoard kb(t);
 
         QVERIFY(sameIds(kb.advancedKeyList(), board));
         QCOMPARE(t.written.size(), std::size_t(2 + keyReadOrder().size() - 28));
@@ -1903,7 +1903,7 @@ private slots:
                 out[0][6] += 2;
             return out;
         };
-        Keyboard kb(t);
+        ByTechBoard kb(t);
         QVERIFY_THROWS_EXCEPTION(Error, kb.advancedKeyList());
         QVERIFY_THROWS_EXCEPTION(Error, kb.readAdvancedKeys());
     }
@@ -1972,6 +1972,247 @@ private slots:
         QVERIFY_THROWS_EXCEPTION(Error, findHidraw((dir.path() + "/missing").toStdString()));
     }
 
+    // ---- several boards: registry, discovery, selection --------------------
+    void modelRegistry()
+    {
+        const auto all = models();
+        QVERIFY(all.size() >= 2);
+        for (std::size_t i = 0; i < all.size(); ++i) {
+            const Model &m = all[i];
+            QVERIFY(!m.id.empty() && !m.name.empty());
+            QCOMPARE(findModel(m.id), &m);
+            QCOMPARE(findModel(m.vendorId, m.productId), &m);
+            for (std::size_t j = i + 1; j < all.size(); ++j)
+                QVERIFY(all[j].id != m.id && (all[j].vendorId != m.vendorId || all[j].productId != m.productId));
+            QVERIFY(!m.configDescriptor.empty() && !m.layerNames.empty() && !m.effects.empty());
+            QVERIFY(m.profileCountFallback >= 1 && m.profileCountFallback <= m.maxProfiles);
+            QVERIFY(m.customEffect < 0 || m.effect(m.customEffect));
+            std::set<int> ids;
+            for (const auto &e : m.effects)
+                QVERIFY(ids.insert(e.id).second && !e.name.empty());
+            for (int code = 0; code < int(m.pollingRates.size()); ++code)
+                QCOMPARE(m.pollingRateCode(m.pollingRateHz(code)), code);
+        }
+        QCOMPARE(findModel("nope"), nullptr);
+        QCOMPARE(findModel(0x3151, 0x502A), nullptr);  // the RongYuan bootloader, never a keyboard
+
+        // v2 holds exactly what the BY Tech code has always used.
+        const Model &v2 = *findModel(kModelTac75heV2);
+        QCOMPARE(QString::fromStdString(v2.name), QString("Akko TAC75 HE v2"));
+        QCOMPARE(v2.vendorId, std::uint16_t(0x38EE));
+        QCOMPARE(v2.productId, std::uint16_t(0x0016));
+        QCOMPARE(v2.transport, TransportKind::Reports);
+        QCOMPARE(v2.consumerReportId, kConsumerReportId);
+        QCOMPARE(v2.layerCount(), kLayerCount);
+        QCOMPARE(v2.keyCount, kKeyCount);
+        QCOMPARE(v2.maxBrightness, kMaxBrightness);
+        QCOMPARE(v2.maxSpeed, kMaxSpeed);
+        QCOMPARE(v2.customEffect, kEffectCustom);
+        QCOMPARE(int(v2.effects.size()), kEffectCustom + 1);
+        QCOMPARE(v2.maxProfileName, kMaxProfileName);
+        QCOMPARE(v2.profileCountFallback, 3);
+        for (int code = -1; code < 8; ++code)
+            QCOMPARE(v2.pollingRateHz(code), pollingRateHz(code));
+        QVERIFY(v2.has(BaseSetting::WinKeyLock) && v2.has(AdvancedType::Release) && v2.has(ActionKind::Lighting));
+        QVERIFY(v2.mural && v2.calibration && v2.layerReset && v2.macros && v2.perKeyColors && !v2.provisional);
+        QVERIFY(v2.open);
+
+        const Model &v1 = *findModel(kModelTac75heV1);
+        QCOMPARE(QString::fromStdString(v1.name), QString("Akko TAC75 HE v1"));
+        QCOMPARE(v1.vendorId, std::uint16_t(0x3151));
+        QCOMPARE(v1.productId, std::uint16_t(0x502D));
+        QCOMPARE(v1.transport, TransportKind::Feature);
+        QCOMPARE(v1.configReportId, std::uint8_t(0));
+        QCOMPARE(v1.consumerReportId, std::uint8_t(0x03));
+        QCOMPARE(v1.visualiserBands, 16);
+        QVERIFY(v1.provisional && !v1.profileNames() && !v1.mural);
+        QCOMPARE(&all[0], &v2);  // automatic selection prefers today's board
+    }
+
+    void openBoardPerModel()
+    {
+        FakeKeyboard fake;
+        fake.profile = 1;
+        FakeTransport t;
+        t.respond = std::ref(fake);
+        const auto board = openBoard(*findModel(kModelTac75heV2), t);
+        QVERIFY(dynamic_cast<ByTechBoard *>(board.get()));
+        QCOMPARE(QString::fromStdString(board->model().id), QString("tac75he-v2"));
+        QCOMPARE(board->profile(), 1);
+
+        FakeFeatureTransport ft;
+        try {
+            openBoard(*findModel(kModelTac75heV1), ft);
+            QFAIL("expected an error");
+        } catch (const Error &e) {
+            QCOMPARE(QString(e.what()), QString("Akko TAC75 HE v1 is not supported yet"));
+        }
+        QVERIFY(ft.sent.empty());
+    }
+
+    // Both revisions plugged in at once, with their real report descriptors (the v1's read from
+    // sysfs on our board, akko-protocol-3151.md), plus the v1's bootloader and another device.
+    void findBoardsFindsEveryModel()
+    {
+        QTemporaryDir dir;
+        const QString root = dir.path();
+        const QByteArray v1 = "DRIVER=hid-generic\nHID_ID=0003:00003151:0000502D\nHID_NAME=       Akko Keyboard\n"
+                              "HID_PHYS=usb-0000:04:00.3-2/input";
+        const QByteArray v2 = "DRIVER=hid-generic\nHID_ID=0003:000038EE:00000016\nHID_NAME=TAC75 HE\n"
+                              "HID_PHYS=usb-0000:04:00.3-1/input";
+        const QByteArray v1Config = QByteArray::fromHex("06ffff0902a10109021580257f95407508b102c0");
+        const QByteArray v1Consumer =
+            QByteArray::fromHex("050c0901a101850319002a3c031500263c03950175108100c005010980a1018502");
+        addHidraw(root, "hidraw0", v1 + "0\n", kKeyboardRdesc);
+        addHidraw(root, "hidraw1", v1 + "1\n", v1Consumer + QByteArray::fromHex("06ffff0901a1018505"));
+        addHidraw(root, "hidraw2", v1 + "2\n", v1Config);
+        addHidraw(root, "hidraw3", "HID_ID=0003:00003151:0000502A\nHID_PHYS=usb-0000:04:00.3-3/input2\n", v1Config);
+        addHidraw(root, "hidraw4", "HID_ID=0018:0000048D:00008353\nHID_PHYS=i2c-ITE8353:00\n", kVendorRdesc);
+        addHidraw(root, "hidraw5", v2 + "0\n", kKeyboardRdesc);
+        addHidraw(root, "hidraw6", v2 + "1\n", QByteArray::fromHex("050c0901a1018504"));
+        addHidraw(root, "hidraw7", v2 + "2\n", kVendorRdesc);
+
+        const auto boards = findBoards(root.toStdString());
+        QCOMPARE(boards.size(), std::size_t(2));
+        QCOMPARE(QString::fromStdString(boards[0].model->id), QString("tac75he-v2"));  // registry order
+        QCOMPARE(QString::fromStdString(boards[0].configNode), QString("/dev/hidraw7"));
+        QCOMPARE(QString::fromStdString(boards[0].consumerNode), QString("/dev/hidraw6"));
+        QCOMPARE(QString::fromStdString(boards[0].identity), QString("usb-0000:04:00.3-1"));
+        QCOMPARE(QString::fromStdString(boards[1].model->id), QString("tac75he-v1"));
+        QCOMPARE(QString::fromStdString(boards[1].configNode), QString("/dev/hidraw2"));
+        QCOMPARE(QString::fromStdString(boards[1].consumerNode), QString("/dev/hidraw1"));
+        QCOMPARE(QString::fromStdString(boards[1].identity), QString("usb-0000:04:00.3-2"));
+        // The v2-only helpers still find the v2's nodes.
+        QCOMPARE(QString::fromStdString(findHidraw(root.toStdString())), QString("/dev/hidraw7"));
+        QCOMPARE(QString::fromStdString(findConsumerHidraw(root.toStdString())), QString("/dev/hidraw6"));
+    }
+
+    void findBoardsGroupsAndOrdersNodes()
+    {
+        QTemporaryDir dir;
+        const QString root = dir.path();
+        const QByteArray v1 = "HID_ID=0003:00003151:0000502D\nHID_PHYS=usb-0000:00:14.0-";
+        const QByteArray v1Config = QByteArray::fromHex("06ffff0902a101");
+        // Two v1 boards: ports 9 and 4, nodes listed in name order (hidraw10 before hidraw2).
+        addHidraw(root, "hidraw10", v1 + "9/input2\n", v1Config);
+        addHidraw(root, "hidraw2", v1 + "4/input2\n", v1Config);
+        addHidraw(root, "hidraw3", v1 + "4/input1\n", QByteArray::fromHex("050c0901a1018503"));
+        // The v1's config signature somewhere other than the start isn't its config node.
+        addHidraw(root, "hidraw4", v1 + "7/input1\n", QByteArray::fromHex("050c0901a10106ffff0902a101"));
+        // A v2 without HID_PHYS: known by its node, and its consumer node can't be matched to it.
+        addHidraw(root, "hidraw5", kAkkoUevent, kVendorRdesc);
+        addHidraw(root, "hidraw6", kAkkoUevent, QByteArray::fromHex("050c0901a1018504"));
+
+        const auto boards = findBoards(root.toStdString());
+        QCOMPARE(boards.size(), std::size_t(3));
+        QCOMPARE(QString::fromStdString(boards[0].identity), QString("/dev/hidraw5"));
+        QCOMPARE(QString::fromStdString(boards[0].consumerNode), QString());
+        QCOMPARE(QString::fromStdString(boards[1].identity), QString("usb-0000:00:14.0-4"));
+        QCOMPARE(QString::fromStdString(boards[1].configNode), QString("/dev/hidraw2"));
+        QCOMPARE(QString::fromStdString(boards[1].consumerNode), QString("/dev/hidraw3"));
+        QCOMPARE(QString::fromStdString(boards[2].identity), QString("usb-0000:00:14.0-9"));
+        QCOMPARE(QString::fromStdString(boards[2].configNode), QString("/dev/hidraw10"));
+        QCOMPARE(findBoards(root.toStdString()), boards);  // stable
+
+        QVERIFY(findBoards((root + "/missing").toStdString()).empty());
+    }
+
+    void chooseBoardRules()
+    {
+        const Model *v1 = findModel(kModelTac75heV1), *v2 = findModel(kModelTac75heV2);
+        const std::vector<FoundBoard> boards{{v2, "/dev/hidraw7", "/dev/hidraw6", "usb-a-1"},
+                                             {v1, "/dev/hidraw2", "/dev/hidraw1", "usb-a-2"},
+                                             {v1, "/dev/hidraw9", "", "usb-a-3"}};
+        QCOMPARE(chooseBoard(boards), &boards[0]);                // automatic: the first
+        QCOMPARE(chooseBoard(boards, ""), &boards[0]);
+        QCOMPARE(chooseBoard(boards, "tac75he-v1"), &boards[1]);  // by model: its first board
+        QCOMPARE(chooseBoard(boards, "usb-a-3"), &boards[2]);     // by identity
+        QCOMPARE(chooseBoard(boards, "tac75he-v9"), &boards[0]);  // not plugged in: automatic
+        QCOMPARE(chooseBoard(std::span(boards).subspan(1), "tac75he-v2"), &boards[1]);
+        QCOMPARE(chooseBoard({}, "tac75he-v2"), nullptr);
+        QCOMPARE(chooseBoard({}), nullptr);
+
+        QTemporaryDir dir;
+        addHidraw(dir.path(), "hidraw0", kAkkoUevent, kKeyboardRdesc);
+        try {
+            findBoard({}, dir.path().toStdString());
+            QFAIL("expected an error");
+        } catch (const Error &e) {
+            QCOMPARE(QString(e.what()), QString("keyboard not found (is it plugged in?)"));
+        }
+        addHidraw(dir.path(), "hidraw1", kAkkoUevent, kVendorRdesc);
+        const FoundBoard b = findBoard("tac75he-v1", dir.path().toStdString());
+        QCOMPARE(b.model, v2);
+        QCOMPARE(QString::fromStdString(b.configNode), QString("/dev/hidraw1"));
+    }
+
+    void consumerReportIds()
+    {
+        const std::uint8_t v1[] = {0x03, 0x0a, 0x00}, v2[] = {0x04, 0x0a, 0x00};
+        QCOMPARE(consumerUsage(v1, 0x03), std::optional<std::uint16_t>(0x0a));
+        QCOMPARE(consumerUsage(v1), std::nullopt);
+        QCOMPARE(consumerUsage(v2, findModel(kModelTac75heV2)->consumerReportId), std::optional<std::uint16_t>(0x0a));
+    }
+
+    // ---- feature-report transport ----------------------------------------
+    void featureTransactPadsAndMatches()
+    {
+        FakeFeatureTransport t;
+        t.staleReads = 1;  // the first read after each request still holds the previous answer
+        t.respond = [](std::uint8_t, const Bytes &req) {
+            Bytes answer(64, 0);
+            answer[0] = req[0];
+            answer[1] = 0xaa;
+            return std::vector<Bytes>{answer};
+        };
+        const auto isAnswerTo = [](std::uint8_t cmd) {
+            return [cmd](std::span<const std::uint8_t> a) { return a[0] == cmd; };
+        };
+        const std::uint8_t first[] = {0x80}, second[] = {0x84, 0x01};
+        auto a = featureTransact(t, 0, first, 64, isAnswerTo(0x80), "80", 0, 3, 0);
+        QCOMPARE(a.size(), std::size_t(64));
+        QCOMPARE(a[0], std::uint8_t(0x80));
+        QCOMPARE(t.sent.size(), std::size_t(1));
+        QCOMPARE(t.sent[0].first, std::uint8_t(0));         // report ID 0: none on the wire
+        QCOMPARE(t.sent[0].second.size(), std::size_t(64));  // padded with zeros
+        QCOMPARE(t.sent[0].second[0], std::uint8_t(0x80));
+        QVERIFY(std::all_of(t.sent[0].second.begin() + 1, t.sent[0].second.end(), [](auto b) { return b == 0; }));
+        QCOMPARE(t.gets, 2);  // the stale read, then the answer
+        a = featureTransact(t, 0, second, 64, isAnswerTo(0x84), "84", 0, 3, 0);
+        QCOMPARE(a[0], std::uint8_t(0x84));
+        QCOMPARE(t.gets, 4);  // the first read saw 80's answer again and was skipped
+    }
+
+    void featureTransactGivesUp()
+    {
+        FakeFeatureTransport t;  // never answers
+        const std::uint8_t req[] = {0x8f};
+        try {
+            featureTransact(t, 0, req, 64, [](std::span<const std::uint8_t> a) { return a[0] == 0x8f; },
+                            "8f", 0, 3, 2);
+            QFAIL("expected an error");
+        } catch (const Error &e) {
+            QCOMPARE(QString(e.what()), QString("no response to 8f"));
+        }
+        QCOMPARE(t.sent.size(), std::size_t(3));  // 1 + retries
+        QCOMPARE(t.gets, 9);                      // reads per request
+        const Bytes tooLong(65, 0);
+        QVERIFY_THROWS_EXCEPTION(Error, featureTransact(t, 0, tooLong, 64, [](auto) { return true; }, "x", 0, 1, 0));
+        QCOMPARE(t.sent.size(), std::size_t(3));  // nothing sent
+    }
+
+    void transportsWithoutFeatureReports()
+    {
+        FakeTransport t;  // the BY Tech fake: reports only
+        const std::uint8_t data[] = {0x80};
+        QVERIFY_THROWS_EXCEPTION(Error, t.setFeature(0, data));
+        QVERIFY_THROWS_EXCEPTION(Error, t.getFeature(0, 64));
+        // A node that isn't hidraw refuses the ioctls with an Error, not a crash.
+        HidrawTransport notHid("/dev/null");
+        QVERIFY_THROWS_EXCEPTION(Error, notHid.setFeature(0, data));
+        QVERIFY_THROWS_EXCEPTION(Error, notHid.getFeature(0, 64));
+    }
+
     // ---- profile backup --------------------------------------------------
     // A profile read from one board and restored to a factory one: the writes go in
     // planRestore's order, only where the boards differ, and the board ends up the same.
@@ -1980,14 +2221,14 @@ private slots:
         FakeKeyboard source;
         FakeTransport st;
         st.respond = std::ref(source);
-        Keyboard skb(st);
+        ByTechBoard skb(st);
         makeDistinctProfile(skb);
         const ProfileData want = readProfile(skb, 0);
 
         FakeKeyboard target;
         FakeTransport t;
         t.respond = std::ref(target);
-        Keyboard kb(t);
+        ByTechBoard kb(t);
         AdvancedKey extra = makeAdvanced(AdvancedType::Release, 0x2d);  // the file doesn't have it
         extra.action = keyAction(0x06);
         kb.setAdvanced(extra);
@@ -2035,7 +2276,7 @@ private slots:
         FakeKeyboard board;
         FakeTransport t;
         t.respond = std::ref(board);
-        Keyboard kb(t);
+        ByTechBoard kb(t);
         const ProfileData now = readProfile(kb, 0);
         auto refused = [&](const ProfileData &want, const QString &why) {
             try {

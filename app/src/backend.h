@@ -4,6 +4,7 @@
 // from the board.
 #pragma once
 
+#include "bytech_board.h"  // the v2 limits the app still uses as constants
 #include "device_worker.h"
 #include "lights.h"
 

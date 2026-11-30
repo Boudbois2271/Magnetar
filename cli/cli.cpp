@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "cli.h"
+#include "bytech_board.h"
 #include "lights.h"
+#include "models.h"
 
 #include <algorithm>
 #include <cctype>
@@ -86,7 +88,7 @@ std::string lower(std::string s)
     return s;
 }
 
-std::string statusJson(Keyboard &kb, const std::string &stateFile)
+std::string statusJson(Board &kb, const std::string &stateFile)
 {
     // Same reads, in the same order, as the Python tool.
     const Lighting l = kb.lighting();
@@ -98,8 +100,8 @@ std::string statusJson(Keyboard &kb, const std::string &stateFile)
                   "\"rainbow\": %s, \"color\": \"#%02x%02x%02x\", \"brightness\": %d, "
                   "\"maxBrightness\": %d, \"on\": %s, \"lastBrightness\": %d}\n",
                   profile, count, l[Lighting::Effect], l.rainbow() ? "true" : "false", l[Lighting::Red],
-                  l[Lighting::Green], l[Lighting::Blue], l[Lighting::Brightness], kMaxBrightness,
-                  l[Lighting::Brightness] > 0 ? "true" : "false", lastBrightnessOr(stateFile, kMaxBrightness));
+                  l[Lighting::Green], l[Lighting::Blue], l[Lighting::Brightness], kb.model().maxBrightness,
+                  l[Lighting::Brightness] > 0 ? "true" : "false", lastBrightnessOr(stateFile, kb.model().maxBrightness));
     return buf;
 }
 
@@ -241,7 +243,7 @@ std::string keyJson(std::uint16_t key, const Action &action, const Action &facto
            actionHex(factory) + "\"";
 }
 
-std::string runKey(Keyboard &kb, const Command &cmd)
+std::string runKey(Board &kb, const Command &cmd)
 {
     const int profile = kb.profile() + 1;
     const Action factory = factoryAction(cmd.layer, cmd.key);
@@ -262,7 +264,7 @@ std::string runKey(Keyboard &kb, const Command &cmd)
            kLayerNames[cmd.layer] + "\", " + keyJson(cmd.key, now, factory) + "}\n";
 }
 
-std::string runKeymap(Keyboard &kb, const Command &cmd)
+std::string runKeymap(Board &kb, const Command &cmd)
 {
     const int profile = kb.profile() + 1;
     const auto read = cmd.value == "reset" ? kb.resetLayer(cmd.layer) : kb.readLayer(cmd.layer);
@@ -321,7 +323,7 @@ Parsed parseSettings(Command cmd, const std::vector<std::string> &args)
     return {cmd, {}, 0};
 }
 
-std::string runSettings(Keyboard &kb, const Command &cmd)
+std::string runSettings(Board &kb, const Command &cmd)
 {
     // Read first: an unchanged setting is not written (a polling-rate write restarts the keyboard).
     BaseFunctions b = kb.baseFunctions();
@@ -331,7 +333,7 @@ std::string runSettings(Keyboard &kb, const Command &cmd)
                                      [&](const SettingName &s) { return cmd.value == s.name; });
         const BaseSetting s = it->setting;
         const std::uint8_t want =
-            static_cast<std::uint8_t>(s == BaseSetting::PollingRate ? pollingRateCode(cmd.number) : cmd.number);
+            static_cast<std::uint8_t>(s == BaseSetting::PollingRate ? kb.model().pollingRateCode(cmd.number) : cmd.number);
         const std::uint8_t now = s == BaseSetting::WinKeyLock          ? b.winKeyLock
                                  : s == BaseSetting::ComboOptimization ? b.comboOptimization
                                  : s == BaseSetting::AdaptiveCalibration ? b.adaptiveCalibration
@@ -356,7 +358,7 @@ std::string runSettings(Keyboard &kb, const Command &cmd)
     std::snprintf(buf, sizeof buf,
                   "{\"connected\": true, \"winKeyLock\": %s, \"pollingRate\": %d, \"comboOptimization\": %s, "
                   "\"adaptiveCalibration\": %s, \"restarting\": %s}\n",
-                  flag(b.winKeyLock), pollingRateHz(b.pollingRate), flag(b.comboOptimization),
+                  flag(b.winKeyLock), kb.model().pollingRateHz(b.pollingRate), flag(b.comboOptimization),
                   flag(b.adaptiveCalibration), flag(restarting));
     return buf;
 }
@@ -420,7 +422,7 @@ std::string logFileFor(const std::string &stateFile)
     return (fs::path(stateFile).parent_path() / "akkoctl.log").string();
 }
 
-std::string execute(Keyboard &kb, const Command &cmd, const std::string &stateFile)
+std::string execute(Board &kb, const Command &cmd, const std::string &stateFile)
 {
     switch (cmd.kind) {
     case Command::Status:
