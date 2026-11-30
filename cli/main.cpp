@@ -23,9 +23,8 @@ int main(int argc, char **argv)
     std::string result = "ok";
     int code = 0;
     try {
-        Connection connection;  // takes the session lock, then opens the keyboard
-        Keyboard kb(connection.transport());
-        std::fputs(cli::execute(kb, *parsed.command, stateFile).c_str(), stdout);
+        Connection connection;  // takes the session lock, then finds and opens the keyboard
+        std::fputs(cli::execute(connection.board(), *parsed.command, stateFile).c_str(), stdout);
     } catch (const std::exception &e) {
         // Any failure still prints one JSON line, so the widget always has something to parse.
         result = std::string("error: ") + e.what();

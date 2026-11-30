@@ -5,7 +5,7 @@
 // whose scope is unknown are left out.
 #pragma once
 
-#include "keyboard.h"
+#include "board.h"
 
 #include <array>
 #include <cstdint>
@@ -29,7 +29,7 @@ struct ProfileData {
 };
 
 // Reads everything above from the active profile; `profile` (0-based) only picks the name to read.
-ProfileData readProfile(Keyboard &kb, int profile);
+ProfileData readProfile(Board &kb, int profile);
 
 // One write of a restore, in the order applyRestore() sends them.
 struct RestoreStep {
@@ -65,9 +65,9 @@ struct RestoreStep {
 std::vector<RestoreStep> planRestore(const ProfileData &want, const ProfileData &now);
 
 // Sends the steps planned for `want` in order to the active profile; `profile` (0-based) is where
-// the name goes. Each write is read back by the Keyboard call that makes it and throws Error if the board
+// the name goes. Each write is read back by the Board call that makes it and throws Error if the board
 // didn't keep it, so a failure leaves the profile partly restored.
-void applyRestore(Keyboard &kb, int profile, const ProfileData &want, const std::vector<RestoreStep> &steps);
+void applyRestore(Board &kb, int profile, const ProfileData &want, const std::vector<RestoreStep> &steps);
 
 // True when the keymap action is a form seen written by the vendor app (akko-protocol.md,
 // Units): not system (07), profile (09), select-effect (08 09) or unknown forms.

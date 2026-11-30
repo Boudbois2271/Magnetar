@@ -3,7 +3,7 @@
 #pragma once
 
 #include "frame.h"
-#include "keyboard.h"
+#include "bytech_board.h"
 #include "keymap.h"
 #include "travel.h"
 #include "transport.h"
@@ -394,7 +394,7 @@ struct FakeKeyboard {
 // Gives the active profile something in every part a profile backup holds, all unlike the
 // factory profile: name, macros, a key on each layer, advanced keys (a SOCD pair too), travel,
 // key colours, Win Key Lock and lighting.
-inline void makeDistinctProfile(Keyboard &kb, int profile = 0)
+inline void makeDistinctProfile(Board &kb, int profile = 0)
 {
     kb.setProfileName(profile, "Backup test");
     Macro m{"ab", {{true, 50, 0x04}, {false, 50, 0x04}, {true, 50, 0x05}, {false, 1, 0x05}}};

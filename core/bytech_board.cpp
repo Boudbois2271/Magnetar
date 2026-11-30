@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include "keyboard.h"
+#include "bytech_board.h"
 
+#include "models.h"
 #include "mural.h"
 
 #include <algorithm>
@@ -10,13 +11,13 @@
 
 namespace akko {
 
-Frame Keyboard::transact(std::uint8_t cmd, std::uint8_t sub, std::span<const std::uint8_t> payload,
+Frame ByTechBoard::transact(std::uint8_t cmd, std::uint8_t sub, std::span<const std::uint8_t> payload,
                          int timeoutMs, int retries)
 {
     return transactPacket(cmd, sub, 1, 0, payload, timeoutMs, retries);
 }
 
-Frame Keyboard::transactPacket(std::uint8_t cmd, std::uint8_t sub, std::uint8_t packetCount,
+Frame ByTechBoard::transactPacket(std::uint8_t cmd, std::uint8_t sub, std::uint8_t packetCount,
                                std::uint8_t packetIndex, std::span<const std::uint8_t> payload, int timeoutMs,
                                int retries, std::uint8_t arg)
 {
@@ -48,12 +49,17 @@ Frame Keyboard::transactPacket(std::uint8_t cmd, std::uint8_t sub, std::uint8_t 
     throw Error("no response to command " + commandName(cmd, sub));
 }
 
-int Keyboard::profile()
+const Model &ByTechBoard::model() const
+{
+    return *findModel(kModelTac75heV2);
+}
+
+int ByTechBoard::profile()
 {
     return transact(0x90, 0x00)[kPayloadOffset];
 }
 
-int Keyboard::profileCount()
+int ByTechBoard::profileCount()
 {
     int n = 0;
     try {
@@ -61,16 +67,17 @@ int Keyboard::profileCount()
     } catch (const Error &) {
         n = 0;
     }
-    return (n >= 1 && n <= 8) ? n : 3;
+    const Model &m = model();
+    return (n >= 1 && n <= m.maxProfiles) ? n : m.profileCountFallback;
 }
 
-void Keyboard::setProfile(int index)
+void ByTechBoard::setProfile(int index)
 {
     const std::uint8_t p[] = {static_cast<std::uint8_t>(index)};
     transact(0x10, 0x00, p);
 }
 
-std::optional<std::string> Keyboard::profileName(int index)
+std::optional<std::string> ByTechBoard::profileName(int index)
 {
     const Frame r = transactPacket(0x9A, static_cast<std::uint8_t>(index), 1, 0);
     const std::size_t len = std::min<std::size_t>(r[5], kMaxPayload);
@@ -81,9 +88,9 @@ std::optional<std::string> Keyboard::profileName(int index)
     return std::string(first, first + static_cast<std::ptrdiff_t>(n));
 }
 
-std::optional<std::string> Keyboard::setProfileName(int index, std::string_view name)
+std::optional<std::string> ByTechBoard::setProfileName(int index, std::string_view name)
 {
-    if (auto p = profileNameProblem(name); !p.empty())
+    if (auto p = profileNameProblem(name, kMaxProfileName); !p.empty())
         throw Error(p);
     std::vector<std::uint8_t> p{static_cast<std::uint8_t>(name.size())};
     p.insert(p.end(), name.begin(), name.end());
@@ -94,7 +101,7 @@ std::optional<std::string> Keyboard::setProfileName(int index, std::string_view 
     return back;
 }
 
-Lighting Keyboard::lighting()
+Lighting ByTechBoard::lighting()
 {
     const Frame r = transact(0x84, 0x01);
     Lighting l;
@@ -102,18 +109,18 @@ Lighting Keyboard::lighting()
     return l;
 }
 
-void Keyboard::setLighting(const Lighting &l)
+void ByTechBoard::setLighting(const Lighting &l)
 {
     transact(0x04, 0x01, l.bytes);
 }
 
-void Keyboard::setEffect(int effect)
+void ByTechBoard::setEffect(int effect)
 {
     const std::uint8_t p[] = {static_cast<std::uint8_t>(effect)};
     transact(0x04, 0x02, p);
 }
 
-std::uint16_t Keyboard::firmwareVersion()
+std::uint16_t ByTechBoard::firmwareVersion()
 {
     // The two bytes read 08 01 for v1.08: low byte first, unlike the rest of the protocol.
     const Frame r = transact(0x82, 0x02);
@@ -122,6 +129,18 @@ std::uint16_t Keyboard::firmwareVersion()
 
 namespace {
 constexpr int kPollingRates[] = {1000, 500, 250, 125, 8000, 4000, 2000};  // index = code
+
+// The 04 xx / 84 xx sub of each Base Functions setting.
+std::uint8_t baseSub(BaseSetting s)
+{
+    switch (s) {
+    case BaseSetting::WinKeyLock: return 0x15;
+    case BaseSetting::PollingRate: return 0x17;
+    case BaseSetting::ComboOptimization: return 0x18;
+    case BaseSetting::AdaptiveCalibration: return 0x19;
+    }
+    throw Error("unknown base setting");
+}
 }
 
 int pollingRateHz(int code)
@@ -135,9 +154,9 @@ int pollingRateCode(int hz)
     return it == std::end(kPollingRates) ? -1 : int(it - std::begin(kPollingRates));
 }
 
-BaseFunctions Keyboard::baseFunctions()
+BaseFunctions ByTechBoard::baseFunctions()
 {
-    const auto read = [this](BaseSetting s) { return transact(0x84, std::uint8_t(s))[kPayloadOffset]; };
+    const auto read = [this](BaseSetting s) { return transact(0x84, baseSub(s))[kPayloadOffset]; };
     BaseFunctions b;
     b.winKeyLock = read(BaseSetting::WinKeyLock) != 0;
     b.pollingRate = read(BaseSetting::PollingRate);
@@ -146,9 +165,9 @@ BaseFunctions Keyboard::baseFunctions()
     return b;
 }
 
-std::uint8_t Keyboard::setBaseSetting(BaseSetting setting, std::uint8_t value)
+std::uint8_t ByTechBoard::setBaseSetting(BaseSetting setting, std::uint8_t value)
 {
-    const auto sub = std::uint8_t(setting);
+    const auto sub = baseSub(setting);
     const int max = setting == BaseSetting::PollingRate ? int(std::size(kPollingRates)) - 1 : 1;
     if (value > max)
         throw Error("value " + std::to_string(value) + " out of range for " + commandName(0x04, sub));
@@ -175,7 +194,7 @@ std::uint16_t be16(const Frame &f, std::size_t at)
 
 }  // namespace
 
-std::vector<std::pair<std::uint16_t, Action>> Keyboard::readLayer(int layer)
+std::vector<std::pair<std::uint16_t, Action>> ByTechBoard::readLayer(int layer)
 {
     checkLayer(layer);
     constexpr std::size_t kPerPacket = 9, kEntry = 6;  // key u16 + action
@@ -205,7 +224,7 @@ std::vector<std::pair<std::uint16_t, Action>> Keyboard::readLayer(int layer)
     return keys;
 }
 
-Action Keyboard::readKey(int layer, std::uint16_t key)
+Action ByTechBoard::readKey(int layer, std::uint16_t key)
 {
     checkLayer(layer);
     const std::uint8_t p[] = {static_cast<std::uint8_t>(key >> 8), static_cast<std::uint8_t>(key & 0xFF)};
@@ -217,7 +236,7 @@ Action Keyboard::readKey(int layer, std::uint16_t key)
     return a;
 }
 
-Action Keyboard::setKey(int layer, std::uint16_t key, const Action &action)
+Action ByTechBoard::setKey(int layer, std::uint16_t key, const Action &action)
 {
     checkLayer(layer);
     const std::uint8_t p[] = {static_cast<std::uint8_t>(key >> 8), static_cast<std::uint8_t>(key & 0xFF),
@@ -229,7 +248,7 @@ Action Keyboard::setKey(int layer, std::uint16_t key, const Action &action)
     return back;
 }
 
-std::vector<std::pair<std::uint16_t, Action>> Keyboard::resetLayer(int layer)
+std::vector<std::pair<std::uint16_t, Action>> ByTechBoard::resetLayer(int layer)
 {
     if (layer < 0 || layer > 2)
         throw Error("no such layer");
@@ -253,7 +272,7 @@ constexpr std::size_t kWidePerPacket = 7, kWideEntry = 8;             // RT and 
 
 }  // namespace
 
-void Keyboard::perKey(std::uint8_t cmd, std::size_t perPacket, std::size_t entryLen,
+void ByTechBoard::perKey(std::uint8_t cmd, std::size_t perPacket, std::size_t entryLen,
                       std::span<const std::uint16_t> keys,
                       const std::function<void(std::vector<std::uint8_t> &, std::uint16_t)> &encode,
                       const std::function<void(const Frame &, std::size_t)> &onEntry, std::uint8_t sub)
@@ -272,7 +291,7 @@ void Keyboard::perKey(std::uint8_t cmd, std::size_t perPacket, std::size_t entry
     }
 }
 
-std::vector<KeyTravel> Keyboard::readTravel(std::span<const std::uint16_t> keys)
+std::vector<KeyTravel> ByTechBoard::readTravel(std::span<const std::uint16_t> keys)
 {
     std::vector<KeyTravel> out(keys.size());
     std::vector<int> seen(keys.size(), 0);  // one bit per table
@@ -310,7 +329,7 @@ std::vector<KeyTravel> Keyboard::readTravel(std::span<const std::uint16_t> keys)
     return out;
 }
 
-std::vector<KeyTravel> Keyboard::setTravel(TravelPart part, std::span<const KeyTravel> keys)
+std::vector<KeyTravel> ByTechBoard::setTravel(TravelPart part, std::span<const KeyTravel> keys)
 {
     std::vector<std::uint16_t> ids;
     for (const auto &t : keys) {
@@ -374,7 +393,7 @@ namespace {
 constexpr std::size_t kCalibrationPerPacket = 9, kCalibrationEntry = 6;  // key, rest, bottom
 }  // namespace
 
-std::vector<KeyCalibration> Keyboard::readCalibration(std::span<const std::uint16_t> keys)
+std::vector<KeyCalibration> ByTechBoard::readCalibration(std::span<const std::uint16_t> keys)
 {
     std::vector<KeyCalibration> out(keys.size());
     std::vector<bool> seen(keys.size(), false);
@@ -391,7 +410,7 @@ std::vector<KeyCalibration> Keyboard::readCalibration(std::span<const std::uint1
     return out;
 }
 
-void Keyboard::calibrate(const std::function<bool()> &keepGoing,
+void ByTechBoard::calibrate(const std::function<bool()> &keepGoing,
                          const std::function<void(std::span<const CalibrationSample>)> &onSamples)
 {
     using clock = std::chrono::steady_clock;
@@ -435,7 +454,7 @@ void Keyboard::calibrate(const std::function<bool()> &keepGoing,
     transact(0x94, 0x04);
 }
 
-void Keyboard::streamMural(const std::function<bool()> &keepGoing,
+void ByTechBoard::streamMural(const std::function<bool()> &keepGoing,
                            const std::function<bool(std::vector<KeyColor> &)> &nextColors)
 {
     using clock = std::chrono::steady_clock;
@@ -469,7 +488,7 @@ namespace {
 constexpr std::size_t kColorReadPerPacket = 11, kColorWritePerFrame = 8, kColorEntry = 5;  // key, R, G, B
 }  // namespace
 
-std::vector<KeyColor> Keyboard::readColors(std::span<const std::uint16_t> keys)
+std::vector<KeyColor> ByTechBoard::readColors(std::span<const std::uint16_t> keys)
 {
     std::vector<KeyColor> out(keys.size());
     std::vector<bool> seen(keys.size(), false);
@@ -488,7 +507,7 @@ std::vector<KeyColor> Keyboard::readColors(std::span<const std::uint16_t> keys)
     return out;
 }
 
-std::vector<KeyColor> Keyboard::setColors(std::span<const KeyColor> keys)
+std::vector<KeyColor> ByTechBoard::setColors(std::span<const KeyColor> keys)
 {
     std::vector<KeyColor> back;
     for (std::size_t first = 0; first < keys.size(); first += kColorWritePerFrame) {
@@ -514,25 +533,6 @@ std::vector<KeyColor> Keyboard::setColors(std::span<const KeyColor> keys)
     return back;
 }
 
-std::string profileNameProblem(std::string_view name)
-{
-    if (name.empty())
-        return "a profile name can't be empty";
-    if (name.size() > kMaxProfileName)
-        return "a profile name holds at most 55 characters";
-    for (unsigned char c : name)
-        if (c < 0x20 || c > 0x7E)
-            return "a profile name holds plain ASCII characters only";
-    return {};
-}
-
-std::string formatFirmware(std::uint16_t version)
-{
-    char buf[16];
-    std::snprintf(buf, sizeof buf, "v%x.%02x", version >> 8, version & 0xFF);
-    return buf;
-}
-
 // ---- advanced keys --------------------------------------------------------
 
 namespace {
@@ -551,13 +551,13 @@ bool onBoard(std::uint16_t id)
 
 }  // namespace
 
-std::vector<std::uint16_t> Keyboard::advancedKeyList()
+std::vector<std::uint16_t> ByTechBoard::advancedKeyList()
 {
     std::vector<AdvancedKey> found;
     return listAdvanced(found);
 }
 
-std::vector<std::uint16_t> Keyboard::listAdvanced(std::vector<AdvancedKey> &found)
+std::vector<std::uint16_t> ByTechBoard::listAdvanced(std::vector<AdvancedKey> &found)
 {
     std::vector<std::uint16_t> ids, raw;
     std::size_t received = 0;
@@ -612,7 +612,7 @@ std::vector<std::uint16_t> Keyboard::listAdvanced(std::vector<AdvancedKey> &foun
     return ids;
 }
 
-AdvancedKey Keyboard::readAdvanced(std::uint16_t key)
+AdvancedKey ByTechBoard::readAdvanced(std::uint16_t key)
 {
     const std::uint8_t p[] = {static_cast<std::uint8_t>(key >> 8), static_cast<std::uint8_t>(key & 0xFF)};
     const Frame r = transact(0x92, 0x00, p);
@@ -628,7 +628,7 @@ AdvancedKey Keyboard::readAdvanced(std::uint16_t key)
     return *a;
 }
 
-std::vector<AdvancedKey> Keyboard::readAdvancedKeys()
+std::vector<AdvancedKey> ByTechBoard::readAdvancedKeys()
 {
     std::vector<AdvancedKey> out, found;
     for (auto id : listAdvanced(found)) {
@@ -642,7 +642,7 @@ std::vector<AdvancedKey> Keyboard::readAdvancedKeys()
     return out;
 }
 
-void Keyboard::clearKeys(std::span<const std::uint16_t> keys, const std::vector<AdvancedKey> &current)
+void ByTechBoard::clearKeys(std::span<const std::uint16_t> keys, const std::vector<AdvancedKey> &current)
 {
     std::vector<std::uint16_t> cleared;
     for (auto key : keys) {
@@ -659,12 +659,12 @@ void Keyboard::clearKeys(std::span<const std::uint16_t> keys, const std::vector<
     }
 }
 
-std::vector<AdvancedKey> Keyboard::setAdvanced(const AdvancedKey &a)
+std::vector<AdvancedKey> ByTechBoard::setAdvanced(const AdvancedKey &a)
 {
     return setAdvanced(std::span<const AdvancedKey>(&a, 1));
 }
 
-std::vector<AdvancedKey> Keyboard::setAdvanced(std::span<const AdvancedKey> records)
+std::vector<AdvancedKey> ByTechBoard::setAdvanced(std::span<const AdvancedKey> records)
 {
     std::vector<std::uint16_t> ids;
     for (const auto &a : records) {
@@ -690,12 +690,12 @@ std::vector<AdvancedKey> Keyboard::setAdvanced(std::span<const AdvancedKey> reco
     return after;
 }
 
-std::vector<AdvancedKey> Keyboard::clearAdvanced(std::uint16_t key)
+std::vector<AdvancedKey> ByTechBoard::clearAdvanced(std::uint16_t key)
 {
     return clearAdvanced(std::span<const std::uint16_t>(&key, 1));
 }
 
-std::vector<AdvancedKey> Keyboard::clearAdvanced(std::span<const std::uint16_t> keys)
+std::vector<AdvancedKey> ByTechBoard::clearAdvanced(std::span<const std::uint16_t> keys)
 {
     clearKeys(keys, readAdvancedKeys());
     auto after = readAdvancedKeys();
@@ -717,7 +717,7 @@ std::vector<std::uint8_t> payloadOf(const Frame &f)
 
 }  // namespace
 
-std::vector<Macro> Keyboard::readMacros()
+std::vector<Macro> ByTechBoard::readMacros()
 {
     // 85 00: the byte offset rides in sub (high) and arg (low); len = bytes wanted, sent as
     // that many zero payload bytes, which gives the captured frame.
@@ -761,7 +761,7 @@ std::vector<Macro> Keyboard::readMacros()
     return parseMacroBlob(blob);
 }
 
-std::vector<Macro> Keyboard::writeMacros(std::span<const Macro> macros)
+std::vector<Macro> ByTechBoard::writeMacros(std::span<const Macro> macros)
 {
     std::vector<Macro> want;
     for (const auto &m : macros)
@@ -780,7 +780,7 @@ std::vector<Macro> Keyboard::writeMacros(std::span<const Macro> macros)
     return back;
 }
 
-Keyboard::MacroDeletion Keyboard::deleteMacro(int index)
+ByTechBoard::MacroDeletion ByTechBoard::deleteMacro(int index)
 {
     auto macros = readMacros();
     if (index < 0 || index >= static_cast<int>(macros.size()))

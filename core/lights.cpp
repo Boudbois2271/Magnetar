@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "lights.h"
 
+#include "bytech_board.h"
+#include "models.h"
+
 #include <algorithm>
 #include <cctype>
 #include <climits>
@@ -22,8 +25,6 @@ namespace fs = std::filesystem;
 namespace akko {
 
 namespace {
-
-constexpr int kMaxSpeed = 4;
 
 // A missing or unreadable file, or no "lastBrightness" in it, means no value.
 std::optional<long long> loadLastBrightness(const std::string &stateFile)
@@ -310,15 +311,15 @@ std::array<std::uint8_t, 3> parseColor(const std::string &text)
     return rgb;
 }
 
-void setBrightness(Keyboard &kb, int value, const std::string &stateFile)
+void setBrightness(Board &kb, int value, const std::string &stateFile)
 {
     Lighting l = kb.lighting();
-    l[Lighting::Brightness] = static_cast<std::uint8_t>(std::clamp(value, 0, kMaxBrightness));
+    l[Lighting::Brightness] = static_cast<std::uint8_t>(std::clamp(value, 0, kb.model().maxBrightness));
     kb.setLighting(l);
     rememberBrightness(stateFile, l[Lighting::Brightness]);
 }
 
-void setColor(Keyboard &kb, const std::array<std::uint8_t, 3> &rgb)
+void setColor(Board &kb, const std::array<std::uint8_t, 3> &rgb)
 {
     Lighting l = kb.lighting();
     l[Lighting::ColorMode] = 0;
@@ -328,29 +329,30 @@ void setColor(Keyboard &kb, const std::array<std::uint8_t, 3> &rgb)
     kb.setLighting(l);
 }
 
-void setRainbow(Keyboard &kb, bool on)
+void setRainbow(Board &kb, bool on)
 {
     Lighting l = kb.lighting();
     l[Lighting::ColorMode] = on ? 7 : 0;
     kb.setLighting(l);
 }
 
-void setSpeed(Keyboard &kb, int speed)
+void setSpeed(Board &kb, int speed)
 {
     Lighting l = kb.lighting();
-    l[Lighting::Speed] = static_cast<std::uint8_t>(std::clamp(speed, 0, kMaxSpeed));
+    l[Lighting::Speed] = static_cast<std::uint8_t>(std::clamp(speed, 0, kb.model().maxSpeed));
     kb.setLighting(l);
 }
 
-void switchLights(Keyboard &kb, LightsAction action, const std::string &stateFile)
+void switchLights(Board &kb, LightsAction action, const std::string &stateFile)
 {
     Lighting l = kb.lighting();
     const bool isOn = l[Lighting::Brightness] > 0;
     const bool turnOn = action == LightsAction::On || (action == LightsAction::Toggle && !isOn);
     if (turnOn) {
         if (!isOn) {
-            const int last = lastBrightnessOr(stateFile, kMaxBrightness);
-            l[Lighting::Brightness] = static_cast<std::uint8_t>(std::max(1, std::min(kMaxBrightness, last)));
+            const int max = kb.model().maxBrightness;
+            const int last = lastBrightnessOr(stateFile, max);
+            l[Lighting::Brightness] = static_cast<std::uint8_t>(std::max(1, std::min(max, last)));
             kb.setLighting(l);
         }
     } else if (isOn) {

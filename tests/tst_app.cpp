@@ -84,12 +84,13 @@ public:
             return board_.keyboard(w);
         };
     }
-    Transport &transport() override { return transport_; }
+    akko::Board &board() override { return kb_; }
     std::string path() const override { return "/dev/hidraw-test"; }
 
 private:
     FakeBoard &board_;
     FakeTransport transport_;
+    ByTechBoard kb_{transport_};
 };
 
 SessionFactory fakeSessions(FakeBoard &board)
@@ -665,7 +666,7 @@ private slots:
         FakeKeyboard board;
         FakeTransport t;
         t.respond = std::ref(board);
-        Keyboard kb(t);
+        ByTechBoard kb(t);
         makeDistinctProfile(kb);
         const ProfileData d = readProfile(kb, 0);
         const QByteArray json = profileFileJson(d, 0, 0x0108);
@@ -687,7 +688,7 @@ private slots:
         {
             FakeTransport t;
             t.respond = std::ref(board.keyboard);
-            Keyboard kb(t);
+            ByTechBoard kb(t);
             makeDistinctProfile(kb);
         }
         const FakeKeyboard distinct = board.keyboard;

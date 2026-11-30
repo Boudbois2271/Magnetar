@@ -75,7 +75,7 @@ void Backend::post(const std::string &key, DeviceWorker::Action action)
 
 void Backend::refresh()
 {
-    post("refresh", [](akko::Keyboard &, Snapshot &) {});  // every batch ends with a full read
+    post("refresh", [](akko::Board &, Snapshot &) {});  // every batch ends with a full read
 }
 
 void Backend::reload()
@@ -235,7 +235,7 @@ bool Backend::setKeyAction(int layer, int key, const QString &c)
     const auto id = static_cast<std::uint16_t>(key);
     const akko::Action action = *a;
     // Keyed per key: clicking through the picker only sends the last choice.
-    post("key " + std::to_string(layer) + " " + std::to_string(key), [layer, id, action](akko::Keyboard &kb, Snapshot &s) {
+    post("key " + std::to_string(layer) + " " + std::to_string(key), [layer, id, action](akko::Board &kb, Snapshot &s) {
         const akko::Action back = kb.setKey(layer, id, action);
         for (auto &[k, v] : s.keymap[layer])
             if (k == id)
@@ -267,7 +267,7 @@ bool Backend::resetLayer(int layer)
 {
     if (layer < 0 || layer > 2)
         return false;
-    post("reset layer " + std::to_string(layer), [layer](akko::Keyboard &kb, Snapshot &s) {
+    post("reset layer " + std::to_string(layer), [layer](akko::Board &kb, Snapshot &s) {
         s.keymap[layer] = kb.resetLayer(layer);
     });
     return true;
@@ -359,7 +359,7 @@ void pushTravel(std::vector<Snapshot::TravelUndo> &history, Snapshot::TravelUndo
 // Undo and Redo: sends back the last entry of `from` and keeps what it replaced on `to`, so the
 // step can be reversed. The entry leaves `from` only once the write worked: a failed step can
 // simply be tried again.
-void stepTravel(akko::Keyboard &kb, Snapshot &s, std::vector<Snapshot::TravelUndo> &from,
+void stepTravel(akko::Board &kb, Snapshot &s, std::vector<Snapshot::TravelUndo> &from,
                 std::vector<Snapshot::TravelUndo> &to)
 {
     const int profile = kb.profile();
@@ -413,7 +413,7 @@ bool Backend::changeTravel(const QVariantList &keys, const QVariantMap &change)
                 return false;
         }
     // Not keyed: each change builds on the one before, so none may be merged away.
-    post({}, [ids, c = *c](akko::Keyboard &kb, Snapshot &s) {
+    post({}, [ids, c = *c](akko::Board &kb, Snapshot &s) {
         const int profile = kb.profile();
         if (s.travelProfile != profile) {
             s.travel = kb.readTravel();
@@ -440,12 +440,12 @@ bool Backend::changeTravel(const QVariantList &keys, const QVariantMap &change)
 
 void Backend::undoTravel()
 {
-    post({}, [](akko::Keyboard &kb, Snapshot &s) { stepTravel(kb, s, s.travelUndo, s.travelRedo); });
+    post({}, [](akko::Board &kb, Snapshot &s) { stepTravel(kb, s, s.travelUndo, s.travelRedo); });
 }
 
 void Backend::redoTravel()
 {
-    post({}, [](akko::Keyboard &kb, Snapshot &s) { stepTravel(kb, s, s.travelRedo, s.travelUndo); });
+    post({}, [](akko::Board &kb, Snapshot &s) { stepTravel(kb, s, s.travelRedo, s.travelUndo); });
 }
 
 // ---- advanced keys ---------------------------------------------------------
@@ -645,7 +645,7 @@ void storeAdvanced(Snapshot &s, std::vector<akko::AdvancedKey> after, int profil
 
 // What a change to these keys replaces: the keys, and the records that cover any of them now. A
 // record that covers one of the keys brings its other key in too (a SOCD pair is cleared whole).
-Snapshot::AdvancedUndo coveringAdvanced(akko::Keyboard &kb, Snapshot &s, std::vector<std::uint16_t> keys)
+Snapshot::AdvancedUndo coveringAdvanced(akko::Board &kb, Snapshot &s, std::vector<std::uint16_t> keys)
 {
     const int profile = kb.profile();
     if (s.advancedProfile != profile)
@@ -673,7 +673,7 @@ void pushAdvanced(std::vector<Snapshot::AdvancedUndo> &history, Snapshot::Advanc
 
 // Keeps what a change to these keys replaces, before writing: if the write fails halfway, Undo
 // can still put the old records back. A new change leaves nothing to redo.
-void rememberAdvanced(akko::Keyboard &kb, Snapshot &s, std::vector<std::uint16_t> keys)
+void rememberAdvanced(akko::Board &kb, Snapshot &s, std::vector<std::uint16_t> keys)
 {
     pushAdvanced(s.advancedUndo, coveringAdvanced(kb, s, std::move(keys)));
     s.advancedRedo.clear();
@@ -682,7 +682,7 @@ void rememberAdvanced(akko::Keyboard &kb, Snapshot &s, std::vector<std::uint16_t
 // Undo and Redo: puts back the last entry of `from` (its keys cleared with 12 00 type 00, then its
 // records saved again) and keeps what that replaced on `to`, so the step can be reversed.
 // The entry leaves `from` only once both writes worked: a failed step can simply be tried again.
-void stepAdvanced(akko::Keyboard &kb, Snapshot &s, std::vector<Snapshot::AdvancedUndo> &from,
+void stepAdvanced(akko::Board &kb, Snapshot &s, std::vector<Snapshot::AdvancedUndo> &from,
                   std::vector<Snapshot::AdvancedUndo> &to)
 {
     const int profile = kb.profile();
@@ -750,7 +750,7 @@ bool Backend::saveAdvanced(const QVariantList &records)
         batch.push_back(*a);
     }
     // Never replaced in the queue: a later save may be for other keys.
-    post("", [batch = std::move(batch), ids = std::move(ids)](akko::Keyboard &kb, Snapshot &s) {
+    post("", [batch = std::move(batch), ids = std::move(ids)](akko::Board &kb, Snapshot &s) {
         const int profile = kb.profile();
         rememberAdvanced(kb, s, ids);
         storeAdvanced(s, kb.setAdvanced(batch), profile);
@@ -768,7 +768,7 @@ bool Backend::removeAdvanced(const QVariantList &keys)
             return false;
         ids.push_back(static_cast<std::uint16_t>(k.toInt()));
     }
-    post("", [ids = std::move(ids)](akko::Keyboard &kb, Snapshot &s) {
+    post("", [ids = std::move(ids)](akko::Board &kb, Snapshot &s) {
         const int profile = kb.profile();
         rememberAdvanced(kb, s, ids);
         storeAdvanced(s, kb.clearAdvanced(ids), profile);
@@ -778,12 +778,12 @@ bool Backend::removeAdvanced(const QVariantList &keys)
 
 void Backend::undoAdvanced()
 {
-    post("", [](akko::Keyboard &kb, Snapshot &s) { stepAdvanced(kb, s, s.advancedUndo, s.advancedRedo); });
+    post("", [](akko::Board &kb, Snapshot &s) { stepAdvanced(kb, s, s.advancedUndo, s.advancedRedo); });
 }
 
 void Backend::redoAdvanced()
 {
-    post("", [](akko::Keyboard &kb, Snapshot &s) { stepAdvanced(kb, s, s.advancedRedo, s.advancedUndo); });
+    post("", [](akko::Board &kb, Snapshot &s) { stepAdvanced(kb, s, s.advancedRedo, s.advancedUndo); });
 }
 
 // ---- macros ----------------------------------------------------------------
@@ -824,7 +824,7 @@ std::optional<akko::Macro> macroFromVariant(const QVariantMap &r)
 }
 
 // Reads the macros again if the snapshot's are from another profile.
-void freshMacros(akko::Keyboard &kb, Snapshot &s)
+void freshMacros(akko::Board &kb, Snapshot &s)
 {
     const int profile = kb.profile();
     if (s.macrosProfile != profile) {
@@ -870,7 +870,7 @@ bool Backend::saveMacro(int index, const QVariantMap &record)
         list[index] = *m;
     if (!akko::macrosProblem(list).empty())
         return false;
-    post({}, [index, macro = *m](akko::Keyboard &kb, Snapshot &s) {
+    post({}, [index, macro = *m](akko::Board &kb, Snapshot &s) {
         freshMacros(kb, s);
         auto macros = s.macros;
         if (index < 0)
@@ -888,7 +888,7 @@ bool Backend::deleteMacro(int index)
 {
     if (!macrosReady() || index < 0 || index >= int(m_state.macros.size()))
         return false;
-    post({}, [index](akko::Keyboard &kb, Snapshot &s) {
+    post({}, [index](akko::Board &kb, Snapshot &s) {
         freshMacros(kb, s);
         if (index >= int(s.macros.size()))
             throw akko::Error("macro " + std::to_string(index + 1) + " is no longer on the keyboard");
@@ -925,7 +925,7 @@ void Backend::setProfile(int profile)
 {
     if (profile < 1 || (m_state.profileCount && profile > m_state.profileCount))
         return;
-    post("profile", [profile](akko::Keyboard &kb, Snapshot &) { kb.setProfile(profile - 1); });
+    post("profile", [profile](akko::Board &kb, Snapshot &) { kb.setProfile(profile - 1); });
 }
 
 QStringList Backend::profileNames() const
@@ -939,9 +939,9 @@ QStringList Backend::profileNames() const
 bool Backend::renameProfile(int profile, const QString &name)
 {
     const std::string n = name.toStdString();
-    if (profile < 1 || profile > int(m_state.profileNames.size()) || !akko::profileNameProblem(n).empty())
+    if (profile < 1 || profile > int(m_state.profileNames.size()) || !akko::profileNameProblem(n, akko::kMaxProfileName).empty())
         return false;
-    post({}, [profile, n](akko::Keyboard &kb, Snapshot &s) {
+    post({}, [profile, n](akko::Board &kb, Snapshot &s) {
         const auto back = kb.setProfileName(profile - 1, n);
         if (profile <= int(s.profileNames.size()))
             s.profileNames[profile - 1] = back;
@@ -953,7 +953,7 @@ void Backend::setEffect(int effect)
 {
     if (effect < 0 || effect > 0x13)
         return;
-    post("effect", [effect](akko::Keyboard &kb, Snapshot &) { kb.setEffect(effect); });
+    post("effect", [effect](akko::Board &kb, Snapshot &) { kb.setEffect(effect); });
 }
 
 bool Backend::setColor(const QString &color)
@@ -964,14 +964,14 @@ bool Backend::setColor(const QString &color)
     } catch (const akko::Error &) {
         return false;
     }
-    post("color", [rgb](akko::Keyboard &kb, Snapshot &) { akko::setColor(kb, rgb); });
+    post("color", [rgb](akko::Board &kb, Snapshot &) { akko::setColor(kb, rgb); });
     return true;
 }
 
 namespace {
 
 // What writing these keys replaces: their colours now, read again first if the copy is stale.
-Snapshot::ColorUndo coveringColors(akko::Keyboard &kb, Snapshot &s, const std::vector<akko::KeyColor> &keys)
+Snapshot::ColorUndo coveringColors(akko::Board &kb, Snapshot &s, const std::vector<akko::KeyColor> &keys)
 {
     const int profile = kb.profile();
     if (s.colorsProfile != profile) {
@@ -993,7 +993,7 @@ void pushColors(std::vector<Snapshot::ColorUndo> &history, Snapshot::ColorUndo e
 }
 
 // Writes these colours and puts the board's read-back in the snapshot.
-void storeColors(akko::Keyboard &kb, Snapshot &s, const std::vector<akko::KeyColor> &wanted)
+void storeColors(akko::Board &kb, Snapshot &s, const std::vector<akko::KeyColor> &wanted)
 {
     const int profile = kb.profile();
     const auto back = kb.setColors(wanted);
@@ -1007,7 +1007,7 @@ void storeColors(akko::Keyboard &kb, Snapshot &s, const std::vector<akko::KeyCol
 
 // A new change: keeps what it replaces first (Undo works even if the write fails halfway), and
 // leaves nothing to redo. Every colour write goes through here or stepColors.
-void writeColors(akko::Keyboard &kb, Snapshot &s, const std::vector<akko::KeyColor> &wanted)
+void writeColors(akko::Board &kb, Snapshot &s, const std::vector<akko::KeyColor> &wanted)
 {
     pushColors(s.colorUndo, coveringColors(kb, s, wanted));
     s.colorRedo.clear();
@@ -1016,7 +1016,7 @@ void writeColors(akko::Keyboard &kb, Snapshot &s, const std::vector<akko::KeyCol
 
 // Undo and Redo: writes back the last entry of `from` and keeps what that replaced on `to`. The
 // entry leaves `from` only once the write worked, so a failed step can be tried again.
-void stepColors(akko::Keyboard &kb, Snapshot &s, std::vector<Snapshot::ColorUndo> &from,
+void stepColors(akko::Board &kb, Snapshot &s, std::vector<Snapshot::ColorUndo> &from,
                 std::vector<Snapshot::ColorUndo> &to)
 {
     if (from.empty() || from.back().profile != kb.profile())
@@ -1049,7 +1049,7 @@ bool Backend::setKeyColors(const QVariantList &keys, const QString &color)
             ids.push_back(static_cast<std::uint16_t>(id));
     }
     // Not keyed: two colours on different keys must both be sent.
-    post({}, [ids, rgb](akko::Keyboard &kb, Snapshot &s) {
+    post({}, [ids, rgb](akko::Board &kb, Snapshot &s) {
         std::vector<akko::KeyColor> wanted;
         for (const auto id : akko::keyReadOrder())  // like the vendor app
             if (std::find(ids.begin(), ids.end(), id) != ids.end())
@@ -1061,12 +1061,12 @@ bool Backend::setKeyColors(const QVariantList &keys, const QString &color)
 
 void Backend::undoColors()
 {
-    post({}, [](akko::Keyboard &kb, Snapshot &s) { stepColors(kb, s, s.colorUndo, s.colorRedo); });
+    post({}, [](akko::Board &kb, Snapshot &s) { stepColors(kb, s, s.colorUndo, s.colorRedo); });
 }
 
 void Backend::redoColors()
 {
-    post({}, [](akko::Keyboard &kb, Snapshot &s) { stepColors(kb, s, s.colorRedo, s.colorUndo); });
+    post({}, [](akko::Board &kb, Snapshot &s) { stepColors(kb, s, s.colorRedo, s.colorUndo); });
 }
 
 // ---- saved copy of the key colours ------------------------------------------
@@ -1175,7 +1175,7 @@ void Backend::restoreSavedColors()
         return;
     const int profile = m_state.colorsProfile;
     const auto saved = m_colorBackup.at(profile);
-    post({}, [profile, saved](akko::Keyboard &kb, Snapshot &s) {
+    post({}, [profile, saved](akko::Board &kb, Snapshot &s) {
         if (kb.profile() != profile)
             return;  // the board moved on to another profile meanwhile
         coveringColors(kb, s, {});  // the board's colours now, read again if stale
@@ -1201,32 +1201,32 @@ void Backend::keepBoardColors()
 
 void Backend::setRainbow(bool on)
 {
-    post("rainbow", [on](akko::Keyboard &kb, Snapshot &) { akko::setRainbow(kb, on); });
+    post("rainbow", [on](akko::Board &kb, Snapshot &) { akko::setRainbow(kb, on); });
 }
 
 void Backend::setBrightness(int value)
 {
     const std::string file = m_stateFile;
-    post("brightness", [value, file](akko::Keyboard &kb, Snapshot &) { akko::setBrightness(kb, value, file); });
+    post("brightness", [value, file](akko::Board &kb, Snapshot &) { akko::setBrightness(kb, value, file); });
 }
 
 void Backend::setSpeed(int value)
 {
-    post("speed", [value](akko::Keyboard &kb, Snapshot &) { akko::setSpeed(kb, value); });
+    post("speed", [value](akko::Board &kb, Snapshot &) { akko::setSpeed(kb, value); });
 }
 
 void Backend::setLightsOn(bool on)
 {
     const std::string file = m_stateFile;
     const auto action = on ? akko::LightsAction::On : akko::LightsAction::Off;
-    post("lights", [action, file](akko::Keyboard &kb, Snapshot &) { akko::switchLights(kb, action, file); });
+    post("lights", [action, file](akko::Board &kb, Snapshot &) { akko::switchLights(kb, action, file); });
 }
 
 void Backend::toggleLights()
 {
     // Not keyed: two quick toggles must both happen, not merge into one.
     const std::string file = m_stateFile;
-    post({}, [file](akko::Keyboard &kb, Snapshot &) { akko::switchLights(kb, akko::LightsAction::Toggle, file); });
+    post({}, [file](akko::Board &kb, Snapshot &) { akko::switchLights(kb, akko::LightsAction::Toggle, file); });
 }
 
 QVariantList Backend::pollingRates() const
@@ -1240,19 +1240,19 @@ QVariantList Backend::pollingRates() const
 
 void Backend::setWinKeyLock(bool on)
 {
-    post("winKeyLock", [on](akko::Keyboard &kb, Snapshot &) { kb.setBaseSetting(akko::BaseSetting::WinKeyLock, on); });
+    post("winKeyLock", [on](akko::Board &kb, Snapshot &) { kb.setBaseSetting(akko::BaseSetting::WinKeyLock, on); });
 }
 
 void Backend::setComboOptimization(bool on)
 {
     post("comboOptimization",
-         [on](akko::Keyboard &kb, Snapshot &) { kb.setBaseSetting(akko::BaseSetting::ComboOptimization, on); });
+         [on](akko::Board &kb, Snapshot &) { kb.setBaseSetting(akko::BaseSetting::ComboOptimization, on); });
 }
 
 void Backend::setAdaptiveCalibration(bool on)
 {
     post("adaptiveCalibration",
-         [on](akko::Keyboard &kb, Snapshot &) { kb.setBaseSetting(akko::BaseSetting::AdaptiveCalibration, on); });
+         [on](akko::Board &kb, Snapshot &) { kb.setBaseSetting(akko::BaseSetting::AdaptiveCalibration, on); });
 }
 
 bool Backend::setPollingRate(int hz)
@@ -1260,7 +1260,7 @@ bool Backend::setPollingRate(int hz)
     const int code = akko::pollingRateCode(hz);
     if (code < 0)
         return false;
-    post("pollingRate", [code](akko::Keyboard &kb, Snapshot &s) {
+    post("pollingRate", [code](akko::Board &kb, Snapshot &s) {
         s.base.pollingRate = kb.setBaseSetting(akko::BaseSetting::PollingRate, static_cast<std::uint8_t>(code));
         s.restarting = true;
     });
@@ -1428,7 +1428,7 @@ void Backend::startCalibration()
     m_calibrating = true;
     m_calibrationDepth.clear();
     emit calibrationChanged();
-    post({}, [this, run](akko::Keyboard &kb, Snapshot &) {
+    post({}, [this, run](akko::Board &kb, Snapshot &) {
         const auto before = kb.readCalibration();
         QMetaObject::invokeMethod(this, [this, before] {
             m_calibrationBefore.clear();
@@ -1602,7 +1602,7 @@ void Backend::saveProfileFile(const QUrl &file)
     m_profileFileBusy = true;
     m_profileFilePending = result;
     emit profileFileChanged();
-    post({}, [this, path, result](akko::Keyboard &kb, Snapshot &s) mutable {
+    post({}, [this, path, result](akko::Board &kb, Snapshot &s) mutable {
         const int profile = kb.profile();
         const auto d = akko::readProfile(kb, profile);
         storeProfile(s, d, profile);
@@ -1652,7 +1652,7 @@ void Backend::restoreFrom(const QString &path, const QString &action)
     emit profileFileChanged();
     const akko::ProfileData want = *read.data;
     const QString dir = m_profileBackupDir;
-    post({}, [this, want, dir, result](akko::Keyboard &kb, Snapshot &s) mutable {
+    post({}, [this, want, dir, result](akko::Board &kb, Snapshot &s) mutable {
         auto report = [this](const QVariantMap &r) {
             QMetaObject::invokeMethod(this, [this, r] { profileFileDone(r); }, Qt::QueuedConnection);
         };

@@ -3,7 +3,7 @@
 // Output must stay byte-identical to what it was: the Omarchy widget parses it.
 #pragma once
 
-#include "keyboard.h"
+#include "board.h"
 
 #include <cstdint>
 #include <optional>
@@ -37,7 +37,7 @@ std::string logFileFor(const std::string &stateFile);
 
 // Run one command on the keyboard and return the status line (JSON, newline included).
 // Throws akko::Error, whose message becomes the error line.
-std::string execute(Keyboard &kb, const Command &cmd, const std::string &stateFile);
+std::string execute(Board &kb, const Command &cmd, const std::string &stateFile);
 
 // {"connected": false, "error": "..."} plus newline.
 std::string errorJson(const std::string &message);

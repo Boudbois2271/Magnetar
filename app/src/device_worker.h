@@ -7,8 +7,8 @@
 // about a second, letting go of the lock between slices and as soon as an action is queued.
 #pragma once
 
-#include "keyboard.h"
-#include "transport.h"
+#include "board.h"
+#include "models.h"
 
 #include <chrono>
 #include <condition_variable>
@@ -26,13 +26,13 @@
 class Session {
 public:
     virtual ~Session() = default;
-    virtual akko::Transport &transport() = 0;
+    virtual akko::Board &board() = 0;
     virtual std::string path() const = 0;
 };
 
 using SessionFactory = std::function<std::unique_ptr<Session>()>;
 
-// The real thing: takes the lock and opens the hidraw node, or throws akko::Error.
+// The real thing: takes the lock, then finds and opens the keyboard, or throws akko::Error.
 SessionFactory hidrawSessions();
 
 using LayerMap = std::vector<std::pair<std::uint16_t, akko::Action>>;
@@ -50,6 +50,7 @@ struct Snapshot {
     akko::Lighting lighting;
     akko::BaseFunctions base;  // Base Functions settings, read with every batch
     std::uint16_t firmware = 0;
+    const akko::Model *model = nullptr;  // the board read last
     // Set by an action after which the keyboard restarts (a polling-rate change): the rest of
     // the batch is dropped, nothing more is read and everything is read again next batch.
     bool restarting = false;
@@ -113,7 +114,7 @@ struct Snapshot {
 class DeviceWorker {
 public:
     // An action may update the snapshot it gets (a key write stores its read-back there).
-    using Action = std::function<void(akko::Keyboard &, Snapshot &)>;
+    using Action = std::function<void(akko::Board &, Snapshot &)>;
 
     // Both callbacks run on the worker thread.
     DeviceWorker(SessionFactory sessions, std::function<void(const Snapshot &)> onState,
