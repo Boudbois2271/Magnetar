@@ -362,8 +362,14 @@ reflected in `akko-protocol.md`.
     0, 1, 256 or 257). The v1 no longer reads or writes it: no top dead zone on the v1 (its slider
     is hidden), and v1 files read with it zeroed. Checked read-only on the board (active profile
     against the last-known file); the connect itself is still to check by hand.
-  - Unplug and replug: while it loads, the banner says "Another program is using the keyboard…"
-    (likely our own reconnect racing the lock or the connect read).
+  - Fixed: unplug and replug showed "Another program is using the keyboard…" while loading. One
+    Magnetar never waits on itself (one worker, one session at a time) and `magctl status` holds
+    the lock 0.1 s; but two Magnetars were running, each reading the whole keyboard on plug-in
+    (about 2.8 s per profile on the v1, lock held), and the one left waiting more than 5 s gave up.
+    Now a second launch shows the running window and quits (`app/src/single_instance.*`, a socket
+    in `$XDG_RUNTIME_DIR`). Checked with the unit test only; the replug is still to check by hand.
+  - The v1's connect read holds the lock for about 10 s (4 profiles): a widget or `magctl` command
+    in that time waits 5 s, then fails with "keyboard busy".
   - Reconcile dialogs redesigned (lighting left out, exports apart from loads, a way back to the
     last known state in the combined case): checked with the fake keyboard and offscreen
     screenshots only. Hand test of the three dialogs on the boards pending.

@@ -5,6 +5,7 @@
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickStyle>
+#include <QQuickWindow>
 #include <QStandardPaths>
 #include <QUrl>
 
@@ -15,6 +16,7 @@
 #include "keyboard_layout.h"
 #include "mural_controller.h"
 #include "report_listener.h"
+#include "single_instance.h"
 #include "effect_key_listener.h"
 #include "theme.h"
 #include "translator.h"
@@ -30,6 +32,11 @@ int main(int argc, char *argv[])
     // launcher pick up the installed icon.
     app.setDesktopFileName("magnetar");
     app.setWindowIcon(QIcon::fromTheme("magnetar"));
+
+    // Already running: that one shows its window, this one goes before touching the keyboard.
+    SingleInstance instance;
+    if (!instance.claim())
+        return 0;
 
     // Material, Dense variant (from qtquickcontrols2.conf): desktop-sized controls.
     QQuickStyle::setStyle("Material");
@@ -88,6 +95,13 @@ int main(int argc, char *argv[])
     engine.load(QUrl("qrc:/Main.qml"));
     if (engine.rootObjects().isEmpty())
         return 1;
+    QObject::connect(&instance, &SingleInstance::activated, &engine, [&engine] {
+        if (auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first())) {
+            window->show();
+            window->raise();
+            window->requestActivate();
+        }
+    });
 
     return app.exec();
 }

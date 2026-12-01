@@ -18,6 +18,7 @@
 #include "mural.h"
 #include "mural_controller.h"
 #include "profile_file.h"
+#include "single_instance.h"
 #include "visualiser.h"
 
 #include <QDirIterator>
@@ -4670,6 +4671,33 @@ private slots:
         QVERIFY(again.data->travel[0].deadZones);
         QCOMPARE(again.data->travel[1].deadTop, std::uint16_t(0));
         QVERIFY(!again.data->travel[1].deadZones);
+    }
+
+    // One Magnetar at a time: two each read the whole keyboard on plug-in (seconds on the v1, the
+    // lock held), and the one left waiting said "Another program is using the keyboard". A second
+    // launch shows the running window and quits before opening any session.
+    void secondLaunchShowsTheRunningOne()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("magnetar.sock");
+        SingleInstance first(path);
+        QVERIFY(first.claim());
+        QSignalSpy shown(&first, &SingleInstance::activated);
+        SingleInstance second(path);
+        QVERIFY(!second.claim());
+        QTRY_COMPARE(shown.count(), 1);
+        QVERIFY(!SingleInstance(path).claim());
+        QTRY_COMPARE(shown.count(), 2);
+
+        // A socket left by an instance that crashed: the next launch runs.
+        const QString stale = dir.filePath("stale.sock");
+        {
+            QFile f(stale);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+        }
+        SingleInstance after(stale);
+        QVERIFY(after.claim());
+        QVERIFY(!SingleInstance(stale).claim());
     }
 
     // The visualiser on a board that draws its own bars: band levels (0-6) are streamed, not
