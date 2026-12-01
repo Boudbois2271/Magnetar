@@ -6,8 +6,12 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <map>
 #include <set>
+#include <sstream>
 #include <thread>
 
 namespace akko {
@@ -167,6 +171,18 @@ bool macroComplete(std::span<const std::uint8_t> d)
 bool inUse(const std::optional<ry::RyMacro> &m)
 {
     return m && (m->repeat || !m->events.empty());
+}
+
+// A macro's steps as one word, to tell whether a slot still holds the macro a name was saved for.
+std::string fingerprint(const Macro &m)
+{
+    std::string out = "-";
+    char step[16];
+    for (const auto &s : m.steps) {
+        std::snprintf(step, sizeof step, "%02x%c%u-", unsigned(s.usage), s.press ? 'p' : 'r', unsigned(s.delayMs));
+        out += step;
+    }
+    return out;
 }
 
 bool sameSteps(const std::vector<Macro> &a, const std::vector<Macro> &b)
@@ -956,6 +972,46 @@ void RongYuanBoard::writeSlot(int slot, const ry::RyMacro &m)
         send(frames[n], n + 1 == frames.size());
 }
 
+void RongYuanBoard::applyNames(std::vector<Macro> &macros) const
+{
+    if (namesFile_.empty())
+        return;
+    std::ifstream in(namesFile_);
+    std::string line;
+    while (std::getline(in, line)) {
+        std::istringstream words(line);
+        std::size_t slot = 0;
+        std::string steps, name;
+        if (!(words >> slot >> steps) || words.get() != ' ' || !std::getline(words, name))
+            continue;
+        if (slot < macros.size() && fingerprint(macros[slot]) == steps)
+            macros[slot].name = name;
+    }
+}
+
+void RongYuanBoard::storeNames(const std::vector<Macro> &macros) const
+{
+    if (namesFile_.empty())
+        return;
+    const std::filesystem::path file(namesFile_);
+    const auto temp = std::filesystem::path(namesFile_ + ".tmp");
+    std::error_code ec;
+    if (file.has_parent_path())
+        std::filesystem::create_directories(file.parent_path(), ec);
+    {
+        std::ofstream out(temp, std::ios::trunc);
+        for (std::size_t i = 0; i < macros.size(); ++i)
+            if (!macros[i].name.empty())
+                out << i << ' ' << fingerprint(macros[i]) << ' ' << macros[i].name << '\n';
+        out.flush();
+        if (!out)
+            throw Error("couldn't write the macro names to " + temp.string());
+    }
+    std::filesystem::rename(temp, file, ec);
+    if (ec)
+        throw Error("couldn't write the macro names to " + namesFile_ + ": " + ec.message());
+}
+
 std::vector<Macro> RongYuanBoard::readMacros()
 {
     const auto slots = readSlots();
@@ -966,6 +1022,7 @@ std::vector<Macro> RongYuanBoard::readMacros()
     std::vector<Macro> out;
     for (std::size_t s = 0; s < used; ++s)
         out.push_back(slots[s] ? ry::toMacro(*slots[s]) : Macro{});
+    applyNames(out);
     return out;
 }
 
@@ -1001,6 +1058,9 @@ std::vector<Macro> RongYuanBoard::writeMacros(std::span<const Macro> macros)
     auto back = readMacros();
     if (!sameSteps(back, expected))
         throw Error("the keyboard kept other macros than the ones sent");
+    for (std::size_t i = 0; i < back.size(); ++i)
+        back[i].name = macros[i].name;
+    storeNames(back);
     return back;
 }
 
@@ -1046,6 +1106,9 @@ RongYuanBoard::MacroDeletion RongYuanBoard::deleteMacro(int index)
     expected.erase(expected.begin() + index);
     if (!sameSteps(out.macros, expected))
         throw Error("the keyboard kept other macros than the ones sent");
+    for (std::size_t i = 0; i < out.macros.size(); ++i)
+        out.macros[i].name = expected[i].name;
+    storeNames(out.macros);
     rebind(false);
     return out;
 }

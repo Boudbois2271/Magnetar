@@ -98,10 +98,25 @@ void DeviceWorker::setOffline(SessionFactory offline)
     offline_ = std::move(offline);
 }
 
+void DeviceWorker::setStateDir(std::string dir)
+{
+    std::lock_guard lock(mutex_);
+    stateDir_ = std::move(dir);
+    macrosStale_ = true;
+}
+
 std::unique_ptr<Session> DeviceWorker::open(const std::string &wanted)
 {
     try {
-        return sessions_(wanted);
+        auto session = sessions_(wanted);
+        std::string dir;
+        {
+            std::lock_guard lock(mutex_);
+            dir = stateDir_;
+        }
+        if (!dir.empty())
+            session->board().setMacroNamesFile(dir + "/" + session->board().model().id + "-macro-names.txt");
+        return session;
     } catch (const akko::Error &e) {
         SessionFactory offline;
         {
@@ -182,7 +197,7 @@ void DeviceWorker::loop()
 {
     for (;;) {
         std::deque<Item> batch;
-        bool keymapStale = false;
+        bool keymapStale = false, macrosStale = false;
         std::string wanted;
         {
             std::unique_lock lock(mutex_);
@@ -211,6 +226,7 @@ void DeviceWorker::loop()
             }
             batch.swap(queue_);
             keymapStale = std::exchange(keymapStale_, false);
+            macrosStale = std::exchange(macrosStale_, false);
             wanted = wanted_;
         }
         Snapshot &s = state_;
@@ -225,6 +241,8 @@ void DeviceWorker::loop()
             s.offline = session->offline();
             if (keymapStale)
                 s.keymapProfile = s.travelProfile = s.advancedProfile = s.colorsProfile = s.macrosProfile = -1;
+            if (macrosStale)
+                s.macrosProfile = -1;
             s.restarting = false;
             for (auto &item : batch) {
                 item.action(kb, s);

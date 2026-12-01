@@ -63,6 +63,8 @@ struct FakeBoard {
     std::vector<char> bandEvents;  // streamBands: 's' started the music effect, 'c' went on held, 'e' ended it
     std::condition_variable gate;
     std::atomic<int> sessions{0};
+    bool dropsMacroNames = false;  // reads its macros back without names, like the v1
+    std::string macroNamesFile;    // the last Board::setMacroNamesFile
 
     void release()
     {
@@ -90,6 +92,37 @@ public:
 
     std::function<void(const std::array<std::uint8_t, 16> &)> onBands;  // each frame streamBands sends
     std::function<void(char)> onBandEvent;
+    bool dropNames = false;
+    std::function<void(const std::string &)> onNamesFile;
+    void setMacroNamesFile(std::string file) override
+    {
+        if (onNamesFile)
+            onNamesFile(file);
+    }
+    std::vector<Macro> readMacros() override { return unnamed(ByTechBoard::readMacros()); }
+    std::vector<Macro> writeMacros(std::span<const Macro> macros) override
+    {
+        if (!dropNames)
+            return ByTechBoard::writeMacros(macros);
+        std::vector<Macro> named(macros.begin(), macros.end());  // the v2 blob needs names
+        for (auto &m : named)
+            if (m.name.empty())
+                m.name = "--";
+        return unnamed(ByTechBoard::writeMacros(named));
+    }
+    MacroDeletion deleteMacro(int index) override
+    {
+        auto d = ByTechBoard::deleteMacro(index);
+        d.macros = unnamed(std::move(d.macros));
+        return d;
+    }
+    std::vector<Macro> unnamed(std::vector<Macro> macros) const
+    {
+        if (dropNames)
+            for (auto &m : macros)
+                m.name.clear();
+        return macros;
+    }
     void streamBands(const std::function<bool()> &keepGoing,
                      const std::function<bool(std::array<std::uint8_t, 16> &)> &nextBands,
                      BandsHold *hold = nullptr) override
@@ -136,6 +169,11 @@ public:
         kb_.onBandEvent = [this](char e) {
             std::lock_guard lock(board_.mutex);
             board_.bandEvents.push_back(e);
+        };
+        kb_.dropNames = board.dropsMacroNames;
+        kb_.onNamesFile = [this](const std::string &file) {
+            std::lock_guard lock(board_.mutex);
+            board_.macroNamesFile = file;
         };
     }
     akko::Board &board() override { return kb_; }
@@ -1641,6 +1679,31 @@ private slots:
         const int reads = board.writesOf(0x85, 0x00);
         b.setProfile(2);
         QTRY_VERIFY(board.writesOf(0x85, 0x00) > reads);
+    }
+
+    // A board that keeps no macro names (the v1) is told where the app's state folder keeps them,
+    // and a macro it holds without a name doesn't stop another one being saved.
+    void unnamedMacrosDontBlockSaving()
+    {
+        FakeBoard board;
+        board.dropsMacroNames = true;
+        QTemporaryDir dir;
+        Backend b(fakeSessions(board), dir.filePath("state.json"));
+        b.setOfflineDir(dir.filePath("offline"));
+        QTRY_VERIFY(b.macrosReady());
+        {
+            std::lock_guard lock(board.mutex);
+            QCOMPARE(QString::fromStdString(board.macroNamesFile),
+                     dir.filePath("offline") + "/" + b.modelId() + "-macro-names.txt");
+        }
+        const QVariantMap first{{"name", "ab"}, {"steps", QVariantList{}}};
+        QVERIFY(b.saveMacro(-1, first));
+        QTRY_COMPARE(b.macros().size(), 1);
+        QCOMPARE(b.macros()[0].toMap().value("name").toString(), QString());
+        QTRY_VERIFY(b.saveMacro(-1, QVariantMap{{"name", "cd"}, {"steps", QVariantList{}}}));
+        QTRY_COMPARE(b.macros().size(), 2);
+        QTRY_VERIFY(b.saveMacro(0, QVariantMap{{"name", "ef"}, {"steps", QVariantList{}}}));
+        QVERIFY(!b.saveMacro(0, QVariantMap{{"name", "e"}, {"steps", QVariantList{}}}));  // the one sent is checked
     }
 
     // The colour picker's arithmetic: hue/saturation/value ↔ "#rrggbb", every 8-bit colour

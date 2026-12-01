@@ -948,6 +948,49 @@ private slots:
         QCOMPARE(r.kb.readMacros().size(), std::size_t(0));
     }
 
+    void macroNamesLiveInTheNamesFile()
+    {
+        Rig r;
+        QVERIFY(r.kb.readMacros()[0].name.empty());  // no file: no names
+        QTemporaryDir dir;
+        const std::string file = dir.filePath("state/tac75he-v1-macro-names.txt").toStdString();
+        r.kb.setMacroNamesFile(file);
+        auto macros = r.kb.readMacros();
+        QVERIFY(macros[0].name.empty());  // no name saved yet
+        macros[0].name = "Our macro";
+        macros.push_back(Macro{"Empty", {}});
+        macros.push_back(Macro{"Hi", {{true, 10, 0x0b, kMacroKey}, {false, 10, 0x0b, kMacroKey}}});
+        auto back = r.kb.writeMacros(macros);
+        QCOMPARE(back[0].name, std::string("Our macro"));
+        QCOMPARE(back[2].name, std::string("Hi"));
+        QCOMPARE(r.kb.readMacros(), back);
+        {
+            RongYuanBoard again(r.t, kFast);
+            again.setMacroNamesFile(file);
+            QCOMPARE(again.readMacros(), back);  // kept for the next session
+        }
+
+        // Delete: the names move down with their slots.
+        const auto d = r.kb.deleteMacro(1);
+        QCOMPARE(d.macros.size(), std::size_t(2));
+        QCOMPARE(d.macros[1].name, std::string("Hi"));
+        QCOMPARE(r.kb.readMacros()[1].name, std::string("Hi"));
+
+        // Steps changed elsewhere (the vendor app): the slot's name no longer applies.
+        r.fake.macros[256 + 2] = 0x0c;
+        QVERIFY(r.kb.readMacros()[1].name.empty());
+        QCOMPARE(r.kb.readMacros()[0].name, std::string("Our macro"));
+
+        // A "Times n" binding changes the repeat count only: the name stays.
+        r.kb.setKey(0, id("S"), macroAction({0, MacroLoop::Times, 3}));
+        QCOMPARE(r.kb.readMacros()[0].name, std::string("Our macro"));
+
+        // Unwritable file: the macros are on the board, the error says the names aren't.
+        std::ofstream(dir.filePath("plain").toStdString()) << "a file, not a folder";
+        r.kb.setMacroNamesFile(dir.filePath("plain/names.txt").toStdString());
+        QVERIFY_THROWS_EXCEPTION(Error, r.kb.writeMacros(r.kb.readMacros()));
+    }
+
     // ---- Calibration ----
 
     void calibrate()

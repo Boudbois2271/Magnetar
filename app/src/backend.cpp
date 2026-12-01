@@ -1044,7 +1044,12 @@ bool Backend::saveMacro(int index, const QVariantMap &record)
         list.push_back(*m);
     else
         list[index] = *m;
-    if (!akko::macrosProblem(list).empty())
+    // Only the record sent must be valid: the others are the board's, and a board that keeps no
+    // names (v1) has macros without one until they are named here.
+    for (auto &other : list)
+        if (other.name.empty())
+            other.name = "--";
+    if (!akko::macroProblem(*m).empty() || !akko::macrosProblem(list).empty())
         return false;
     post({}, [index, macro = *m](akko::Board &kb, Snapshot &s) {
         freshMacros(kb, s);
@@ -2141,6 +2146,7 @@ void Backend::restoreKeyboardFrom(const akko::KeyboardData &want, QVariantMap re
 void Backend::setOfflineDir(const QString &dir)
 {
     m_store = std::make_shared<OfflineStore>(dir);
+    m_worker->setStateDir(dir.toStdString());
     m_worker->setOffline([store = m_store](const std::string &wanted) -> std::unique_ptr<Session> {
         const akko::Model *m = akko::findModel(wanted);
         return m ? store->open(*m) : nullptr;

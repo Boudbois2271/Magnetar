@@ -253,7 +253,7 @@ v1 = this RongYuan board (`3151:502d`), v2 = the BY Tech board (`38ee:0016`) Mag
 | Key, combo, consumer, mouse, profile, macro actions | yes | yes | yes (3-usage combos and next/previous profile: no) |
 | Lighting actions | yes | ±, colour, effects | ± and colour |
 | Win lock, WASD swap, NKRO and other board functions as keys | no | yes | — |
-| Macros | names, mouse steps, per-key repeat | no names, keys only, repeat kept in the macro | `toMacro`, `toRyMacro` |
+| Macros | names, mouse steps, per-key repeat | no names, keys only, repeat kept in the macro | `toMacro`, `toRyMacro`; names in the app's state folder (`<model>-macro-names.txt`, per slot and steps) |
 | Actuation, Rapid Trigger, dead zones | yes | bottom dead zone only (`fb` unusable) | `toTravel`, `fromTravel` |
 | Separate release point | no | yes | kept as read |
 | DKS | 4 depths | 2 points (trigger, actuation) | `toAdvanced`, `toRyDks` |

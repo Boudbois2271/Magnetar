@@ -167,6 +167,9 @@ public:
         std::vector<KeyChange> keys;
     };
     virtual MacroDeletion deleteMacro(int index) = 0;
+    // Where a board whose firmware keeps no macro names keeps them: readMacros() fills them in,
+    // writeMacros() and deleteMacro() update the file. Empty = no names. Other boards ignore it.
+    virtual void setMacroNamesFile(std::string /*file*/) {}
 
     // Stored calibration of these keys (Model::calibration).
     virtual std::vector<KeyCalibration> readCalibration(std::span<const std::uint16_t> keys = keyReadOrder()) = 0;

@@ -156,6 +156,10 @@ public:
     // copy of it, or nullptr when there is none (then "keyboard not found" as before). Called on
     // the worker thread. Only actions use it: the Mural never streams to a copy.
     void setOffline(SessionFactory offline);
+    // The app's state folder: a board whose firmware keeps no macro names keeps them there
+    // (Board::setMacroNamesFile, "<model id>-macro-names.txt"). Empty = no names kept. The
+    // macros are read again at the end of the next batch, with their names.
+    void setStateDir(std::string dir);
 
     // Fills `colors` with the colours to show now and returns true when they changed since the
     // last call. Called on the worker thread.
@@ -193,6 +197,8 @@ private:
 
     SessionFactory sessions_;
     SessionFactory offline_;  // guarded by mutex_
+    std::string stateDir_;    // guarded by mutex_
+    bool macrosStale_ = false;  // guarded by mutex_
     std::function<void(const Snapshot &)> onState_;
     std::function<void(const std::string &)> onError_;
     std::mutex mutex_;
