@@ -20,9 +20,9 @@ std::size_t macroStorageUsed(std::span<const Macro> macros)
     return n;
 }
 
-std::string macroProblem(const Macro &m)
+std::string macroProblem(const Macro &m, bool namesOptional)
 {
-    if (m.name.size() < kMinMacroName || m.name.size() > kMaxMacroName)
+    if (!(namesOptional && m.name.empty()) && (m.name.size() < kMinMacroName || m.name.size() > kMaxMacroName))
         return "a macro name needs 2 to 255 characters";
     if (!std::all_of(m.name.begin(), m.name.end(), [](char c) { return c >= 0x20 && c <= 0x7e; }))
         return "a macro name can only hold plain ASCII characters";
@@ -33,10 +33,10 @@ std::string macroProblem(const Macro &m)
     return {};
 }
 
-std::string macrosProblem(std::span<const Macro> macros)
+std::string macrosProblem(std::span<const Macro> macros, bool namesOptional)
 {
     for (const auto &m : macros)
-        if (auto p = macroProblem(m); !p.empty())
+        if (auto p = macroProblem(m, namesOptional); !p.empty())
             return p;
     if (macroStorageUsed(macros) > kMacroStorage)
         return "the macros don't fit in the keyboard's 4096 bytes";

@@ -311,7 +311,7 @@ std::vector<Macro> MemoryBoard::writeMacros(std::span<const Macro> macros)
 {
     if (!model_.macros)
         lacks("macros");
-    if (const auto problem = macrosProblem(macros); !problem.empty())
+    if (const auto problem = macrosProblem(macros, model_.macroNamesOptional); !problem.empty())
         throw Error(problem);
     auto &stored = active().macros;
     stored.clear();

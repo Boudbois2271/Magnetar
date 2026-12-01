@@ -498,12 +498,14 @@ backend sends").
   last known state taking a macro change on the active profile only; fixed (it now takes the
   macros and the other profiles' rebound keys on every profile; regression test). A deletion that
   fails partway leaves the other profiles' keys it already rebound out of the last known state, so
-  the next connect would ask once. Still open (seen on the board, 2026-12-01): after adding and
-  naming a macro in the app, the next launch asked "differs from last known"; loading the
-  keyboard's state showed the macro with its name. Delete, empty save and naming across a restart
-  work. While a v1 macro has no name,
-  macro saves on the app's offline copy (`MemoryBoard`) and restores that change macros are
-  refused (`macrosProblem` wants names); saving on the board works.
+  the next connect would ask once. Seen on the board (2026-12-01): after adding and naming a macro
+  in the app, the next launch asked "differs from last known"; loading the keyboard's state showed
+  the macro with its name. Adding, naming and renaming through the v1 backend keep the last known
+  state right (test on the pretend v1). The one hole found: with Automatic and both boards
+  plugged, the v2 unplugged and the next read opening the v1 with no error between, the v1 was
+  never read whole and its last known state took none of its changes; now any other board is read
+  whole (test). Not confirmed that this is what happened on the board. Delete, empty save and
+  naming across a restart work.
 - Write timing is unmeasured: 30 ms after a write, 250 ms after one that commits (`07`, `03`,
   `0a`/`10` batches, macros, colours, travel). Only `04` is measured (50 ms). A write the board
   gets while busy is lost if a request follows before it is done: true for `04` (measured), assumed

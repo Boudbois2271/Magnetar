@@ -64,9 +64,10 @@ std::size_t macroStorageUsed(std::span<const Macro> macros);
 
 // Why the macro can't be stored, or "" if it can: name of 2–255 printable ASCII characters,
 // no key or mouse step with usage 0. A macro with no steps is allowed (the blob holds just its name).
-std::string macroProblem(const Macro &m);
+// namesOptional (Model::macroNamesOptional): an empty name is allowed too.
+std::string macroProblem(const Macro &m, bool namesOptional = false);
 // The same for a whole list, and that it fits in kMacroStorage.
-std::string macrosProblem(std::span<const Macro> macros);
+std::string macrosProblem(std::span<const Macro> macros, bool namesOptional = false);
 
 // The vendor app gives the last step a delay of 1 ms; macros are written that way.
 Macro normalizedMacro(Macro m);

@@ -73,6 +73,7 @@ struct Model {
     bool layerReset = false;
     bool macros = false;
     bool macrosShared = false;  // one set of macros for every profile (v1), not one per profile
+    bool macroNamesOptional = false;  // names kept by the app, not the board (v1): a macro may have none
     // Filled from third-party docs, not checked on the board yet (akko-protocol-3151.md).
     bool provisional = false;
 
