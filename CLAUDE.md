@@ -54,7 +54,10 @@ editing, run `bin/test`, then `bin/install` for the CLI; `bin/package` updates e
 
 Protocol knowledge comes from our own traffic captures (vendor software ↔ a keyboard we own) or
 from public open-source projects, credited by name in the protocol doc and the README. Protocol
-facts are interface information, not the vendor's code. To stay on safe ground:
+facts are interface information, not the vendor's code. Third-party open-source projects are
+allowed sources, credited, even when their authors got the protocol by decompiling
+(monsgeek-akko-linux); what we never do is read, decompile or deobfuscate vendor binaries, JS or
+firmware ourselves, and "decompiled source" in a conversation means such a project. To stay on safe ground:
 
 - Never decompile or deobfuscate vendor software ourselves, and never paste vendor code, firmware
   or assets into this repo.
