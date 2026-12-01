@@ -51,7 +51,7 @@ A file restores into whichever profile is active, not the one it was saved from.
 | Field | Notes |
 |---|---|
 | `active` | 1-based, the profile active when saved; for the reader only (a restore leaves the active profile as it is) |
-| `settings` | what the model has of `pollingRate` (Hz), `comboOptimization`, `adaptiveCalibration` |
+| `settings` | what the model has of `pollingRate` (Hz), `comboOptimization`, `adaptiveCalibration`, and (v1) `debounce` (ms), `wasdSwap`, `antiMistouch` (true/false), `rtStability` (0-5, 25 ms each), `idleSleepBt`, `idleSleep24g`, `deepSleepBt`, `deepSleep24g` (seconds, 0 = never). The v1 ones may be missing (files from before them): they are then left as the board has them, never compared or written |
 | `profiles` | one object per profile, in order, each with the fields of a profile file above (`name` … `macros`) |
 
 A restore reads every profile (each made active in turn, then the active one again), plans each one

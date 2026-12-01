@@ -395,5 +395,17 @@
   "Write changes to the keyboard": "Écrire les modifications sur le clavier",
   "Load the keyboard's state": "Charger l'état du clavier",
   "Load the app's state": "Charger l'état de l'application",
-  "Load last known state": "Charger le dernier état connu"
+  "Load last known state": "Charger le dernier état connu",
+  "Never": "Jamais",
+  "%1 min": "%1 min",
+  "%1 s": "%1 s",
+  "Swap WASD and Arrows": "Échanger WASD et flèches",
+  "Anti-Mistouch": "Anti-appui accidentel",
+  "Debounce": "Anti-rebond",
+  "Rapid Trigger stability": "Stabilité du Rapid Trigger",
+  "Sleep (wireless)": "Veille (sans fil)",
+  "Bluetooth": "Bluetooth",
+  "2.4 GHz": "2,4 GHz",
+  "Light sleep": "Veille légère",
+  "Deep sleep": "Veille profonde"
 }

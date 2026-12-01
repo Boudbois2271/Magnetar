@@ -1555,6 +1555,35 @@ private slots:
         QCOMPARE(v2settings.keys(), (QStringList{"adaptiveCalibration", "comboOptimization", "pollingRate"}));
     }
 
+    // The app writes them through the v1 backend and shows the read-back; sleep times in seconds.
+    void appWritesTheNewSettings()
+    {
+        FakeRy fake;
+        std::mutex mutex;
+        QTemporaryDir dir;
+        Backend b(swappedSessions(nullptr, fake, mutex), dir.filePath("state.json"));
+        QTRY_VERIFY(b.ready());
+        QCOMPARE(b.baseValues().value("deepSleepBt").toInt(), 900);
+        QVERIFY(b.setBaseValue("debounce", 7));
+        QVERIFY(b.setBaseValue("antiMistouch", 1));
+        QVERIFY(b.setBaseValue("rtStability", 2));
+        QVERIFY(b.setBaseValue("idleSleep24g", 300));
+        QTRY_COMPARE(b.baseValues().value("idleSleep24g").toInt(), 300);
+        QTRY_COMPARE(b.baseValues().value("debounce").toInt(), 7);
+        QCOMPARE(b.baseValues().value("antiMistouch").toInt(), 1);
+        QCOMPARE(b.baseValues().value("rtStability").toInt(), 2);
+        {
+            std::lock_guard lock(mutex);
+            QCOMPARE(fake.debounce, std::uint8_t(7));
+            QCOMPARE(fake.options, (std::array<std::uint8_t, 5>{0, 0, 1, 2, 0}));
+        }
+        QVERIFY(!b.setBaseValue("rtStability", 6));
+        QVERIFY(!b.setBaseValue("idleSleepBt", 65536));
+        QVERIFY(!b.setBaseValue("nkro", 1));
+        QCOMPARE(b.features().value("rtStabilityStepMs").toInt(), 25);
+        QCOMPARE(b.features().value("baseSettingMax").toMap().value("debounce").toInt(), 50);
+    }
+
     // A last known state written before Magnetar knew them doesn't ask on the next plug-in; one
     // with them asks when the board's differ.
     void lastKnownStateWithoutTheNewSettings()

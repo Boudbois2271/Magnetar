@@ -4827,7 +4827,9 @@ private slots:
         QVERIFY(f.value("layerReset").toBool());  // RongYuanBoard writes the factory tables back
         QCOMPARE(f.value("advancedTypes").toList(), QVariantList({"dks", "socd"}));
         QCOMPARE(f.value("actionKinds").toList(), QVariantList({"key", "mouse", "consumer", "macro", "lighting", "layer"}));
-        QCOMPARE(f.value("baseSettings").toList(), QVariantList({"pollingRate"}));
+        QCOMPARE(f.value("baseSettings").toList(),
+                 QVariantList({"pollingRate", "debounce", "wasdSwap", "antiMistouch", "rtStability", "idleSleepBt",
+                               "idleSleep24g", "deepSleepBt", "deepSleep24g"}));
         const auto sent = [&] { std::lock_guard lock(board.mutex); return board.written.size(); }();
         QVERIFY(!b.renameProfile(1, "Work"));
         QVERIFY(!b.setKeyAction(2, 0x29, "00 00 00 04"));  // no Fn1 layer
@@ -5579,6 +5581,44 @@ private slots:
         QVERIFY(!w.item("lightingAllKeys")->isVisible());
         QVERIFY(!w.item("undoColors")->isVisible());
         QCOMPARE(w.item("effectBox")->property("count").toInt(), 26);  // no Visualiser
+        QVERIFY2(w.warnings.isEmpty(), qPrintable(w.warningText()));
+    }
+
+    // The v1's debounce, Rapid Trigger stability, WASD swap, anti-mistouch and sleep times: on
+    // Settings for the v1 only, showing what the board reported.
+    void v1SettingsShowOnV1Only()
+    {
+        KeysWindow w;
+        QVERIFY(w.open());
+        QTRY_VERIFY(w.backend.ready());
+        w.show("settingsPage");
+        QTRY_VERIFY(w.item("settingsColumns")->isVisible());
+        const char *const v1Only[] = {"wasdSwap", "antiMistouch", "debounceBox", "rtStabilityBox", "sleepSection",
+                                      "idleSleepBtBox", "deepSleep24gBox"};
+        for (const char *name : v1Only) {
+            QVERIFY2(w.item(name), name);
+            QVERIFY2(!w.item(name)->isVisible(), name);
+        }
+        QVERIFY(!w.backend.setBaseValue("debounce", 5));  // the v2 has none of them
+        {
+            std::lock_guard lock(w.board.mutex);
+            w.board.model = findModel(kModelTac75heV1);
+        }
+        w.backend.reload();
+        QTRY_COMPARE(w.backend.modelId(), QString("tac75he-v1"));
+        QTRY_VERIFY(w.item("sleepSection")->isVisible());
+        for (const char *name : v1Only)
+            QVERIFY2(w.item(name)->isVisible(), name);
+        QVERIFY(w.item("connectionSection")->isVisible());
+        QCOMPARE(w.item("debounceBox")->property("to").toInt(), 50);
+        QCOMPARE(w.item("rtStabilityBox")->property("to").toInt(), 5);
+        QCOMPARE(w.item("idleSleepBtBox")->property("to").toInt(), 65535 / 60);
+        // This fake has none of them: all 0, as read.
+        QCOMPARE(w.item("debounceBox")->property("displayText").toString(), QString("0 ms"));
+        QCOMPARE(w.item("idleSleepBtBox")->property("displayText").toString(), QString("Never"));
+        QCOMPARE(w.item("wasdSwapSwitch")->property("checked").toBool(), false);
+        QVERIFY(!w.backend.setBaseValue("debounce", 51));
+        QVERIFY(!w.backend.setBaseValue("winKeyLock", 1));  // its own call, and the v1 lacks it
         QVERIFY2(w.warnings.isEmpty(), qPrintable(w.warningText()));
     }
 
