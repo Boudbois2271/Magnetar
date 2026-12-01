@@ -103,7 +103,23 @@ const std::pair<akko::BaseSetting, const char *> kBaseSettingNames[] = {
     {akko::BaseSetting::PollingRate, "pollingRate"},
     {akko::BaseSetting::ComboOptimization, "comboOptimization"},
     {akko::BaseSetting::AdaptiveCalibration, "adaptiveCalibration"},
+    {akko::BaseSetting::Debounce, "debounce"},
+    {akko::BaseSetting::WasdSwap, "wasdSwap"},
+    {akko::BaseSetting::AntiMistouch, "antiMistouch"},
+    {akko::BaseSetting::RtStability, "rtStability"},
+    {akko::BaseSetting::IdleSleepBt, "idleSleepBt"},
+    {akko::BaseSetting::IdleSleep24g, "idleSleep24g"},
+    {akko::BaseSetting::DeepSleepBt, "deepSleepBt"},
+    {akko::BaseSetting::DeepSleep24g, "deepSleep24g"},
 };
+
+// The settings with a property of their own (winKeyLock, pollingRate, …); the others go
+// through baseValues / setBaseValue.
+bool ownProperty(akko::BaseSetting s)
+{
+    return s == akko::BaseSetting::WinKeyLock || s == akko::BaseSetting::PollingRate
+           || s == akko::BaseSetting::ComboOptimization || s == akko::BaseSetting::AdaptiveCalibration;
+}
 
 }  // namespace
 
@@ -157,14 +173,17 @@ QVariantMap Backend::features() const
 {
     const akko::Model &m = model();
     QVariantList advanced, actions, base;
+    QVariantMap baseMax;
     for (const auto &[type, name] : kAdvancedTypeNames)
         if (m.has(type))
             advanced.append(QString::fromLatin1(name));
     for (auto kind : m.actionKinds)
         actions.append(QString::fromLatin1(kActionKindNames[int(kind)]));
     for (const auto &[setting, name] : kBaseSettingNames)
-        if (m.has(setting))
+        if (m.has(setting)) {
             base.append(QString::fromLatin1(name));
+            baseMax.insert(QString::fromLatin1(name), m.baseSettingMax(setting));
+        }
     return {
         {"profileNames", m.profileNames()},
         {"travel", m.travel},
@@ -179,6 +198,8 @@ QVariantMap Backend::features() const
         {"advancedTypes", advanced},
         {"actionKinds", actions},
         {"baseSettings", base},
+        {"baseSettingMax", baseMax},
+        {"rtStabilityStepMs", m.rtStabilityStepMs},
     };
 }
 
@@ -1480,6 +1501,27 @@ bool Backend::setPollingRate(int hz)
     return true;
 }
 
+QVariantMap Backend::baseValues() const
+{
+    QVariantMap values;
+    for (const auto &[setting, name] : kBaseSettingNames)
+        if (!ownProperty(setting))
+            values.insert(QString::fromLatin1(name), akko::baseValue(m_state.base, setting));
+    return values;
+}
+
+bool Backend::setBaseValue(const QString &name, int value)
+{
+    const auto it = std::find_if(std::begin(kBaseSettingNames), std::end(kBaseSettingNames),
+                                 [&](const auto &e) { return name == QLatin1String(e.second); });
+    if (it == std::end(kBaseSettingNames) || ownProperty(it->first) || !model().has(it->first) || value < 0
+        || value > model().baseSettingMax(it->first))
+        return false;
+    const akko::BaseSetting setting = it->first;
+    post(it->second, [setting, value](akko::Board &kb, Snapshot &) { kb.setBaseSetting(setting, value); });
+    return true;
+}
+
 QString Backend::classifyError(const QString &message)
 {
     if (message.startsWith("keyboard not found"))
@@ -2419,6 +2461,7 @@ void Backend::trackLastKnown(const Snapshot &s)
             next.profiles[p].name = s.profileNames[p];
     next.base = s.base;
     next.base.winKeyLock = false;
+    next.unknownSettings.clear();
     next.active = s.profile;
     if (next == *m_lastKnown)
         return;

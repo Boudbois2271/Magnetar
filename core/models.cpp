@@ -95,7 +95,13 @@ Model tac75heV1()
                          "Screen sync", "Music bars", "Train", "Fireworks", "Per-key animation"});
     m.customEffect = ry::kModeUserPicture;
     m.pollingRates.assign(ry::pollingRates().begin(), ry::pollingRates().end());
-    m.baseSettings = {BaseSetting::PollingRate};
+    // Debounce, sleep and the 09 options: DOCUMENTED (monsgeek-akko-linux), never sent yet.
+    m.baseSettings = {BaseSetting::PollingRate, BaseSetting::Debounce,     BaseSetting::WasdSwap,
+                      BaseSetting::AntiMistouch, BaseSetting::RtStability, BaseSetting::IdleSleepBt,
+                      BaseSetting::IdleSleep24g, BaseSetting::DeepSleepBt, BaseSetting::DeepSleep24g};
+    m.maxDebounce = ry::kMaxDebounceMs;
+    m.maxRtStability = ry::kMaxRtStability;
+    m.rtStabilityStepMs = ry::kRtStabilityStepMs;
     // Lighting: brightness, speed and direction ± and colour cycle only; Layer: Fn only (no Fn1).
     m.actionKinds = {ActionKind::Key,   ActionKind::Mouse,    ActionKind::Consumer,
                      ActionKind::Macro, ActionKind::Lighting, ActionKind::Layer};
@@ -146,6 +152,20 @@ int Model::pollingRateCode(int hz) const
 bool Model::has(BaseSetting s) const
 {
     return std::find(baseSettings.begin(), baseSettings.end(), s) != baseSettings.end();
+}
+
+int Model::baseSettingMax(BaseSetting s) const
+{
+    switch (s) {
+    case BaseSetting::PollingRate: return std::max(0, int(pollingRates.size()) - 1);
+    case BaseSetting::Debounce: return maxDebounce;
+    case BaseSetting::RtStability: return maxRtStability;
+    case BaseSetting::IdleSleepBt:
+    case BaseSetting::IdleSleep24g:
+    case BaseSetting::DeepSleepBt:
+    case BaseSetting::DeepSleep24g: return 0xFFFF;
+    default: return 1;
+    }
 }
 
 bool Model::has(ActionKind k) const

@@ -57,6 +57,10 @@ class Backend : public QObject {
     Q_PROPERTY(int pollingRate READ pollingRate NOTIFY stateChanged)
     Q_PROPERTY(QVariantList pollingRates READ pollingRates NOTIFY modelChanged)
     Q_PROPERTY(bool restarting READ restarting NOTIFY connectionChanged)
+    // The other Base Functions settings, by their features.baseSettings name ("debounce",
+    // "wasdSwap", "antiMistouch", "rtStability", "idleSleepBt", "idleSleep24g", "deepSleepBt",
+    // "deepSleep24g") → the board's value (flags 0 or 1; ms, RT stability level, seconds).
+    Q_PROPERTY(QVariantMap baseValues READ baseValues NOTIFY stateChanged)
     // Keys page. layout: [{id, x, y, w}] in quarter key widths. keymap: one object per layer,
     // key ID (as a string) → action info (see actionInfo).
     Q_PROPERTY(QVariantList layout READ layout CONSTANT)
@@ -116,7 +120,8 @@ class Backend : public QObject {
     // What the board has: profileNames, travel, perKeyColors, mural, visualiser (Mural or
     // bands), visualiserBands, calibration, layerReset, macros (bools), and the lists
     // advancedTypes ("toggle", … as in advancedKeys), actionKinds ("key", … as in actionInfo),
-    // baseSettings ("winKeyLock", "pollingRate", "comboOptimization", "adaptiveCalibration").
+    // baseSettings ("winKeyLock", "pollingRate", "comboOptimization", "adaptiveCalibration", and
+    // baseValues' names), baseSettingMax (name → the largest value), rtStabilityStepMs.
     Q_PROPERTY(QVariantMap features READ features NOTIFY modelChanged)
     // The effect key that switches to the Visualiser (effectKeyCode); the board's effects below it.
     Q_PROPERTY(int visualiserEffectKey READ visualiserEffectKey CONSTANT)
@@ -173,6 +178,7 @@ public:
     bool adaptiveCalibration() const { return m_state.base.adaptiveCalibration; }
     int pollingRate() const { return model().pollingRateHz(m_state.base.pollingRate); }
     QVariantList pollingRates() const;  // Hz, ascending
+    QVariantMap baseValues() const;
     bool restarting() const { return m_restarting; }
 
     QVariantList layout() const;
@@ -390,6 +396,9 @@ public:
     // The keyboard restarts after the change; restarting stays true until it has been read
     // again. False, and nothing sent, for a rate it doesn't have.
     Q_INVOKABLE bool setPollingRate(int hz);
+    // One of baseValues' settings. False, and nothing sent, for one the model lacks or a value
+    // out of its range.
+    Q_INVOKABLE bool setBaseValue(const QString &name, int value);
 
     // How long the keyboard takes to come back after a polling-rate change (measured ~1 s on
     // Linux), and how long to keep waiting before showing the error.

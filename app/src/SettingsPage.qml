@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Settings: which keyboard to use, base functions (Win Key Lock, Combo Optimization, Adaptive
-// Calibration), the way into key calibration, polling rate, profile backup to a file and back,
+// Calibration; the v1's WASD swap, anti-mistouch, debounce, Rapid Trigger stability and sleep
+// times), the way into key calibration, polling rate, profile backup to a file and back,
 // what the app knows about the keyboard, and About (the not-affiliated notice and the licence).
 // Only what the keyboard's model has is shown. Controls show what the keyboard reported; after a
 // change they go back to that read-back. The keyboard choice and About show without a keyboard.
@@ -96,6 +97,48 @@ Item {
                 row.toggled(checked)
                 checked = Qt.binding(() => row.value)
             }
+        }
+    }
+    // A number setting (baseValues): shows the read-back, not the click.
+    component NumberRow: OptionRow {
+        id: numberRow
+        property string setting
+        property alias box: spin
+        AppSpinBox {
+            id: spin
+            objectName: numberRow.setting + "Box"
+            from: 0
+            to: backend.features.baseSettingMax[numberRow.setting] || 0
+            value: backend.baseValues[numberRow.setting] || 0
+            onValueModified: {
+                backend.setBaseValue(numberRow.setting, value)
+                value = Qt.binding(() => backend.baseValues[numberRow.setting] || 0)
+            }
+        }
+    }
+    // A sleep time, in whole minutes (the board keeps seconds): a time read that isn't one
+    // shows in seconds until it is changed.
+    component SleepBox: AppSpinBox {
+        id: sleepBox
+        property string setting
+        readonly property int seconds: backend.baseValues[setting] || 0
+        objectName: setting + "Box"
+        // Narrow windows: both shrink, down to what "Never" and the buttons need.
+        Layout.fillWidth: true
+        Layout.preferredWidth: 150 * ui.unit
+        Layout.maximumWidth: 150 * ui.unit
+        Layout.minimumWidth: 110 * ui.unit
+        from: 0
+        to: Math.floor((backend.features.baseSettingMax[setting] || 0) / 60)
+        editable: true
+        value: Math.round(seconds / 60)
+        textFromValue: (v) => v === 0 && seconds === 0 ? qsTr("Never")
+                              : v === Math.round(seconds / 60) && seconds % 60 !== 0 ? qsTr("%1 s").arg(seconds)
+                              : v === 0 ? qsTr("Never") : qsTr("%1 min").arg(v)
+        valueFromText: (t) => parseInt(t) || 0
+        onValueModified: {
+            backend.setBaseValue(setting, value * 60)
+            value = Qt.binding(() => Math.round(sleepBox.seconds / 60))
         }
     }
     // A fact about the keyboard: name in the secondary colour, then the value.
@@ -324,6 +367,37 @@ Item {
                                 value: backend.adaptiveCalibration
                                 onToggled: (on) => backend.setAdaptiveCalibration(on)
                             }
+                            SettingRow {
+                                objectName: "wasdSwap"
+                                visible: frame.shown && page.has("wasdSwap")
+                                enabled: frame.live
+                                name: qsTr("Swap WASD and Arrows")
+                                value: !!backend.baseValues.wasdSwap
+                                onToggled: (on) => backend.setBaseValue("wasdSwap", on ? 1 : 0)
+                            }
+                            SettingRow {
+                                objectName: "antiMistouch"
+                                visible: frame.shown && page.has("antiMistouch")
+                                enabled: frame.live
+                                name: qsTr("Anti-Mistouch")
+                                value: !!backend.baseValues.antiMistouch
+                                onToggled: (on) => backend.setBaseValue("antiMistouch", on ? 1 : 0)
+                            }
+                            NumberRow {
+                                visible: frame.shown && page.has("debounce")
+                                enabled: frame.live
+                                name: qsTr("Debounce")
+                                setting: "debounce"
+                                box.textFromValue: (v) => qsTr("%1 ms").arg(v)
+                            }
+                            // Levels shown in ms: one step (Model::rtStabilityStepMs) each, 0 = off.
+                            NumberRow {
+                                visible: frame.shown && page.has("rtStability")
+                                enabled: frame.live
+                                name: qsTr("Rapid Trigger stability")
+                                setting: "rtStability"
+                                box.textFromValue: (v) => qsTr("%1 ms").arg(v * backend.features.rtStabilityStepMs)
+                            }
                         }
                     }
 
@@ -458,6 +532,43 @@ Item {
                     Layout.alignment: Qt.AlignTop
                     Layout.maximumWidth: 460 * ui.unit
                     spacing: 8 * ui.unit
+
+                    // Wireless only: a wired board keeps them but doesn't use them.
+                    Card {
+                        objectName: "sleepSection"
+                        visible: frame.shown && page.has("idleSleepBt")
+                        enabled: frame.live
+                        title: qsTr("Sleep (wireless)")
+                        GridLayout {
+                            Layout.fillWidth: true
+                            columns: 3
+                            columnSpacing: 8 * ui.unit
+                            rowSpacing: 0
+                            Item { Layout.fillWidth: true }
+                            Label { text: qsTr("Bluetooth"); color: theme.secondary; Layout.alignment: Qt.AlignHCenter }
+                            Label { text: qsTr("2.4 GHz"); color: theme.secondary; Layout.alignment: Qt.AlignHCenter }
+                            Label {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                Layout.preferredHeight: page.rowHeight
+                                verticalAlignment: Text.AlignVCenter
+                                text: qsTr("Light sleep")
+                                elide: Text.ElideRight
+                            }
+                            SleepBox { setting: "idleSleepBt" }
+                            SleepBox { setting: "idleSleep24g" }
+                            Label {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                Layout.preferredHeight: page.rowHeight
+                                verticalAlignment: Text.AlignVCenter
+                                text: qsTr("Deep sleep")
+                                elide: Text.ElideRight
+                            }
+                            SleepBox { setting: "deepSleepBt" }
+                            SleepBox { setting: "deepSleep24g" }
+                        }
+                    }
 
                     Card {
                         objectName: "deviceSection"

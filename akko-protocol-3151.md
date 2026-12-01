@@ -64,10 +64,13 @@ Code: `core/rongyuan_protocol.*` (frames, `akko::ry`), `core/rongyuan_map.*` (to
 
 | Board call | Requests | Notes |
 |---|---|---|
-| reads | `84`, `87`, `8f`, `83`; `8a`/`90` pages; `8b` pages (until the macro's end marker); `8c` × 6; `e5` tables `00 01 02 03 04 06 07 09 0a fb fe` | read-only; `84 87 83 8a 90` sent by `magctl` on our board 2026-12-01, answers right: KNOWN |
+| reads | `84`, `87`, `8f`, `83`, `86`, `89`, `91`; `8a`/`90` pages; `8b` pages (until the macro's end marker); `8c` × 6; `e5` tables `00 01 02 03 04 06 07 09 0a fb fe` | read-only; `84 87 83 8a 90` sent by `magctl` on our board 2026-12-01, answers right: KNOWN |
 | `setProfile` | `04 p` | 50 ms, then `84`; sent by the app and `magctl` on our board, timing measured: KNOWN |
 | `setLighting`, `setEffect` | `07` (current `87` modified: direction kept, effect 13 gets slot 0) | then `87` |
 | `setBaseSetting` (polling rate) | `03 00 code` | then `83` |
+| `setBaseSetting` (debounce) | `06 ms`, 0-50 | then `86`; never sent to our board yet |
+| `setBaseSetting` (WASD swap, anti-mistouch, RT stability) | `89` read, then `09` with that one field changed, os and fnLayer as read | then `89`; never sent to our board yet |
+| `setBaseSetting` (a sleep time) | `91` read, then `11` with that one time changed, the other three as read | then `91`; never sent to our board yet |
 | `setKey`, `resetLayer` | `0a` per key (commit on the last), `10` per key (Fn, Windows); `0b` first when a "Times n" binding changes the macro's repeat | then `8a`/`90` |
 | `setTravel` | `65` per key, subs `00 01` / `02 03 07` / `fb 06`, only values that change, last commits | then the `e5` tables |
 | `setColors` | `0c` × 7, user picture slot 0 | then `8c` |
@@ -78,7 +81,8 @@ Code: `core/rongyuan_protocol.*` (frames, `akko::ry`), `core/rongyuan_map.*` (to
 | `calibrate` | `1c 01`, ~2 s, `1c 00`; `1e 01`, `e5 fe` polled, `1e 00` (also on errors) | |
 | `streamBands` | `07` Music bars (unless 20/22 is on), `0d` every 20 ms, `07` back as it was | the app keeps Music bars on between its ~1 s sessions: `07` back only when the stream ends; used by the app on our board (no flash between sessions) |
 
-Never sent: `01` (factory reset), `06`, `09`, `11`, `17`, `08` (side LEDs).
+Never sent: `01` (factory reset), `17`, `08` (side LEDs). `06`, `09`, `11`: in the backend and the
+app, not sent to our board yet (the first send needs my OK).
 
 Transport timing: see "Timing" below.
 
@@ -314,7 +318,8 @@ v1 = this RongYuan board (`3151:502d`), v2 = the BY Tech board (`38ee:0016`) Mag
 | Multi-Point, Release | yes | no | — |
 | Calibration | yes | yes, progress only (no stored values) | rest then bottom; progress as samples |
 | Polling rate | yes | yes (to 8000 Hz) | yes |
-| Debounce, sleep times, anti-mistouch, RT stability, OS mode | no | yes | codec only (no Board API) |
+| Debounce, sleep times, anti-mistouch, RT stability, WASD swap | no | yes | `BaseSetting` (`magctl settings`) |
+| OS mode, alternate layer (`09` os, fnLayer) | no | yes | kept as read |
 | Factory reset | | `01` | documented only |
 | Board events | `fe 0b`, `fe 09` | report `05` | `parseEvent` |
 

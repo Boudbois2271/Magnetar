@@ -62,6 +62,16 @@ enum class BaseSetting : std::uint8_t {
     PollingRate,          // a polling-rate code (Model::pollingRates); the keyboard restarts after a change
     ComboOptimization,    // 1 on (stock)
     AdaptiveCalibration,  // 1 on (stock)
+    Debounce,             // ms, 0..Model::maxDebounce
+    WasdSwap,             // 1 on: W A S D and the arrow keys swap
+    AntiMistouch,         // 1 on
+    RtStability,          // Rapid Trigger stability, 0 off..Model::maxRtStability (Model::rtStabilityStepMs each)
+    // Sleep times, seconds, 0 = never, 0..65535. Idle = lights off; deep = the board sleeps. The
+    // board keeps one pair per wireless mode (Bluetooth, 2.4 GHz).
+    IdleSleepBt,
+    IdleSleep24g,
+    DeepSleepBt,
+    DeepSleep24g,
 };
 
 struct BaseFunctions {
@@ -69,9 +79,19 @@ struct BaseFunctions {
     std::uint8_t pollingRate = 0;  // code: index into Model::pollingRates
     bool comboOptimization = true;
     bool adaptiveCalibration = true;
+    int debounce = 0;
+    bool wasdSwap = false;
+    bool antiMistouch = false;
+    int rtStability = 0;
+    int idleSleepBt = 0, idleSleep24g = 0, deepSleepBt = 0, deepSleep24g = 0;
 
     bool operator==(const BaseFunctions &) const = default;
 };
+
+// One setting's value in b (flags as 0 or 1, the polling rate as its code), and the same the
+// other way round. Values are taken as given: range checks are the board's.
+int baseValue(const BaseFunctions &b, BaseSetting s);
+void setBaseValue(BaseFunctions &b, BaseSetting s, int value);
 
 // Why a board can't store this profile name (empty: it can): printable ASCII only, 1 to
 // maxLength characters (Model::maxProfileName). An empty name would need the stock name, a
@@ -110,10 +130,10 @@ public:
     virtual std::uint16_t firmwareVersion() = 0;
 
     virtual BaseFunctions baseFunctions() = 0;
-    // Returns the board's value. Throws before sending anything for a value out of range, and
-    // after writing if the read-back differs. A polling-rate change restarts the keyboard
-    // right after the read-back.
-    virtual std::uint8_t setBaseSetting(BaseSetting setting, std::uint8_t value) = 0;
+    // Returns the board's value. Throws before sending anything for a setting the model lacks or
+    // a value out of range (Model::baseSettingMax), and after writing if the read-back differs.
+    // A polling-rate change restarts the keyboard right after the read-back.
+    virtual int setBaseSetting(BaseSetting setting, int value) = 0;
 
     // Keymap of the active profile, layers numbered as Model::layerNames.
     virtual std::vector<std::pair<std::uint16_t, Action>> readLayer(int layer) = 0;

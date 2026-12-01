@@ -255,11 +255,14 @@ constexpr std::uint16_t kCalibrated = 300;
 
 // ---- Keyboard options (09 / 89), whole set: read, change, write back ----
 
+constexpr int kMaxRtStability = 5;
+constexpr int kRtStabilityStepMs = 25;
+
 struct KbOptions {
     std::uint8_t os = 0;  // 0 Windows, 1 macOS, 2 iOS, 3 Android (over USB the board re-derives it)
     std::uint8_t fnLayer = 0;      // 0 or 1: which keymatrix layer types (the "alternate layer")
     bool antiMistouch = false;
-    std::uint8_t rtStability = 0;  // 0-5, 25 ms per step
+    std::uint8_t rtStability = 0;  // 0-kMaxRtStability, kRtStabilityStepMs per step
     bool wasdSwap = false;
     bool operator==(const KbOptions &) const = default;
 };

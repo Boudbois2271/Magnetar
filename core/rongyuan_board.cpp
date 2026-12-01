@@ -382,28 +382,130 @@ std::uint16_t RongYuanBoard::firmwareVersion()
     return d->firmware;
 }
 
+namespace {
+
+std::uint16_t &sleepTime(ry::SleepTimes &t, BaseSetting s)
+{
+    switch (s) {
+    case BaseSetting::IdleSleepBt: return t.idleBt;
+    case BaseSetting::IdleSleep24g: return t.idle24g;
+    case BaseSetting::DeepSleepBt: return t.deepBt;
+    case BaseSetting::DeepSleep24g: return t.deep24g;
+    default: throw Error("not a sleep time");
+    }
+}
+
+bool isSleepTime(BaseSetting s)
+{
+    return s == BaseSetting::IdleSleepBt || s == BaseSetting::IdleSleep24g || s == BaseSetting::DeepSleepBt
+           || s == BaseSetting::DeepSleep24g;
+}
+
+bool isKbOption(BaseSetting s)
+{
+    return s == BaseSetting::WasdSwap || s == BaseSetting::AntiMistouch || s == BaseSetting::RtStability;
+}
+
+// The set command, for errors.
+std::string baseCommand(BaseSetting s)
+{
+    if (s == BaseSetting::PollingRate)
+        return "03";
+    if (s == BaseSetting::Debounce)
+        return "06";
+    return isKbOption(s) ? "09" : "11";
+}
+
+}  // namespace
+
+ry::KbOptions RongYuanBoard::readKbOptions()
+{
+    const auto o = ry::parseKbOptions(query(ry::frame(cmd::kGetKbOptions), true, "89"));
+    if (!o)
+        throw Error("unreadable answer to command 89");
+    return *o;
+}
+
+ry::SleepTimes RongYuanBoard::readSleep()
+{
+    const auto t = ry::parseSleep(query(ry::frame(cmd::kGetSleep), true, "91"));
+    if (!t)
+        throw Error("unreadable answer to command 91");
+    return *t;
+}
+
+int RongYuanBoard::readBaseSetting(BaseSetting setting)
+{
+    switch (setting) {
+    case BaseSetting::PollingRate: {
+        const auto hz = ry::parsePollingRate(query(ry::frame(cmd::kGetPollingRate), true, "83"));
+        const int code = hz ? model().pollingRateCode(*hz) : -1;
+        if (code < 0)
+            throw Error("unreadable answer to command 83");
+        return code;
+    }
+    case BaseSetting::Debounce: {
+        const auto ms = ry::parseDebounce(query(ry::frame(cmd::kGetDebounce), true, "86"));
+        if (!ms)
+            throw Error("unreadable answer to command 86");
+        return *ms;
+    }
+    case BaseSetting::WasdSwap: return readKbOptions().wasdSwap;
+    case BaseSetting::AntiMistouch: return readKbOptions().antiMistouch;
+    case BaseSetting::RtStability: return readKbOptions().rtStability;
+    default: {
+        auto t = readSleep();
+        return sleepTime(t, setting);
+    }
+    }
+}
+
 BaseFunctions RongYuanBoard::baseFunctions()
 {
-    const auto hz = ry::parsePollingRate(query(ry::frame(cmd::kGetPollingRate), true, "83"));
-    const int code = hz ? model().pollingRateCode(*hz) : -1;
-    if (code < 0)
-        throw Error("unreadable answer to command 83");
     BaseFunctions b;
-    b.pollingRate = u8(code);
+    b.pollingRate = u8(readBaseSetting(BaseSetting::PollingRate));
+    b.debounce = readBaseSetting(BaseSetting::Debounce);
+    const auto o = readKbOptions();
+    b.wasdSwap = o.wasdSwap;
+    b.antiMistouch = o.antiMistouch;
+    b.rtStability = o.rtStability;
+    const auto t = readSleep();
+    b.idleSleepBt = t.idleBt;
+    b.idleSleep24g = t.idle24g;
+    b.deepSleepBt = t.deepBt;
+    b.deepSleep24g = t.deep24g;
     return b;
 }
 
-std::uint8_t RongYuanBoard::setBaseSetting(BaseSetting setting, std::uint8_t value)
+int RongYuanBoard::setBaseSetting(BaseSetting setting, int value)
 {
-    if (setting != BaseSetting::PollingRate)
+    if (!model().has(setting))
         throw Error(model().name + " has no such setting");
-    const int hz = model().pollingRateHz(value);
-    if (hz == 0)
-        throw Error("value " + std::to_string(value) + " out of range for command 03");
-    send(ry::setPollingRate(hz), true);
-    const std::uint8_t back = baseFunctions().pollingRate;
+    const std::string what = baseCommand(setting);
+    if (value < 0 || value > model().baseSettingMax(setting))
+        throw Error("value " + std::to_string(value) + " out of range for command " + what);
+    // Every one of them commits: the polling rate restarts the board, the others are stored.
+    if (setting == BaseSetting::PollingRate) {
+        send(ry::setPollingRate(model().pollingRateHz(value)), true);
+    } else if (setting == BaseSetting::Debounce) {
+        send(ry::setDebounce(value), true);
+    } else if (isKbOption(setting)) {
+        ry::KbOptions o = readKbOptions();
+        if (setting == BaseSetting::WasdSwap)
+            o.wasdSwap = value != 0;
+        else if (setting == BaseSetting::AntiMistouch)
+            o.antiMistouch = value != 0;
+        else
+            o.rtStability = u8(value);
+        send(ry::setKbOptions(o), true);
+    } else if (isSleepTime(setting)) {
+        ry::SleepTimes t = readSleep();
+        sleepTime(t, setting) = std::uint16_t(value);
+        send(ry::setSleep(t), true);
+    }
+    const int back = readBaseSetting(setting);
     if (back != value)
-        throw Error("the keyboard kept " + std::to_string(back) + " after command 03");
+        throw Error("the keyboard kept " + std::to_string(back) + " after command " + what);
     return back;
 }
 

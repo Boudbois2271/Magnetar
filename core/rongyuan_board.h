@@ -90,9 +90,12 @@ public:
 
     std::uint16_t firmwareVersion() override;  // 8f, e.g. 0x0502
 
-    // Polling rate only (83 / 03): code = index into Model::pollingRates (8000 … 125 Hz).
+    // 83 polling rate (code = index into Model::pollingRates, 8000 … 125 Hz), 86 debounce,
+    // 89 options (WASD swap, anti-mistouch, RT stability), 91 sleep times.
     BaseFunctions baseFunctions() override;
-    std::uint8_t setBaseSetting(BaseSetting setting, std::uint8_t value) override;
+    // 03, 06, 09 or 11, then that one read back. 09 and 11 carry several settings: the current
+    // set is read first and written back with only this one changed (os and fnLayer as read).
+    int setBaseSetting(BaseSetting setting, int value) override;
 
     // Default = keymatrix layer 0 (8 pages), Fn = Windows Fn table (8 pages), active profile.
     // An empty Fn entry (00 00 00 00) is transparent: the key does what it does on Default, so
@@ -187,6 +190,9 @@ private:
     void writeMagnetism(const std::vector<std::pair<std::uint8_t, std::pair<int, std::vector<std::uint8_t>>>> &writes);
 
     ry::Led readLed();
+    int readBaseSetting(BaseSetting setting);  // only the command that holds it
+    ry::KbOptions readKbOptions();             // 89
+    ry::SleepTimes readSleep();                // 91
     std::array<ry::Config, ry::kKeymatrixPages * ry::kKeysPerPage> readConfigs(int layer, int profile);
     ry::Config readConfig(int layer, int profile, int index);
     void writeConfig(int layer, int profile, int index, const ry::Config &c, bool commit);

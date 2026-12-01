@@ -90,19 +90,17 @@ BaseFunctions MemoryBoard::baseFunctions()
     return b;
 }
 
-std::uint8_t MemoryBoard::setBaseSetting(BaseSetting setting, std::uint8_t value)
+int MemoryBoard::setBaseSetting(BaseSetting setting, int value)
 {
     if (!model_.has(setting))
         lacks("such setting");
-    const bool flag = setting != BaseSetting::PollingRate;
-    if ((flag && value > 1) || (!flag && model_.pollingRateHz(value) == 0))
+    if (value < 0 || value > model_.baseSettingMax(setting))
         throw Error("value out of range: " + std::to_string(value));
-    switch (setting) {
-    case BaseSetting::WinKeyLock: active().winKeyLock = value; break;
-    case BaseSetting::PollingRate: data_.base.pollingRate = value; break;
-    case BaseSetting::ComboOptimization: data_.base.comboOptimization = value; break;
-    case BaseSetting::AdaptiveCalibration: data_.base.adaptiveCalibration = value; break;
-    }
+    if (setting == BaseSetting::WinKeyLock)
+        active().winKeyLock = value;
+    else
+        setBaseValue(data_.base, setting, value);
+    std::erase(data_.unknownSettings, setting);
     ++revision_;
     return value;
 }

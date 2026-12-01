@@ -114,8 +114,16 @@ the handoff, not here.
   bands, 83 keys come from monsgeek-akko-linux's docs, unchecked (4 profiles confirmed by `magctl`).
 - Writes checked on our board: `04`, `0b` and the Visualiser's `07`/`0d`. Every other write is
   DOCUMENTED and needs my yes before its first send.
-- Base Functions extras (debounce `06`, sleep times `11`, WASD swap / anti-mistouch / RT stability
-  `09`, OS mode): codec only, no `Board` API or UI.
+- Debounce (`06`), sleep times (`11`), WASD swap / anti-mistouch / RT stability (`09`): in the
+  backend, `magctl settings` and Settings, never sent to our board (DOCUMENTED; first send of each
+  needs my yes). The hand test: each value written and read back (`magctl --keyboard v1 settings`),
+  the vendor app shows the same, `09` keeps os/fnLayer, WASD swap and anti-mistouch felt on keys,
+  RT stability felt with Rapid Trigger on, debounce 0 vs 50 ms, and whether a wired board sleeps
+  at all (the Sleep card says wireless; the times may do nothing on ours).
+- Debounce/options/sleep writes wait the commit delay (250 ms), a guess like the other writes.
+  Debounce read back above 50 or RT stability above 5 shows as read and can't be written back.
+- Sleep times are set in whole minutes in the app (`magctl` takes seconds); OS mode and the `09`
+  alternate-layer switch are kept as read, not offered.
 - Mod-Tap and Toggle (key modes 3, 4, 5): where their actions live is unknown; not offered (needs a capture).
 - Write timings unmeasured: 30 ms after a write, 250 ms after one that commits. A write sent while
   the board is busy is lost if a request follows: measured for `04`, assumed for the others.
