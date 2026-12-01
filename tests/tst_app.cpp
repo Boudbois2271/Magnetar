@@ -511,6 +511,64 @@ private slots:
         QVERIFY(b.connected());
     }
 
+    // Plugged in, the board's first node is announced before udev gave the seat user its other
+    // nodes: the first open is refused. That used to flash the udev-rule banner for 3 s.
+    void plugInDoesNotFlashThePermissionBanner()
+    {
+        FakeBoard board;
+        board.failWith = "keyboard not found (is it plugged in?)";
+        QTemporaryDir dir;
+        Backend b(fakeSessions(board), dir.filePath("state.json"));
+        b.setHotplugWatched(true);
+        QTRY_COMPARE(b.errorKind(), QString("notFound"));
+        QStringList kinds;
+        connect(&b, &Backend::connectionChanged, &b, [&] { kinds << b.errorKind(); });
+        {
+            std::lock_guard lock(board.mutex);
+            board.failWith = "no permission for /dev/hidraw-test (udev rule missing?)";  // ACL not set yet
+        }
+        b.keyboardAdded();
+        QTest::qWait(600);
+        QVERIFY(!b.connected());
+        QVERIFY2(!kinds.contains("permission"), qPrintable(kinds.join(",")));
+        QCOMPARE(b.errorKind(), QString());  // "Connecting to the keyboard…"
+        {
+            std::lock_guard lock(board.mutex);
+            board.failWith.clear();  // udev is done
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(b.connected(), 1000);  // retried soon, not after 3 s
+        QVERIFY2(!kinds.contains("permission"), qPrintable(kinds.join(",")));
+    }
+
+    // A real lack of permission still says so: at once without a plug-in, after the grace with one.
+    void missingUdevRuleIsStillShown()
+    {
+        FakeBoard board;
+        board.failWith = "no permission for /dev/hidraw-test (udev rule missing?)";
+        QTemporaryDir dir;
+        Backend b(fakeSessions(board), dir.filePath("state.json"));
+        b.setHotplugWatched(true);
+        QTRY_COMPARE(b.errorKind(), QString("permission"));
+        QVERIFY(b.errorDetail().startsWith("no permission"));
+        {
+            std::lock_guard lock(board.mutex);
+            board.failWith = "keyboard not found (is it plugged in?)";  // unplugged
+        }
+        b.refresh();
+        QTRY_COMPARE(b.errorKind(), QString("notFound"));
+        {
+            std::lock_guard lock(board.mutex);
+            board.failWith = "no permission for /dev/hidraw-test (udev rule missing?)";  // for good
+        }
+        QElapsedTimer clock;
+        clock.start();
+        b.keyboardAdded();
+        QTRY_COMPARE(b.errorKind(), QString());
+        QTRY_COMPARE_WITH_TIMEOUT(b.errorKind(), QString("permission"), 5000);
+        QVERIFY(clock.elapsed() >= 2500);  // after the grace, not before
+        QVERIFY(!b.connected());
+    }
+
     void hotplugMatchesTheKeyboardOnly()
     {
         QVERIFY(HotplugWatch::isKeyboard("38ee", "0016"));

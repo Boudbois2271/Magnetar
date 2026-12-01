@@ -326,9 +326,9 @@ reflected in `akko-protocol.md`.
   - Settings → Keyboard to use = v2 changes nothing: the sidebar still says v1, Connected, and the
     app keeps talking to the v1. Picking a model must drop the other board at once (show the
     picked one as not connected). Unplugging does update the sidebar.
-  - On plug-in, the "no permission, install the udev rule from the README" message shows for a few
-    seconds, then goes away by itself (the access is there): it shouldn't show at all, most likely
-    a race with udev applying `uaccess` after the node appears.
+  - Fixed, not checked on the board yet: on plug-in, the "no permission, install the udev rule"
+    message flashed for ~3 s (udev announces one node before the others' access is granted). A
+    refused open within 3 s of a plug-in now shows "Connecting…" and is retried every 250 ms.
 - Naming isn't future-proof: the CLI is `akkoctl` and `--keyboard` takes `v1`/`v2`. Planned: rename
   the CLI (`magnetarctl` or `magctl`, to pick) with its lock, state dir and log, and take full model
   ids (`tac75he-v1`, `tac75he-v2`) everywhere a model is named, before anything is published.

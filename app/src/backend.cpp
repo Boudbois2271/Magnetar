@@ -1504,6 +1504,7 @@ void Backend::applyState(const Snapshot &s)
 
 void Backend::keyboardAdded()
 {
+    m_plugClock.start();
     findKeyboards();
     if (!m_connected || m_restarting)
         refresh();
@@ -1667,14 +1668,21 @@ void Backend::applyError(const QString &message)
     if (std::exchange(m_restarting, false))
         emit connectionChanged();
     const bool wasConnected = std::exchange(m_connected, false);
-    m_errorKind = classifyError(message);
-    m_errorDetail = message;
+    const QString kind = classifyError(message);
+    // Just plugged in: udev announces one of the board's nodes before its rules gave the seat
+    // user the others, so the first opens can be refused. Keep saying "connecting" and try again
+    // soon; only a refusal that outlasts the grace is a missing udev rule.
+    const bool settling = kind == "permission" && m_errorKind != "permission" && m_plugClock.isValid()
+                          && m_plugClock.elapsed() < kPlugGraceMs;
+    m_errorKind = settling ? QString() : kind;
+    m_errorDetail = settling ? QString() : message;
     findKeyboards();
     if (wasConnected)
         emit modelChanged();  // the name shown falls back to the choice
     // Unplugged with a udev watch running: the watch says when it's back; retry rarely, in case
     // an event is missed. Busy, permission and other errors get no udev event: retry often.
-    m_retry.start(m_hotplugWatched && m_errorKind == "notFound" ? kHotplugFallbackMs : kRetryMs);
+    m_retry.start(settling ? kPlugRetryMs
+                  : m_hotplugWatched && m_errorKind == "notFound" ? kHotplugFallbackMs : kRetryMs);
     emit connectionChanged();
 }
 

@@ -353,6 +353,9 @@ public:
     static constexpr int kReportReadMs = 400;
     static constexpr int kRetryMs = 3000;
     static constexpr int kHotplugFallbackMs = 10000;
+    // After a plug-in, "no permission" is udev still at work until this long, retried this often.
+    static constexpr int kPlugGraceMs = 3000;
+    static constexpr int kPlugRetryMs = 250;
 
     bool calibrating() const { return m_calibrating; }
     QVariantMap calibrationDepth() const { return m_calibrationDepth; }
@@ -435,6 +438,7 @@ private:
     QTimer m_restartWait;  // single shot: read the keyboard again
     QTimer m_reportRead;   // single shot: read the board once a burst of Fn reports is over
     QElapsedTimer m_restartClock;
+    QElapsedTimer m_plugClock;  // since the last keyboardAdded()
     // Calibration session, shared with the worker: stop asks it to Finish.
     struct CalibrationRun {
         std::atomic<bool> stop{false};
