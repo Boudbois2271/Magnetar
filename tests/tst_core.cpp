@@ -6,6 +6,9 @@
 #include "lights.h"
 #include "mural.h"
 #include "profile.h"
+#include "keyboard.h"
+#include "memory_board.h"
+#include "models.h"
 
 #include <QTemporaryDir>
 #include <QtTest>
@@ -2321,6 +2324,123 @@ private slots:
         board.travel[0x01].actuation = 900;
         const ProfileData odd = readProfile(kb, 0);
         QVERIFY(planRestore(odd, odd).empty());
+    }
+
+    // ---- whole keyboard ---------------------------------------------------
+    // Every profile is read in turn, then the one active before is active again.
+    void keyboardReadVisitsEveryProfile()
+    {
+        FakeKeyboard board;
+        board.profile = 1;
+        FakeTransport t;
+        t.respond = std::ref(board);
+        ByTechBoard kb(t);
+        kb.setProfileName(2, "Third");
+        t.written.clear();
+        const KeyboardData d = readKeyboard(kb);
+        QCOMPARE(d.profiles.size(), std::size_t(3));
+        QCOMPARE(d.active, 1);
+        QCOMPARE(d.profiles[2].name, std::optional<std::string>("Third"));
+        std::vector<int> switches;
+        for (const auto &w : t.written)
+            if (w[1] == 0x10 && w[2] == 0x00)
+                switches.push_back(w[7]);
+        QCOMPARE(switches, (std::vector<int>{0, 2, 1}));  // the active one is read first
+        QCOMPARE(int(board.profile), 1);
+    }
+
+    // The app's offline copy: edits land on the active profile only, the checks are the board's,
+    // and what needs the hardware is refused.
+    void memoryBoardEditsLikeTheBoard()
+    {
+        FakeKeyboard board;
+        FakeTransport t;
+        t.respond = std::ref(board);
+        ByTechBoard real(t);
+        makeDistinctProfile(real);
+        const KeyboardData start = readKeyboard(real);
+        const Model &v2 = *findModel(kModelTac75heV2);
+        MemoryBoard kb(v2, start);
+        QVERIFY(sameKeyboard(kb.data(), start, v2));
+
+        kb.setProfile(2);
+        const unsigned before = kb.revision();
+        kb.setKey(0, 0x62, keyAction(0x0b));
+        QVERIFY(kb.revision() > before);
+        QCOMPARE(kb.readKey(0, 0x62), keyAction(0x0b));
+        QCOMPARE(kb.data().profiles[0].keymap[0], start.profiles[0].keymap[0]);  // profile 1 untouched
+        QVERIFY(!sameKeyboard(kb.data(), start, v2));
+
+        // A SOCD pair replaces whatever its keys held, and is listed once.
+        AdvancedKey socd = makeAdvanced(AdvancedType::Socd, 0x64);
+        socd.key2 = 0x66;
+        kb.setAdvanced(socd);
+        const auto adv = kb.readAdvancedKeys();
+        QCOMPARE(std::count_if(adv.begin(), adv.end(), [](const AdvancedKey &a) { return a.key == 0x64 || a.key == 0x66; }), 1L);
+        QVERIFY(kb.readAdvanced(0x67).type == AdvancedType::None);  // the old pair's other key is free
+        kb.clearAdvanced(0x66);
+        QVERIFY(kb.readAdvanced(0x64).type == AdvancedType::None);
+
+        // Deleting macro 1 unbinds its keys; travel and colours are kept per part.
+        kb.setProfile(0);
+        const auto gone = kb.deleteMacro(0);
+        QVERIFY(gone.macros.empty());
+        QCOMPARE(kb.readKey(1, 0x62), kUnbound);
+        KeyTravel far = kb.readTravel(std::vector<std::uint16_t>{0x0d})[0];
+        far.actuation = 900;
+        QVERIFY_THROWS_EXCEPTION(Error, kb.setTravel(TravelPart::Actuation, std::vector<KeyTravel>{far}));
+        far.actuation = 300;
+        far.deadTop = 0;  // another part: not written by an Actuation change
+        QCOMPARE(kb.setTravel(TravelPart::Actuation, std::vector<KeyTravel>{far})[0].deadTop, std::uint16_t(37));
+        Lighting l = kb.lighting();
+        l[Lighting::Brightness] = 21;
+        QVERIFY_THROWS_EXCEPTION(Error, kb.setLighting(l));
+        QVERIFY_THROWS_EXCEPTION(Error, kb.setProfileName(0, "Café"));
+        QCOMPARE(kb.setBaseSetting(BaseSetting::PollingRate, 2), std::uint8_t(2));
+        QCOMPARE(kb.data().base.pollingRate, std::uint8_t(2));
+        QVERIFY_THROWS_EXCEPTION(Error, kb.readCalibration());
+        BandsHold hold;
+        QVERIFY_THROWS_EXCEPTION(Error, kb.streamMural([] { return false; }, [](std::vector<KeyColor> &) { return false; }));
+
+        // The active profile and the order of advanced keys don't make another configuration.
+        KeyboardData moved = start;
+        moved.active = 2;
+        std::reverse(moved.profiles[0].advanced.begin(), moved.profiles[0].advanced.end());
+        QVERIFY(sameKeyboard(moved, start, v2));
+    }
+
+    // A whole keyboard written back: only the profiles that differ are visited, the active one is
+    // active again, and the settings come last, the polling rate after the others.
+    void keyboardApplyOrder()
+    {
+        FakeKeyboard board;
+        FakeTransport t;
+        t.respond = std::ref(board);
+        ByTechBoard kb(t);
+        const Model &v2 = kb.model();
+        const KeyboardData now = readKeyboard(kb);
+        MemoryBoard edit(v2, now);
+        edit.setProfile(1);
+        edit.setKey(0, 0x62, keyAction(0x0a));
+        edit.setBaseSetting(BaseSetting::PollingRate, 1);
+        edit.setBaseSetting(BaseSetting::ComboOptimization, 0);
+        edit.setProfile(0);
+        const auto plan = planKeyboard(edit.data(), now, v2);
+        QCOMPARE(plan.size(), std::size_t(3));
+        QVERIFY(plan.profiles[0].empty() && plan.profiles[2].empty());
+        t.written.clear();
+        QVERIFY(applyKeyboard(kb, edit.data(), plan, 0));
+        std::vector<std::pair<int, int>> writes;
+        for (const auto &w : t.written)
+            if (!(w[1] & 0x80))
+                writes.push_back({w[1], w[1] == 0x10 ? w[7] : w[2]});
+        const std::vector<std::pair<int, int>> order{{0x10, 1}, {0x03, 0x00}, {0x10, 0}, {0x04, 0x18}, {0x04, 0x17}};
+        QCOMPARE(writes, order);
+
+        // Profile counts that differ are refused before anything is sent.
+        KeyboardData fewer = now;
+        fewer.profiles.pop_back();
+        QVERIFY_THROWS_EXCEPTION(Error, planKeyboard(fewer, now, v2));
     }
 
     void lockIsExclusive()
