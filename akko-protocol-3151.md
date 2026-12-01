@@ -60,7 +60,7 @@ Code: `core/rongyuan_protocol.*` (frames, `akko::ry`), `core/rongyuan_map.*` (to
 
 | Board call | Requests | Notes |
 |---|---|---|
-| reads | `84`, `87`, `8f`, `83`; `8a`/`90` pages; `8b` pages (until the macro's end marker); `8c` × 6; `e5` tables `00 01 02 03 04 06 07 09 0a fb fe` | read-only |
+| reads | `84`, `87`, `8f`, `83`; `8a`/`90` pages; `8b` pages (until the macro's end marker); `8c` × 6; `e5` tables `00 01 02 03 04 06 07 09 0a fb fe` | read-only; `84 87 83 8a 90` sent by `akkoctl` on our board 2026-12-01, answers right: KNOWN |
 | `setProfile` | `04 p` | then `84` |
 | `setLighting`, `setEffect` | `07` (current `87` modified: direction kept, effect 13 gets slot 0) | then `87` |
 | `setBaseSetting` (polling rate) | `03 00 code` | then `83` |

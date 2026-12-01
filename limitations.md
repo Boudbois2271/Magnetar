@@ -355,9 +355,14 @@ reflected in `akko-protocol.md`.
 ## Firmware behaviour
 - Older TAC75 HE units (serial's last 5 digits ≤ 32000) use a RongYuan controller, USB `3151:502d`,
   configured through 64-byte feature reports. Magnetar, `akkoctl` and the widget didn't find them
-  (2026-11-30, white K0028: `keyboard not found`); core now finds them but has no backend for them
-  yet ("Akko TAC75 HE v1 is not supported yet", not checked on the board). Only the BY Tech
-  `38ee:0016` is supported.
+  (2026-11-30, white K0028: `keyboard not found`). Magnetar now has a v1 backend (`RongYuanBoard`).
+  Read-only check on the white board (2026-12-01): `akkoctl --keyboard v1` `boards`, `status`,
+  `settings`, `keymap default` and `keymap fn` read correctly over feature reports (no write sent).
+  Not yet run on the board: the app, and any write.
+  `akkoctl settings` on v1 still prints `comboOptimization`/`adaptiveCalibration` (v1 has neither;
+  kept so the JSON keeps its shape).
+  Colour mode `07` (our board's) reads as rainbow per monsgeek's code; what the board shows wasn't
+  checked by eye.
   What's known and the capture plan: `akko-protocol-3151.md`.
 - Two concurrent HID sessions wedge the keyboard: it stops sending keystrokes until a clean command
   arrives. Any tool must serialise access; the web app and our code can't run together.
