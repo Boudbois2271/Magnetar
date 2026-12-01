@@ -411,6 +411,11 @@ reflected in `akko-protocol.md`.
 - Board identity is `HID_PHYS` without `/inputN` (the USB port path): the same board moved to
   another port is a new identity. A board without `HID_PHYS` is known by its config node only, and
   its consumer node isn't matched to it.
+- Idea, not designed yet (not to build until I work on it): tell two boards of the same model
+  apart by a unique ID, if the board has one (serial or similar, unchecked). A second v2 that isn't
+  mine would get the choice, the first time it's plugged in, between its own saved state (a
+  separate profile set) and sharing the one of its model. A replacement board (same model, old
+  one broken, no backup file) must still be able to take the model's last known state.
 
 - `magctl` on a v1 (checked against a v2 fake behind the v1 model only): layers, settings and
   polling rates follow the model, but key IDs (`key`, `keymap`) and factory actions are still the
