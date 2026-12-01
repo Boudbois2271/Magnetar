@@ -44,6 +44,16 @@
 #include <set>
 #include <thread>
 
+// QtTest's QTRY_* re-check their condition every 50 ms, so a condition the worker thread meets
+// in 1 ms still costs 50: with ~470 of them that was most of this suite's run time. Same
+// macros, same timeouts and conditions, re-checked every 2 ms.
+#undef QTRY_IMPL
+#define QTRY_IMPL(expr, timeoutAsGiven) \
+    const auto qt_test_timeoutAsMs = std::chrono::milliseconds{timeoutAsGiven}; \
+    const auto qt_test_step = std::chrono::milliseconds(2); \
+    { QTRY_LOOP_IMPL(expr, qt_test_timeoutAsMs, qt_test_step) } \
+    QTRY_TIMEOUT_DEBUG_IMPL(expr, qt_test_timeoutAsMs, qt_test_step)
+
 using namespace akko;
 using namespace akko::test;
 
