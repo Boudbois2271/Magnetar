@@ -1,11 +1,16 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Build, then run the unit tests. They never touch the keyboard.
-# The run is killed after MAGNETAR_TEST_TIMEOUT seconds (default 600), so a hang (a QML layout
-# loop, a wait that never ends) fails instead of blocking the session.
+# A test process is killed after MAGNETAR_TEST_TIMEOUT seconds (default 600), so a hang (a QML
+# layout loop, a wait that never ends) fails instead of blocking the session.
+# With no arguments, AppTests (the slow suite: one real window per test, mostly waiting) runs
+# one process per test function or data row, MAGNETAR_TEST_JOBS (default: CPU count) at a
+# time; its tests share no files or sockets. Arguments, or MAGNETAR_TEST_JOBS=1, run one process.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 limit="${MAGNETAR_TEST_TIMEOUT:-600}"
+jobs="${MAGNETAR_TEST_JOBS:-$(nproc)}"
+bin="$root/build/tests/tests"
 # Hold the build lock for the build and the run, so no other build relinks the tests mid-run.
 mkdir -p "$root/build"
 exec 9>"$root/build/.lock"
@@ -19,15 +24,101 @@ MAGNETAR_BUILD_LOCKED=1 "$root/bin/build" >/dev/null
 log="$root/build/last-test.log"
 filter=(grep -v '^PASS   :')
 [ -n "${MAGNETAR_TEST_VERBOSE:-}" ] && filter=(cat)
-set +e
-timeout --kill-after=10 "$limit" "$root/build/tests/tests" "$@" 2>&1 | tee "$log" | "${filter[@]}"
-status=${PIPESTATUS[0]}
-set -e
-if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
+
+hung() {  # $1 = the log holding the hung run
     echo "bin/test: HUNG: the tests gave no result within ${limit} s and were killed." >&2
     echo "bin/test: the hung test (full log and stack trace in $log):" >&2
-    grep -m 1 -A 1 '^Received signal' "$log" | tail -n 1 >&2 || true
+    grep -m 1 -A 1 '^Received signal' "$1" | tail -n 1 >&2 || true
     echo "bin/test: MAGNETAR_TEST_TIMEOUT=<s> changes the limit." >&2
     exit 124
+}
+
+suites="${MAGNETAR_SUITES:-core,cli,app,rongyuan,rongyuan-board}"
+if [ $# -gt 0 ] || [ "$jobs" -le 1 ] || [[ ",$suites," != *,app,* ]]; then
+    set +e
+    timeout --kill-after=10 "$limit" "$bin" "$@" 2>&1 | tee "$log" | "${filter[@]}"
+    status=${PIPESTATUS[0]}
+    set -e
+    if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
+        hung "$log"
+    fi
+    exit "$status"
 fi
-exit "$status"
+
+# ---- AppTests in parallel, the other suites beside it in one process -----------------------
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+others="$(tr ',' '\n' <<<"$suites" | grep -vx app | paste -sd, || true)"
+started=$(date +%s%N)
+other_pid=
+if [ -n "$others" ]; then
+    MAGNETAR_SUITES="$others" timeout --kill-after=10 "$limit" "$bin" >"$tmp/others.log" 2>&1 &
+    other_pid=$!
+fi
+
+# One job per function, or per data row ("function:tag"). Slowest first (times from the last
+# run, in build/app-test-times), so no long job starts last.
+times="$root/build/app-test-times"
+MAGNETAR_SUITES=app "$bin" -datatags 2>/dev/null \
+    | awk '$1 == "AppTests" { f = $2; $1 = ""; $2 = ""; sub(/^ +/, ""); print ($0 == "" ? f : f ":" $0) }' \
+    | awk -F'\t' -v times="$times" 'BEGIN { while ((getline l < times) > 0) { split(l, a, "\t"); t[a[2]] = a[1] } }
+                                     { printf "%d\t%d\t%s\n", ($0 in t ? t[$0] : 999999), NR, $0 }' \
+    | sort -t$'\t' -k1,1nr | cut -f2- >"$tmp/jobs"
+if [ ! -s "$tmp/jobs" ]; then
+    echo "bin/test: AppTests listed no tests ($bin -datatags failed)." >&2
+    exit 1
+fi
+
+run_job() {  # $1 = "index<TAB>function[:tag]"
+    local index="${1%%$'\t'*}" name="${1#*$'\t'}" start status
+    start=$(date +%s%N)
+    MAGNETAR_SUITES=app timeout --kill-after=10 "$limit" "$bin" "$name" >"$tmp/$index.log" 2>&1
+    status=$?
+    printf '%s\t%s\t%s\n' "$status" "$(( ($(date +%s%N) - start) / 1000000 ))" "$name" >"$tmp/$index.status"
+}
+export -f run_job
+export tmp limit bin
+xargs -d '\n' -P "$jobs" -n 1 bash -c 'run_job "$1"' _ <"$tmp/jobs" || true
+
+status=0
+if [ -n "$other_pid" ]; then
+    wait "$other_pid" || status=$?
+    [ "$status" -eq 124 ] || [ "$status" -eq 137 ] && { cp "$tmp/others.log" "$log"; hung "$log"; }
+fi
+
+# The AppTests log in source order, then one Totals line for all of its processes.
+app_log="$tmp/app.log"
+for f in $(cd "$tmp" && ls [0-9]*.log | sort -n); do cat "$tmp/$f"; done >"$app_log"
+app_failed=0 app_hung= crashed=
+rm -f "$times.new"
+for f in "$tmp"/*.status; do
+    IFS=$'\t' read -r s ms name <"$f"
+    printf '%s\t%s\n' "$ms" "$name" >>"$times.new"
+    [ "$s" -ne 0 ] && app_failed=1
+    { [ "$s" -eq 124 ] || [ "$s" -eq 137 ]; } && app_hung=1
+    # A crash prints no FAIL line: name the test.
+    if [ "$s" -ne 0 ] && ! grep -q '^FAIL!' "${f%.status}.log"; then
+        crashed+="bin/test: $name ended with exit status $s and no FAIL line (a crash?)."$'\n'
+    fi
+done
+mv "$times.new" "$times"
+count() {  # $1 = PASS / FAIL! / SKIP; initTestCase and cleanupTestCase run in every process: count them once
+    local all per once
+    all=$(grep -c "^$1 *: AppTests::" "$app_log" || true)
+    per=$(grep -cE "^$1 *: AppTests::(initTestCase|cleanupTestCase)\(\)" "$app_log" || true)
+    once=$(grep -E "^$1 *: AppTests::(initTestCase|cleanupTestCase)\(\)" "$app_log" | sort -u | wc -l)
+    echo $(( all - per + once ))
+}
+elapsed=$(( ($(date +%s%N) - started) / 1000000 ))
+{
+    [ -f "$tmp/others.log" ] && cat "$tmp/others.log"
+    echo "********* Start testing of AppTests ($(wc -l <"$tmp/jobs") processes, $jobs at a time) *********"
+    grep -vE '^(\*\*\*\*\*\*\*\*\* (Start|Finished) testing of AppTests|Totals: |Config: )' "$app_log"
+    echo "Totals: $(count PASS) passed, $(count 'FAIL!') failed, $(count SKIP) skipped, 0 blacklisted, ${elapsed}ms"
+    echo "********* Finished testing of AppTests *********"
+    printf '%s' "$crashed"
+} >"$log"
+"${filter[@]}" <"$log"
+[ -n "$app_hung" ] && hung "$app_log"
+[ "$status" -ne 0 ] || [ "$app_failed" -ne 0 ] && exit 1
+exit 0

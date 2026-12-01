@@ -49,7 +49,7 @@ there: capture logs stay local and are gitignored.
 
 The repo copies are the source of truth; the installed copies don't update themselves. After
 editing code, run `bin/test`, then `bin/install` for the CLI; `bin/package` updates everything.
-Docs-only changes (`*.md`, `docs/`) need no test run. The full run takes ~2 min (the app suite):
+Docs-only changes (`*.md`, `docs/`) need no test run. The full run takes ~12 s (the app suite in parallel, ~2 min in one process):
 while iterating, run only the suite or function you touched, the full run once before the commit,
 and never again on code already green since its last change.
 
@@ -57,7 +57,7 @@ and never again on code already green since its last change.
 
 | Command | What it does |
 |---|---|
-| `bin/test` | Build, then every suite. Prints all but the PASS lines (full log in `build/last-test.log`, `MAGNETAR_TEST_VERBOSE=1` for all). Killed after 600 s with a "HUNG" message naming the hung function, exit 124 (`MAGNETAR_TEST_TIMEOUT=<s>` to change). One build per checkout at a time: a second run waits. Builds go through ccache when installed, so a fresh worktree builds in seconds. |
+| `bin/test` | Build, then every suite. AppTests runs one process per function or data row, `MAGNETAR_TEST_JOBS` (default: CPU count) at a time; its tests must share no files, sockets or settings (temp dirs only). Arguments or `MAGNETAR_TEST_JOBS=1` = one process. Prints all but the PASS lines (full log in `build/last-test.log`, `MAGNETAR_TEST_VERBOSE=1` for all). A process killed after 600 s gives a "HUNG" message naming the hung function, exit 124 (`MAGNETAR_TEST_TIMEOUT=<s>` to change). One build per checkout at a time: a second run waits. Builds go through ccache when installed, so a fresh worktree builds in seconds. |
 | `MAGNETAR_SUITES=app bin/test <function>` | Only those suites (`core, cli, app, rongyuan, rongyuan-board`), so a function name reaches its suite. |
 | `MAGNETAR_SUITES=app MAGNETAR_SCREENSHOTS=<dir> MAGNETAR_SHOT_PAGES=settings bin/test screenshots` | Offscreen screenshots, both models, EN/FR, dark/light. `MAGNETAR_SHOT_PAGES` (comma-separated: `keys, lighting, macros, settings, reconcile`) shoots only the page a UI change touched; unset = all. |
 | `build/cli/magctl --keyboard v1 status` | Dev CLI on one board (`boards` lists them). |
