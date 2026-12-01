@@ -356,7 +356,7 @@
   "the Win Key Lock setting": "le verrouillage de la touche Windows",
   "%1 and %2": "%1 et %2",
   "Everything %1 stores: %2.": "Tout ce que %1 contient : %2.",
-  "%1 not found. Is it plugged in? Settings → Keyboard to use picks another.": "%1 introuvable. Est-il branché ? Réglages → Clavier à utiliser en choisit un autre.",
+  "%1 not found.": "%1 introuvable.",
   "Constant": "Constant",
   "Neon": "Néon",
   "Wave": "Vague",
