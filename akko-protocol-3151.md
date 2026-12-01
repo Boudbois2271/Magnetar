@@ -61,7 +61,7 @@ Code: `core/rongyuan_protocol.*` (frames, `akko::ry`), `core/rongyuan_map.*` (to
 | Board call | Requests | Notes |
 |---|---|---|
 | reads | `84`, `87`, `8f`, `83`; `8a`/`90` pages; `8b` pages (until the macro's end marker); `8c` × 6; `e5` tables `00 01 02 03 04 06 07 09 0a fb fe` | read-only; `84 87 83 8a 90` sent by `magctl` on our board 2026-12-01, answers right: KNOWN |
-| `setProfile` | `04 p` | then `84` |
+| `setProfile` | `04 p` | 50 ms, then `84`; sent by the app and `magctl` on our board, timing measured: KNOWN |
 | `setLighting`, `setEffect` | `07` (current `87` modified: direction kept, effect 13 gets slot 0) | then `87` |
 | `setBaseSetting` (polling rate) | `03 00 code` | then `83` |
 | `setKey`, `resetLayer` | `0a` per key (commit on the last), `10` per key (Fn, Windows); `0b` first when a "Times n" binding changes the macro's repeat | then `8a`/`90` |
@@ -76,9 +76,42 @@ Code: `core/rongyuan_protocol.*` (frames, `akko::ry`), `core/rongyuan_map.*` (to
 
 Never sent: `01` (factory reset), `06`, `09`, `11`, `17`, `08` (side LEDs).
 
-Transport timing (none measured): 20 ms before each read, 5 reads, 3 resends; 30 ms after a write,
-250 ms after one that commits. An answer equal to the last write, or (paged reads) to the request,
-is not an answer; one equal to the previous answer is read again and taken after 3 identical reads.
+Transport timing: see "Timing" below.
+
+### Timing (KNOWN for reads and `04`, measured 2026-12-01, firmware 5.02, wired)
+
+Measured with a throwaway tool through `core/` (lock held, `HidrawTransport`), 50+ tries each.
+
+| What | Measured |
+|---|---|
+| `SET_FEATURE` ioctl | ~0.3-0.5 ms |
+| `GET_FEATURE` ioctl | ~0.5 ms |
+| Idle board, `84 87 8f 83`, `8a` and `e5` pages | answer ready at the first GET: SET → answer ~1 ms (0.9-1.0, max 1.04); 0 early reads in 320 requests |
+| A GET before the board got to the request | reads the request itself back (the board answers in the same buffer); a GET after a write, with no request since, reads the write. Never the previous answer |
+| `04` | `84` read at once shows the new profile (~1.4-1.9 ms after the `04`) |
+| After `04` | busy: a request sent 0-5 ms after it is answered at once; at 6-8 ms waits until ~9 ms; at 10-38 ms waits until ~39 ms (max 43.3); from 40 ms answered at once. A request sent while busy waits in the buffer, and a second SET then replaces it: a write sent while busy and followed by a request is lost (`04` then `04` then `84` at once: 4 of 60 second switches lost) |
+| Tables after `04` | the first `e5` pages (travel tables) read within ~10-15 ms of the `04` return the old profile's values (5-9 of 39 reads when read at once, 2-3 after a 10 ms wait, 0 in 30 runs after 20 ms or more); `87` read at once was right |
+| Answers equal to the request | `84` on profile 1 and `83` at 8000 Hz come back byte for byte as sent: such an answer can't be told from a request not processed yet |
+
+What the backend does (`RongYuanTiming`): GETs back to back after the request, an answer must
+differ from the request (paged) or echo the command, not be the last write, and read the same
+twice in a row; an echoed answer equal to the request is taken after 50 ms (above the busiest
+window); 100 ms without an answer = the request again, 3 times. 50 ms after `04` before
+anything else. Writes other than `04` are not measured: 30 ms after a write, 250 ms after one
+that commits (margin over monsgeek-akko-linux's wired timings).
+
+Before / after on our board (`RongYuanBoard` with each timing, wall time):
+
+| Operation | Requests | Before (20 ms reads, 250 ms after `04`) | After |
+|---|---|---|---|
+| `setProfile` (to profile 2) | 2 | 271 ms | 52 ms |
+| `setProfile` (to profile 1: `84` answer equals the request) | 2 | 271 ms | 101 ms |
+| `readProfile` (one profile, everything) | 76 | 2.40 s | 0.11 s |
+| `readKeyboard` (connect: 4 profiles, 3 switches and back) | 310 | 11.99 s | 0.89 s |
+| `magctl --keyboard v1 status` (whole process) | | 0.10 s | 0.11 s |
+
+Of the 0.89 s, ~0.3 s are the 50 ms waits on answers equal to their request (`84` read on
+profile 1 by each layer read, `83`).
 
 ### Frames
 

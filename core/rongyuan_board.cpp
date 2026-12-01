@@ -211,26 +211,31 @@ std::optional<Config> RongYuanBoard::rawConfig(const Action &a)
 
 ry::Frame RongYuanBoard::query(const ry::Frame &request, bool echo, const std::string &what)
 {
+    using Clock = std::chrono::steady_clock;
     const std::vector<std::uint8_t> req(request.begin(), request.end());
     for (int attempt = 0; attempt <= timing_.retries; ++attempt) {
         t_.setFeature(0, request);
+        const auto sent = Clock::now();
+        std::vector<std::uint8_t> previous;
         int same = 0;
-        for (int r = 0; r < timing_.reads; ++r) {
-            pause(timing_.readDelayMs);
+        for (int r = 1;; ++r) {
             const auto a = t_.getFeature(0, ry::kFrameLen);
-            if (a.size() != ry::kFrameLen)
-                continue;
-            if (!lastWrite_.empty() && a == lastWrite_)
-                continue;  // the write before is still in the buffer
-            if (echo ? !ry::echoes(a, request[0]) : a == req)
-                continue;  // not answered yet
-            if (!lastAnswer_.empty() && a == lastAnswer_ && ++same < timing_.confirmReads)
-                continue;  // the previous answer: stale, unless it stays
-            lastAnswer_ = a;
-            lastWrite_.clear();
-            ry::Frame f{};
-            std::copy(a.begin(), a.end(), f.begin());
-            return f;
+            const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - sent).count();
+            same = a == previous ? same + 1 : 1;
+            previous = a;
+            const bool answer = a.size() == ry::kFrameLen
+                                && (lastWrite_.empty() || a != lastWrite_)  // the write before, still in the buffer
+                                && (echo ? ry::echoes(a, request[0]) : a != req)  // else not answered yet
+                                && same >= timing_.confirmReads
+                                && (a != req || ms >= timing_.sameAsRequestMs);  // maybe not processed yet
+            if (answer) {
+                lastWrite_.clear();
+                ry::Frame f{};
+                std::copy(a.begin(), a.end(), f.begin());
+                return f;
+            }
+            if (r >= timing_.reads && ms >= timing_.answerMs)
+                break;
         }
     }
     throw Error("no response to command " + what);
@@ -238,9 +243,14 @@ ry::Frame RongYuanBoard::query(const ry::Frame &request, bool echo, const std::s
 
 void RongYuanBoard::send(const ry::Frame &frame, bool commit)
 {
+    sendThenWait(frame, commit ? timing_.commitDelayMs : timing_.writeDelayMs);
+}
+
+void RongYuanBoard::sendThenWait(const ry::Frame &frame, int delayMs)
+{
     t_.setFeature(0, frame);
     lastWrite_.assign(frame.begin(), frame.end());
-    pause(commit ? timing_.commitDelayMs : timing_.writeDelayMs);
+    pause(delayMs);
 }
 
 std::vector<ry::Frame> RongYuanBoard::readPages(const std::function<ry::Frame(int)> &request, int pages,
@@ -271,7 +281,9 @@ void RongYuanBoard::setProfile(int index)
 {
     if (index < 0 || index >= ry::kProfileCount)
         throw Error("no such profile: " + std::to_string(index + 1));
-    send(ry::setProfile(index), true);
+    // The board takes up to ~15 ms to load the new profile's tables (reads before that give the
+    // old ones) and is busy up to 43 ms (a write sent then can be overwritten by the next request).
+    sendThenWait(ry::setProfile(index), timing_.profileDelayMs);
     if (const int back = profile(); back != index)
         throw Error("the keyboard stayed on profile " + std::to_string(back + 1));
 }

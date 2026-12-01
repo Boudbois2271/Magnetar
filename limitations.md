@@ -465,20 +465,22 @@ Written from monsgeek-akko-linux's docs and code plus our read-only dump (`akko-
 `RongYuanBoard` uses it; nothing has been sent to the board: every write is DOCUMENTED at best.
 Every v1 write needs my yes before its first send (list in `akko-protocol-3151.md`, "What the
 backend sends").
-- **v1 is slow in the app (board result, not fixed yet).** A profile switch blinks on the board at
-  once but the app shows it ~3 s later; connecting reads for 10+ s (v2: near instant). Cause: every
-  request is serial (SET_FEATURE, sleep 20 ms, GET_FEATURE, again while the answer is stale), and a
-  profile switch re-reads the whole profile (layers, travel pages, colours, DKS rows, macros), so
-  ~100 round trips; connect does it for 4 profiles. The 20 ms / 250 ms waits are guesses, never
-  measured. To try: time real round trips, poll faster with a shorter first wait, show the cached
-  profile at once and check it in the background, skip the 250 ms after `04`.
+- **v1 was slow in the app (board result).** A profile switch showed ~3 s after the board, connect
+  read for 10+ s: fixed sleeps (20 ms before each read, 250 ms after `04`). Now measured and polled
+  (`akko-protocol-3151.md`, "Timing"): switch + profile read 2.7 s -> 0.16 s, connect read 12 s ->
+  0.9 s in `core/`. Not checked in the app yet. Still to do: show the cached profile at once and
+  check it in the background; a lighter connect read.
+- `84` on profile 1 and `83` at 8000 Hz answer byte for byte as the request, so each such read
+  waits 50 ms before it is believed (~0.3 s of a connect: every layer read asks `84`).
 - v1 macros (board results): an empty macro can't be saved; the list shows action counts, no names;
   Save pressed again before the app greys it out saves twice; saving and deleting take very long;
   once, deleting a macro brought the "keyboard state differs from last known" dialog.
-- Transport timing (20 ms read delay, 5 reads, 3 resends, 30 / 250 ms after writes) is unmeasured.
-  A paged read that keeps returning the previous answer is taken as a repeated page after 3 reads:
-  a board that silently ignores a paged GET would be read as the page before.
-- Whether v502 needs a delay after `07`, `04`, `03` or `10` like after a commit: assumed (250 ms).
+- Write timing is unmeasured: 30 ms after a write, 250 ms after one that commits (`07`, `03`,
+  `0a`/`10` batches, macros, colours, travel). Only `04` is measured (50 ms). A write the board
+  gets while busy is lost if a request follows before it is done: true for `04` (measured), assumed
+  for the others, which the delays cover if they are long enough.
+- A busy window caused on the board itself (Fn profile switch) while we read isn't detected beyond
+  the 50 ms rule for answers equal to the request; the 100 ms answer timeout covers the rest.
 - Colour mode: nibble 7 = rainbow is confirmed by eye on our board (it reads `07` and shows a
   rainbow). 8 = one colour and the music modes' 8 = rainbow, 4 = one colour follow their code, unchecked.
 - `resetLayer` writes back the Default and Fn tables read on our board, taken as factory (GUESS for
