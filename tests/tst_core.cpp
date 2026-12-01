@@ -791,6 +791,9 @@ private slots:
         QCOMPARE(b.debounce, 12);
         QCOMPARE(b.deepSleep24g, 65535);
         QVERIFY(b.wasdSwap && b.antiMistouch && b.winKeyLock && !b.comboOptimization);
+        QCOMPARE(findModel(kModelTac75heV1)->baseSettingMax(BaseSetting::Debounce), 50);
+        QCOMPARE(findModel(kModelTac75heV1)->baseSettingMax(BaseSetting::RtStability), 5);
+        QCOMPARE(findModel(kModelTac75heV1)->baseSettingMax(BaseSetting::IdleSleepBt), 65535);
         QCOMPARE(findModel(kModelTac75heV2)->baseSettingMax(BaseSetting::PollingRate), 6);
         QCOMPARE(findModel(kModelTac75heV2)->baseSettingMax(BaseSetting::WinKeyLock), 1);
     }

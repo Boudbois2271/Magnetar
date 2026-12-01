@@ -2419,6 +2419,7 @@ void Backend::trackLastKnown(const Snapshot &s)
             next.profiles[p].name = s.profileNames[p];
     next.base = s.base;
     next.base.winKeyLock = false;
+    next.unknownSettings.clear();
     next.active = s.profile;
     if (next == *m_lastKnown)
         return;

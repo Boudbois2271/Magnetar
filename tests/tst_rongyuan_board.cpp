@@ -6,7 +6,10 @@
 #include "bytech_board.h"
 #include "cli.h"
 #include "fake_transport.h"
+#include "keyboard.h"
+#include "memory_board.h"
 #include "models.h"
+#include "profile_file.h"
 #include "rongyuan_board.h"
 
 #include <QTemporaryDir>
@@ -111,6 +114,9 @@ struct FakeRy {
     int profile = 0;
     std::array<std::uint8_t, 7> led{};  // 07 / 87 bytes 1-7, as on the wire
     std::uint8_t pollCode = 0;
+    std::uint8_t debounce = 0;              // 06 / 86, as read on our board
+    std::array<std::uint8_t, 5> options{};  // 09 / 89 bytes 1-5: os, fnLayer, antiMistouch, rtStability, wasdSwap
+    std::array<std::uint8_t, 8> sleep{};    // 11 / 91 bytes 8-15
     std::array<std::array<Table, ry::kKeymatrixLayers>, ry::kProfileCount> keymatrix{};
     std::array<std::array<Table, ry::kProfileCount>, ry::kFnSystems> fn{};
     Bytes macros = Bytes(ry::kMacroSlots * ry::kMacroBytes, 0xff);
@@ -128,6 +134,8 @@ struct FakeRy {
     {
         const auto &l = fixture("GET 87").answer;
         std::copy(l.begin() + 1, l.begin() + 8, led.begin());
+        const auto &z = fixture("GET 91").answer;
+        std::copy(z.begin() + 8, z.begin() + 16, sleep.begin());
         const Bytes l0 = joined("GET_KEYMATRIX l0", 8), f0 = joined("GET_FN sys0", 8);
         for (int i = 0; i < ry::kMatrixSize; ++i) {
             std::copy_n(l0.begin() + 4 * i, 4, keymatrix[0][0][std::size_t(i)].begin());
@@ -188,6 +196,9 @@ struct FakeRy {
         case 0x04: profile = f[1]; break;
         case 0x07: std::copy(f.begin() + 1, f.begin() + 8, led.begin()); break;
         case 0x03: pollCode = f[2]; break;
+        case 0x06: debounce = f[1]; break;
+        case 0x09: std::copy(f.begin() + 1, f.begin() + 6, options.begin()); break;
+        case 0x11: std::copy(f.begin() + 8, f.begin() + 16, sleep.begin()); break;
         case 0x0a: std::copy_n(f.begin() + 8, 4, keymatrix[f[1]][f[6]][f[2]].begin()); break;
         case 0x10: std::copy_n(f.begin() + 8, 4, fn[f[1]][f[2]][f[3]].begin()); break;
         case 0x0b: {
@@ -242,6 +253,9 @@ struct FakeRy {
         case 0x87: std::copy(led.begin(), led.end(), a.begin() + 1); break;
         case 0x8f: a.assign(fixture("GET 8f").answer.begin(), fixture("GET 8f").answer.end()); break;
         case 0x83: a[2] = pollCode; break;
+        case 0x86: a[1] = debounce; break;
+        case 0x89: std::copy(options.begin(), options.end(), a.begin() + 1); break;
+        case 0x91: std::copy(sleep.begin(), sleep.end(), a.begin() + 8); break;
         case 0x8a: a = paged(configPage(keymatrix[f[1]][f[4]], f[3])); break;
         case 0x90: a = paged(configPage(fn[f[1]][f[2]], f[4])); break;
         case 0x8b: a = paged(page(macros, std::size_t(f[1]) * 512 + std::size_t(f[2]) * 64)); break;
@@ -629,6 +643,127 @@ private slots:
         QVERIFY_THROWS_EXCEPTION(Error, r.kb.setBaseSetting(BaseSetting::PollingRate, 7));
         QVERIFY_THROWS_EXCEPTION(Error, r.kb.setBaseSetting(BaseSetting::WinKeyLock, 1));
         QCOMPARE(r.fake.writes.size(), std::size_t(1));
+    }
+
+    // 86, 89 and 91 as our board answers them (rongyuan-reads.txt).
+    void baseFunctionsReadEverySetting()
+    {
+        Rig r;
+        BaseFunctions want;
+        want.pollingRate = 0;
+        want.debounce = 0;
+        want.idleSleepBt = want.idleSleep24g = 120;
+        want.deepSleepBt = 900;
+        want.deepSleep24g = 600;
+        QVERIFY(r.kb.baseFunctions() == want);
+        r.fake.debounce = 12;
+        r.fake.options = {1, 1, 1, 4, 1};
+        const BaseFunctions b = r.kb.baseFunctions();
+        QCOMPARE(b.debounce, 12);
+        QVERIFY(b.antiMistouch && b.wasdSwap);
+        QCOMPARE(b.rtStability, 4);
+        QVERIFY(r.fake.writes.empty());
+    }
+
+    void debounceWritesThenReadsBack()
+    {
+        Rig r;
+        QCOMPARE(r.kb.setBaseSetting(BaseSetting::Debounce, 5), 5);
+        QCOMPARE(r.fake.writes.size(), std::size_t(1));
+        QCOMPARE_FRAME(r.fake.writes[0], "06 05 00 00 00 00 00 f4");
+        QCOMPARE(r.kb.baseFunctions().debounce, 5);
+        QCOMPARE(r.kb.setBaseSetting(BaseSetting::Debounce, 50), 50);
+        QVERIFY_THROWS_EXCEPTION(Error, r.kb.setBaseSetting(BaseSetting::Debounce, 51));
+        QVERIFY_THROWS_EXCEPTION(Error, r.kb.setBaseSetting(BaseSetting::Debounce, -1));
+        QCOMPARE(r.fake.writes.size(), std::size_t(2));
+        r.fake.ignoreWrites = true;
+        QVERIFY_THROWS_EXCEPTION(Error, r.kb.setBaseSetting(BaseSetting::Debounce, 7));
+    }
+
+    // 09 carries five fields: the ones not changed go back as read (os, fnLayer included).
+    void optionsWriteBackTheWholeSet()
+    {
+        Rig r;
+        r.fake.options = {1, 1, 0, 2, 0};  // macOS, alternate layer, RT stability 50 ms
+        QCOMPARE(r.kb.setBaseSetting(BaseSetting::WasdSwap, 1), 1);
+        QCOMPARE_FRAME(r.fake.writes.back(), "09 01 01 00 02 01 00 f1");
+        QCOMPARE(r.kb.setBaseSetting(BaseSetting::AntiMistouch, 1), 1);
+        QCOMPARE_FRAME(r.fake.writes.back(), "09 01 01 01 02 01 00 f0");
+        QCOMPARE(r.kb.setBaseSetting(BaseSetting::RtStability, 5), 5);
+        QCOMPARE_FRAME(r.fake.writes.back(), "09 01 01 01 05 01 00 ed");
+        QCOMPARE(r.kb.setBaseSetting(BaseSetting::WasdSwap, 0), 0);
+        QCOMPARE_FRAME(r.fake.writes.back(), "09 01 01 01 05 00 00 ee");
+        QCOMPARE(r.fake.writes.size(), std::size_t(4));
+        const BaseFunctions b = r.kb.baseFunctions();
+        QVERIFY(b.antiMistouch && !b.wasdSwap);
+        QCOMPARE(b.rtStability, 5);
+        QVERIFY_THROWS_EXCEPTION(Error, r.kb.setBaseSetting(BaseSetting::RtStability, 6));
+        QVERIFY_THROWS_EXCEPTION(Error, r.kb.setBaseSetting(BaseSetting::WasdSwap, 2));
+        QCOMPARE(r.fake.writes.size(), std::size_t(4));
+        r.fake.ignoreWrites = true;
+        QVERIFY_THROWS_EXCEPTION(Error, r.kb.setBaseSetting(BaseSetting::AntiMistouch, 0));
+    }
+
+    // 11 carries the four times: one changes, the others go back as read.
+    void sleepWritesOneTimeOfFour()
+    {
+        Rig r;
+        QCOMPARE(r.kb.setBaseSetting(BaseSetting::IdleSleep24g, 300), 300);
+        QCOMPARE(r.fake.writes.size(), std::size_t(1));
+        QCOMPARE_FRAME(r.fake.writes[0], "11 00 00 00 00 00 00 ee 78 00 2c 01 84 03 58 02");
+        QCOMPARE(r.kb.setBaseSetting(BaseSetting::DeepSleepBt, 0), 0);  // never
+        QCOMPARE_FRAME(r.fake.writes[1], "11 00 00 00 00 00 00 ee 78 00 2c 01 00 00 58 02");
+        QCOMPARE(r.kb.setBaseSetting(BaseSetting::IdleSleepBt, 65535), 65535);
+        QCOMPARE(r.kb.setBaseSetting(BaseSetting::DeepSleep24g, 1), 1);
+        const BaseFunctions b = r.kb.baseFunctions();
+        QCOMPARE(b.idleSleepBt, 65535);
+        QCOMPARE(b.idleSleep24g, 300);
+        QCOMPARE(b.deepSleepBt, 0);
+        QCOMPARE(b.deepSleep24g, 1);
+        QVERIFY_THROWS_EXCEPTION(Error, r.kb.setBaseSetting(BaseSetting::DeepSleep24g, 65536));
+        QCOMPARE(r.fake.writes.size(), std::size_t(4));
+    }
+
+    // The app's copy takes them, a whole-keyboard restore writes back only those that differ,
+    // before the polling rate, and the diff sees each one.
+    void newSettingsInTheCopyAndTheRestore()
+    {
+        Rig r;
+        const Model &v1 = r.kb.model();
+        const KeyboardData now = readKeyboard(r.kb);
+        QCOMPARE(now.base.idleSleepBt, 120);
+        MemoryBoard edit(v1, now);
+        QCOMPARE(edit.setBaseSetting(BaseSetting::Debounce, 8), 8);
+        QCOMPARE(edit.setBaseSetting(BaseSetting::RtStability, 3), 3);
+        QCOMPARE(edit.setBaseSetting(BaseSetting::WasdSwap, 1), 1);
+        QCOMPARE(edit.setBaseSetting(BaseSetting::DeepSleep24g, 1800), 1800);
+        QCOMPARE(edit.setBaseSetting(BaseSetting::PollingRate, 3), 3);
+        QVERIFY_THROWS_EXCEPTION(Error, edit.setBaseSetting(BaseSetting::Debounce, 51));
+        QVERIFY_THROWS_EXCEPTION(Error, edit.setBaseSetting(BaseSetting::WinKeyLock, 1));
+        QCOMPARE(edit.baseFunctions().deepSleep24g, 1800);
+        for (BaseSetting s : v1.baseSettings) {
+            KeyboardData one = now;
+            setBaseValue(one.base, s, baseValue(now.base, s) ^ 1);
+            QVERIFY(!sameKeyboard(one, now, v1));
+        }
+
+        const auto plan = planKeyboard(edit.data(), now, v1);
+        const std::vector<std::pair<BaseSetting, int>> settings{
+            {BaseSetting::Debounce, 8}, {BaseSetting::WasdSwap, 1}, {BaseSetting::RtStability, 3},
+            {BaseSetting::DeepSleep24g, 1800}, {BaseSetting::PollingRate, 3}};
+        QCOMPARE(plan.settings, settings);
+        QCOMPARE(plan.size(), settings.size());
+        const auto m = r.mark();
+        QVERIFY(applyKeyboard(r.kb, edit.data(), plan, now.active));
+        std::vector<int> commands;
+        for (const auto &w : r.since(m))
+            commands.push_back(w[0]);
+        QCOMPARE(commands, (std::vector<int>{0x06, 0x09, 0x09, 0x11, 0x03}));
+        QCOMPARE(r.fake.debounce, std::uint8_t(8));
+        QCOMPARE(r.fake.options, (std::array<std::uint8_t, 5>{0, 0, 0, 3, 1}));
+        QCOMPARE(r.fake.pollCode, std::uint8_t(3));
+        QCOMPARE(r.kb.baseFunctions().deepSleep24g, 1800);
+        QCOMPARE(r.kb.baseFunctions().idleSleepBt, 120);  // the others as read
     }
 
     // ---- Keymap ----
@@ -1320,6 +1455,112 @@ private slots:
     }
 
     // ---- The app over this backend ----
+
+    // The keyboard file (backups, the app's offline state) carries the new settings; one written
+    // before them loads with them unknown, and a restore of it leaves the board's as they are.
+    void keyboardFileKeepsTheNewSettings()
+    {
+        Rig r;
+        const Model &v1 = r.kb.model();
+        KeyboardData d = readKeyboard(r.kb);
+        d.base.debounce = 7;
+        d.base.wasdSwap = true;
+        d.base.rtStability = 2;
+        d.base.deepSleepBt = 1200;
+        const QByteArray json = keyboardFileJson(d, 0x0502, v1);
+        const auto settings = QJsonDocument::fromJson(json).object().value("settings").toObject();
+        QCOMPARE(settings.value("debounce").toInt(), 7);
+        QCOMPARE(settings.value("wasdSwap").toBool(), true);
+        QCOMPARE(settings.value("antiMistouch").toBool(), false);
+        QCOMPARE(settings.value("rtStability").toInt(), 2);
+        QCOMPARE(settings.value("idleSleepBt").toInt(), 120);
+        QCOMPARE(settings.value("deepSleepBt").toInt(), 1200);
+        const auto back = parseKeyboardFile(json, v1);
+        QVERIFY(back.data);
+        QVERIFY(back.data->base == d.base);
+        QVERIFY(back.data->unknownSettings.empty());
+
+        // Out of range: refused.
+        QJsonObject root = QJsonDocument::fromJson(json).object();
+        QJsonObject bad = settings;
+        bad["debounce"] = 51;
+        root["settings"] = bad;
+        QCOMPARE(parseKeyboardFile(QJsonDocument(root).toJson(), v1).refusal, QString("badValue"));
+
+        // Written before them: unknown, never written back, never a difference.
+        QJsonObject old = settings;
+        for (const char *key : {"debounce", "wasdSwap", "antiMistouch", "rtStability", "idleSleepBt", "idleSleep24g",
+                                "deepSleepBt", "deepSleep24g"})
+            old.remove(QLatin1String(key));
+        root["settings"] = old;
+        const QByteArray oldJson = QJsonDocument(root).toJson();
+        const auto read = parseKeyboardFile(oldJson, v1);
+        QVERIFY(read.data);
+        QCOMPARE(read.data->unknownSettings.size(), std::size_t(8));
+        const KeyboardData now = readKeyboard(r.kb);
+        QVERIFY(sameKeyboard(*read.data, now, v1));
+        QVERIFY(planKeyboard(*read.data, now, v1).empty());
+        // Saved again, they stay unknown; set in the app's copy, they are known.
+        QCOMPARE(parseKeyboardFile(keyboardFileJson(*read.data, 0, v1), v1).data->unknownSettings.size(), std::size_t(8));
+        MemoryBoard copy(v1, *read.data);
+        copy.setBaseSetting(BaseSetting::Debounce, 3);
+        QCOMPARE(copy.data().unknownSettings.size(), std::size_t(7));
+        QCOMPARE(planKeyboard(copy.data(), now, v1).settings,
+                 (std::vector<std::pair<BaseSetting, int>>{{BaseSetting::Debounce, 3}}));
+
+        // The v2's file is as before: none of them.
+        test::FakeKeyboard v2board;
+        test::FakeTransport t;
+        t.respond = std::ref(v2board);
+        ByTechBoard v2(t);
+        const auto v2settings = QJsonDocument::fromJson(keyboardFileJson(readKeyboard(v2), 0, v2.model()))
+                                    .object().value("settings").toObject();
+        QCOMPARE(v2settings.keys(), (QStringList{"adaptiveCalibration", "comboOptimization", "pollingRate"}));
+    }
+
+    // A last known state written before Magnetar knew them doesn't ask on the next plug-in; one
+    // with them asks when the board's differ.
+    void lastKnownStateWithoutTheNewSettings()
+    {
+        FakeRy fake;
+        std::mutex mutex;
+        QTemporaryDir dir;
+        const QString offline = dir.filePath("offline");
+        const QString file = offline + "/tac75he-v1-last-known.json";
+        {
+            Backend b(swappedSessions(nullptr, fake, mutex), dir.filePath("state.json"));
+            b.setOfflineDir(offline);
+            QTRY_VERIFY(QFile::exists(file));
+        }
+        QFile f(file);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QJsonObject root = QJsonDocument::fromJson(f.readAll()).object();
+        f.close();
+        QJsonObject settings = root.value("settings").toObject();
+        QCOMPARE(settings.value("idleSleepBt").toInt(), 120);
+        for (const char *key : {"debounce", "wasdSwap", "antiMistouch", "rtStability", "idleSleepBt", "idleSleep24g",
+                                "deepSleepBt", "deepSleep24g"})
+            settings.remove(QLatin1String(key));
+        root["settings"] = settings;
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write(QJsonDocument(root).toJson());
+        f.close();
+        fake.debounce = 9;
+        {
+            Backend b(swappedSessions(nullptr, fake, mutex), dir.filePath("state.json"));
+            b.setOfflineDir(offline);
+            QTRY_VERIFY(b.connected());
+            QTest::qWait(300);
+            QVERIFY2(b.reconcile().isEmpty(), qPrintable(b.reconcile()));
+        }
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QCOMPARE(QJsonDocument::fromJson(f.readAll()).object().value("settings").toObject().value("debounce").toInt(), 9);
+        f.close();
+        fake.options[2] = 1;  // anti-mistouch changed elsewhere
+        Backend b(swappedSessions(nullptr, fake, mutex), dir.filePath("state.json"));
+        b.setOfflineDir(offline);
+        QTRY_COMPARE(b.reconcile(), QString("keyboardChanged"));
+    }
 
     // A macro added and named in the app (then renamed) is in the last known state: the next
     // launch doesn't ask. Through the real v1 backend, on a profile other than the first.

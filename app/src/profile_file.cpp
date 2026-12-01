@@ -378,6 +378,24 @@ ProfileFileRead parseProfileFile(const QByteArray &bytes, const akko::Model &mod
     }
 }
 
+namespace {
+
+// Settings Magnetar learnt after the keyboard file existed: a file without one still loads, the
+// setting unknown (KeyboardData::unknownSettings). Flags are true/false, the others numbers.
+const std::pair<akko::BaseSetting, const char *> kLaterSettings[] = {
+    {akko::BaseSetting::Debounce, "debounce"},         {akko::BaseSetting::WasdSwap, "wasdSwap"},
+    {akko::BaseSetting::AntiMistouch, "antiMistouch"}, {akko::BaseSetting::RtStability, "rtStability"},
+    {akko::BaseSetting::IdleSleepBt, "idleSleepBt"},   {akko::BaseSetting::IdleSleep24g, "idleSleep24g"},
+    {akko::BaseSetting::DeepSleepBt, "deepSleepBt"},   {akko::BaseSetting::DeepSleep24g, "deepSleep24g"},
+};
+
+bool isFlag(akko::BaseSetting s)
+{
+    return s == akko::BaseSetting::WasdSwap || s == akko::BaseSetting::AntiMistouch;
+}
+
+}  // namespace
+
 QByteArray keyboardFileJson(const akko::KeyboardData &d, std::uint16_t firmware, const akko::Model &model)
 {
     QJsonObject root = header(kKeyboardFileFormat, firmware, model);
@@ -389,6 +407,12 @@ QByteArray keyboardFileJson(const akko::KeyboardData &d, std::uint16_t firmware,
         settings["comboOptimization"] = d.base.comboOptimization;
     if (model.has(akko::BaseSetting::AdaptiveCalibration))
         settings["adaptiveCalibration"] = d.base.adaptiveCalibration;
+    for (const auto &[setting, key] : kLaterSettings) {
+        if (!model.has(setting) || std::ranges::count(d.unknownSettings, setting))
+            continue;
+        const int value = akko::baseValue(d.base, setting);
+        settings[QLatin1String(key)] = isFlag(setting) ? QJsonValue(value != 0) : QJsonValue(value);
+    }
     root["settings"] = settings;
     QJsonArray profiles;
     for (const auto &p : d.profiles) {
@@ -419,6 +443,16 @@ KeyboardFileRead parseKeyboardFile(const QByteArray &bytes, const akko::Model &m
             d.base.comboOptimization = boolean(settings, "comboOptimization", "settings");
         if (model.has(akko::BaseSetting::AdaptiveCalibration))
             d.base.adaptiveCalibration = boolean(settings, "adaptiveCalibration", "settings");
+        for (const auto &[setting, key] : kLaterSettings) {
+            if (!model.has(setting))
+                continue;
+            if (!settings.contains(QLatin1String(key)))
+                d.unknownSettings.push_back(setting);
+            else if (isFlag(setting))
+                akko::setBaseValue(d.base, setting, boolean(settings, key, "settings"));
+            else
+                akko::setBaseValue(d.base, setting, integer(settings, key, model.baseSettingMax(setting), "settings"));
+        }
         const auto profiles = array(*root, "profiles");
         if (profiles.isEmpty() || profiles.size() > model.maxProfiles)
             bad(QStringLiteral("%1 profiles: %2 takes 1 to %3").arg(profiles.size())

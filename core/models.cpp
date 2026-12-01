@@ -95,7 +95,13 @@ Model tac75heV1()
                          "Screen sync", "Music bars", "Train", "Fireworks", "Per-key animation"});
     m.customEffect = ry::kModeUserPicture;
     m.pollingRates.assign(ry::pollingRates().begin(), ry::pollingRates().end());
-    m.baseSettings = {BaseSetting::PollingRate};
+    // Debounce, sleep and the 09 options: DOCUMENTED (monsgeek-akko-linux), never sent yet.
+    m.baseSettings = {BaseSetting::PollingRate, BaseSetting::Debounce,     BaseSetting::WasdSwap,
+                      BaseSetting::AntiMistouch, BaseSetting::RtStability, BaseSetting::IdleSleepBt,
+                      BaseSetting::IdleSleep24g, BaseSetting::DeepSleepBt, BaseSetting::DeepSleep24g};
+    m.maxDebounce = ry::kMaxDebounceMs;
+    m.maxRtStability = ry::kMaxRtStability;
+    m.rtStabilityStepMs = ry::kRtStabilityStepMs;
     // Lighting: brightness, speed and direction ± and colour cycle only; Layer: Fn only (no Fn1).
     m.actionKinds = {ActionKind::Key,   ActionKind::Mouse,    ActionKind::Consumer,
                      ActionKind::Macro, ActionKind::Lighting, ActionKind::Layer};

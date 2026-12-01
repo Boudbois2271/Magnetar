@@ -470,7 +470,7 @@ Frame calibrateBottom(bool start)
 Frame setKbOptions(const KbOptions &o)
 {
     const std::uint8_t p[] = {u8(o.os & 3), u8(o.fnLayer & 1), u8(o.antiMistouch),
-                              u8(std::min<int>(o.rtStability, 5)), u8(o.wasdSwap)};
+                              u8(std::min<int>(o.rtStability, kMaxRtStability)), u8(o.wasdSwap)};
     return frame(cmd::kSetKbOptions, p);
 }
 
@@ -482,7 +482,7 @@ std::optional<KbOptions> parseKbOptions(std::span<const std::uint8_t> a)
     o.os = a[1] & 3;
     o.fnLayer = a[2] & 1;
     o.antiMistouch = a[3] != 0;
-    o.rtStability = a[4] > 5 ? 0 : a[4];  // the board treats a stored level above 5 as off
+    o.rtStability = a[4] > kMaxRtStability ? 0 : a[4];  // the board treats a stored level above 5 as off
     o.wasdSwap = a[5] != 0;
     return o;
 }
