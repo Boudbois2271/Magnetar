@@ -19,6 +19,18 @@ private:
     akko::Connection connection_;
 };
 
+// akko::chooseBoard falls back to the first board plugged in when the wanted one isn't there: a
+// session on another board than the one picked is refused, as if no keyboard were plugged in.
+SessionFactory onlyWanted(SessionFactory open)
+{
+    return [open = std::move(open)](const std::string &wanted) {
+        auto session = open(wanted);
+        if (!wanted.empty() && session->board().model().id != wanted && session->found().identity != wanted)
+            throw akko::Error("keyboard not found (is it plugged in?)");
+        return session;
+    };
+}
+
 }  // namespace
 
 SessionFactory hidrawSessions()
@@ -28,7 +40,7 @@ SessionFactory hidrawSessions()
 
 DeviceWorker::DeviceWorker(SessionFactory sessions, std::function<void(const Snapshot &)> onState,
                            std::function<void(const std::string &)> onError)
-    : sessions_(std::move(sessions)), onState_(std::move(onState)), onError_(std::move(onError)),
+    : sessions_(onlyWanted(std::move(sessions))), onState_(std::move(onState)), onError_(std::move(onError)),
       thread_([this] { loop(); })
 {
 }

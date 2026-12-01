@@ -8,7 +8,8 @@
 // board without Mural frames but with an on-board music visualiser (Model::visualiserBands) gets
 // the band source instead (Board::streamBands), with its music effect kept on between slices
 // (BandsHold) and put back only when the stream stops: the gap shows no effect of the board's own.
-// Which keyboard a session opens: the one setWanted() names (a model id), or the first plugged in.
+// Which keyboard a session opens: the one setWanted() names (a model id; while it isn't plugged in,
+// sessions fail with "keyboard not found"), or the first plugged in.
 #pragma once
 
 #include "board.h"
