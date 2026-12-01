@@ -89,15 +89,22 @@ public:
     std::uint8_t setBaseSetting(BaseSetting setting, std::uint8_t value) override;
 
     // Default = keymatrix layer 0 (8 pages), Fn = Windows Fn table (8 pages), active profile.
+    // An empty Fn entry (00 00 00 00) is transparent: the key does what it does on Default, so
+    // it reads as the Default layer's action, as on the v2, whose Fn layer holds a copy.
     std::vector<std::pair<std::uint16_t, Action>> readLayer(int layer) override;
     Action readKey(int layer, std::uint16_t key) override;  // the page holding the key
     // 0a (commit) or 10, then the key read back. A macro bound "Times n" writes n into the
     // macro's repeat count first (the board keeps it there, shared by every key bound to it).
+    // On Fn, the Default layer's action keeps an empty entry empty (and empties one that is empty
+    // at the factory), an unchanged entry isn't written, and Unbound throws unless the key is
+    // unbound on Default too: an empty Fn entry falls through.
     Action setKey(int layer, std::uint16_t key, const Action &action) override;
     // No reset command exists: writes back the layer as read on our board (factoryConfig()),
     // only the keys that differ, then reads the layer again.
     std::vector<std::pair<std::uint16_t, Action>> resetLayer(int layer) override;
     static ry::Config factoryConfig(int layer, int index);
+    // Model::factory: factoryConfig() as an Action, an empty Fn entry as Default's factory action.
+    static Action factoryAction(int layer, std::uint16_t key);
 
     // e5 tables 00 01 02 03 06 fb 07, all keys at once.
     std::vector<KeyTravel> readTravel(std::span<const std::uint16_t> keys = keyReadOrder()) override;

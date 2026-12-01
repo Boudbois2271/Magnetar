@@ -4548,6 +4548,24 @@ private slots:
         m.setOn(false);
     }
 
+    // Factory markers and "restore default" use the connected board's own factory keymap.
+    void factoryActionsFollowTheModel()
+    {
+        FakeBoard board;
+        board.model = findModel(kModelTac75heV1);
+        QTemporaryDir dir;
+        Backend b(fakeSessions(board), dir.filePath("state.json"));
+        QTRY_VERIFY(b.ready());
+        const std::uint16_t f11 = 0x0c;
+        QCOMPARE(QString::fromStdString(actionHex(factoryAction(1, f11))), QString("09 00 00 02"));  // the v2's
+        QCOMPARE(b.factoryAction(1, f11).value("code").toString(), QString("00 00 00 44"));
+        QVERIFY(b.restoreKeyDefault(1, f11));
+        QTRY_VERIFY([&] {
+            std::lock_guard lock(board.mutex);
+            return board.keyboard.keymap[1][f11] == keyAction(0x44);
+        }());
+    }
+
     // The v1 reports changes made on the board as report 05 events, and its effect keys as
     // consumer report 03.
     void v1ReportsAreHeard()

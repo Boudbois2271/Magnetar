@@ -2,6 +2,7 @@
 // The older TAC75 HE backend (core/rongyuan_board.*): every Board method against a pretend
 // RongYuan board that starts as our white board read (fixtures/rongyuan-reads.txt), the writes it
 // gets checked byte for byte.
+#include "cli.h"
 #include "fake_transport.h"
 #include "models.h"
 #include "rongyuan_board.h"
@@ -477,10 +478,88 @@ private slots:
         QCOMPARE(fn[id("G")], (Action{0x09, 0x00, 0x00, 0x00}));  // profile 1
         QCOMPARE(fn[id("Up")], lightingAction(LightingTarget::Brightness, LightingStep::Increase));
         QCOMPARE(fn[id("`")], (Action{0xea, 0x02, 0x00, 0x00}));  // 0a 02 kept raw
-        QCOMPARE(fn[id("Q")], kUnbound);                          // falls through
+        QCOMPARE(fn[id("Q")], keyAction(0x14));                   // empty: does what Default does
         QCOMPARE(r.kb.readKey(1, id("F1")), consumerAction(0x194));
         QCOMPARE_FRAME(r.t.sent.back().second, "90 00 00 ff 00 00 00 70");
         QVERIFY_THROWS_EXCEPTION(Error, r.kb.readLayer(2));
+    }
+
+    // An empty Fn entry falls through to Default: it reads as Default's action, writing that
+    // action makes it empty again, and Unbound can't be written over a bound Default key.
+    void transparentFnKeys()
+    {
+        Rig r;
+        const auto q = std::size_t(indexOf("Q"));
+        QCOMPARE(r.fake.fn[0][0][q], Config{});
+        QCOMPARE(r.kb.readKey(1, id("Q")), keyAction(0x14));
+        const ry::Frame page = ry::getKeymatrix(0, 0, int(q) / ry::kKeysPerPage);  // Default's page
+        QVERIFY(r.t.sent.back().second == Bytes(page.begin(), page.end()));
+        r.fake.keymatrix[0][0][q] = {0x00, 0x00, 0x15, 0x00};  // Default changes, Fn follows
+        QCOMPARE(r.kb.readKey(1, id("Q")), keyAction(0x15));
+
+        QCOMPARE(r.kb.setKey(1, id("Q"), keyAction(0x05)), keyAction(0x05));
+        QCOMPARE(r.fake.fn[0][0][q], (Config{0x00, 0x00, 0x05, 0x00}));
+        QCOMPARE(r.kb.setKey(1, id("Q"), keyAction(0x15)), keyAction(0x15));
+        QVERIFY(r.fake.writes.back() == ry::setFnKey(0, 0, int(q), Config{}));
+        QCOMPARE(r.fake.fn[0][0][q], Config{});
+
+        const auto before = r.mark();
+        QVERIFY_THROWS_EXCEPTION(Error, r.kb.setKey(1, id("Q"), kUnbound));
+        QCOMPARE(r.mark(), before);
+        r.fake.keymatrix[0][0][q] = {};
+        QCOMPARE(r.kb.setKey(1, id("Q"), kUnbound), kUnbound);  // unbound on both: still empty
+        QCOMPARE(r.fake.fn[0][0][q], Config{});
+
+        // Read, then write every key back: nothing is written (F11 = Default's, explicit, stays).
+        Rig w;
+        QCOMPARE(w.fake.fn[0][0][std::size_t(indexOf("F11"))], w.fake.keymatrix[0][0][std::size_t(indexOf("F11"))]);
+        for (const auto &[key, action] : w.kb.readLayer(1))
+            QCOMPARE(w.kb.setKey(1, key, action), action);
+        QCOMPARE(w.fake.writes.size(), std::size_t(0));
+    }
+
+    // Factory actions are the v1's own (our board's read), not the v2's.
+    void factoryActions()
+    {
+        const Model &v1 = *findModel(kModelTac75heV1), &v2 = *findModel(kModelTac75heV2);
+        Rig r;
+        for (int l = 0; l < 2; ++l)
+            for (const auto &[key, action] : r.kb.readLayer(l))
+                QCOMPARE(v1.factoryAction(l, key), action);
+        QCOMPARE(v1.factoryAction(1, id("F1")), consumerAction(0x194));
+        QCOMPARE(v1.factoryAction(1, id("1")), keyAction(0x1e));            // empty: Default's
+        QCOMPARE(v1.factoryAction(1, id("`")), (Action{0xea, 0x02, 0x00, 0x00}));  // raw
+        QVERIFY_THROWS_EXCEPTION(Error, v1.factoryAction(2, id("A")));
+        for (int l = 0; l < 3; ++l)
+            for (auto key : keyReadOrder())
+                QCOMPARE(v2.factoryAction(l, key), factoryAction(l, key));
+    }
+
+    // akkoctl on the v1: factory values and 'factory' writes come from the v1's tables.
+    void cliFactoryOnV1()
+    {
+        Rig r;
+        QTemporaryDir dir;
+        const std::string state = (dir.path() + "/state.json").toStdString();
+        auto run = [&](std::vector<std::string> args) {
+            const auto p = cli::parseArgs(args);
+            return QString::fromStdString(cli::execute(r.kb, *p.command, state));
+        };
+        auto entry = [](const char *name, const Action &a) {
+            return QString("{\"key\": \"%1\", \"action\": \"%2\", \"factory\": \"%2\"}")
+                .arg(QString::asprintf("%02x", id(name)), QString::fromStdString(actionHex(a)));
+        };
+        const QString fn = run({"keymap", "fn"});
+        QVERIFY2(fn.contains(entry("1", keyAction(0x1e))), qPrintable(fn));
+        QVERIFY2(fn.contains(entry("F1", consumerAction(0x194))), qPrintable(fn));
+        r.fake.fn[0][0][std::size_t(indexOf("F1"))] = {0x00, 0x00, 0x05, 0x00};
+        const QString key = run({"key", "fn", QString::asprintf("%02x", id("F1")).toStdString(), "factory"});
+        QVERIFY2(key.contains(QString::fromStdString(actionHex(consumerAction(0x194)))), qPrintable(key));
+        QCOMPARE(r.fake.fn[0][0][std::size_t(indexOf("F1"))], (Config{0x03, 0x00, 0x94, 0x01}));
+        // A key empty at the factory goes back to empty, following Default.
+        r.fake.fn[0][0][std::size_t(indexOf("1"))] = {0x00, 0x00, 0x05, 0x00};
+        run({"key", "fn", QString::asprintf("%02x", id("1")).toStdString(), "factory"});
+        QCOMPARE(r.fake.fn[0][0][std::size_t(indexOf("1"))], Config{});
     }
 
     void rawActions()

@@ -110,6 +110,7 @@ Model tac75heV1()
     m.macros = true;
     m.provisional = true;
     m.open = [](Transport &t) -> std::unique_ptr<Board> { return std::make_unique<RongYuanBoard>(t); };
+    m.factory = &RongYuanBoard::factoryAction;
     return m;
 }
 
@@ -146,6 +147,11 @@ bool Model::has(BaseSetting s) const
 bool Model::has(ActionKind k) const
 {
     return std::find(actionKinds.begin(), actionKinds.end(), k) != actionKinds.end();
+}
+
+Action Model::factoryAction(int layer, std::uint16_t key) const
+{
+    return factory ? factory(layer, key) : akko::factoryAction(layer, key);
 }
 
 bool Model::has(AdvancedType t) const

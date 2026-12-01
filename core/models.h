@@ -76,6 +76,8 @@ struct Model {
 
     // The backend: a Board talking to this model over `transport`. nullptr = not supported yet.
     std::unique_ptr<Board> (*open)(Transport &transport) = nullptr;
+    // The action each key has out of the box, no I/O. nullptr = akko::factoryAction (keymap.h).
+    Action (*factory)(int layer, std::uint16_t key) = nullptr;
 
     int layerCount() const { return int(layerNames.size()); }
     bool profileNames() const { return maxProfileName > 0; }
@@ -85,6 +87,7 @@ struct Model {
     bool has(BaseSetting s) const;
     bool has(ActionKind k) const;
     bool has(AdvancedType t) const;
+    Action factoryAction(int layer, std::uint16_t key) const;  // factory, or akko::factoryAction
 };
 
 // Every keyboard Magnetar knows, in the order automatic selection prefers them.

@@ -277,7 +277,7 @@ std::string runKey(Board &kb, const Command &cmd)
 {
     checkLayer(kb, cmd.layer);
     const int profile = kb.profile() + 1;
-    const Action factory = factoryAction(cmd.layer, cmd.key);
+    const Action factory = kb.model().factoryAction(cmd.layer, cmd.key);
     // Read first: the answer shows what was there, and an unchanged key is not written.
     Action now = kb.readKey(cmd.layer, cmd.key);
     if (!cmd.value.empty()) {
@@ -306,7 +306,7 @@ std::string runKeymap(Board &kb, const Command &cmd)
         const auto it = std::find_if(read.begin(), read.end(), [&](const auto &r) { return r.first == k.id; });
         if (it == read.end())
             throw Error("incomplete keymap read on layer " + std::to_string(cmd.layer));
-        keys += (keys.empty() ? "{" : ", {") + keyJson(k.id, it->second, factoryAction(cmd.layer, k.id)) + "}";
+        keys += (keys.empty() ? "{" : ", {") + keyJson(k.id, it->second, kb.model().factoryAction(cmd.layer, k.id)) + "}";
     }
     return "{\"connected\": true, \"profile\": " + std::to_string(profile) + ", \"layer\": \"" +
            kLayerNames[cmd.layer] + "\", \"keys\": [" + keys + "]}\n";

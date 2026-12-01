@@ -136,7 +136,7 @@ std::vector<RestoreStep> planRestore(const ProfileData &want, const ProfileData 
             const Action &a = entry.second;
             if (n.at(key).second == a)
                 continue;
-            if (!capturedActionForm(a) && a != factoryAction(layer, key))
+            if (!capturedActionForm(a) && a != model.factoryAction(layer, key))
                 throw Error(layerName + ": key " + hexKey(key) + ": action " + actionHex(a) +
                             " is not a form captured from the vendor app");
             RestoreStep s{Kind::Key};

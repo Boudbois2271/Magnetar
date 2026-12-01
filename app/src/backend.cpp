@@ -319,7 +319,7 @@ QVariantMap Backend::factoryAction(int layer, int key) const
 {
     if (layer < 0 || layer >= layerCount(model()) || !knownKey(key))
         return {};
-    return info(akko::factoryAction(layer, static_cast<std::uint16_t>(key)));
+    return info(model().factoryAction(layer, static_cast<std::uint16_t>(key)));
 }
 
 QString Backend::keyCode(int usage) const
@@ -415,7 +415,7 @@ bool Backend::restoreKeyDefault(int layer, int key)
 {
     if (layer < 0 || layer >= layerCount(model()) || !knownKey(key))
         return false;
-    return setKeyAction(layer, key, code(akko::factoryAction(layer, static_cast<std::uint16_t>(key))));
+    return setKeyAction(layer, key, code(model().factoryAction(layer, static_cast<std::uint16_t>(key))));
 }
 
 bool Backend::resetLayer(int layer)

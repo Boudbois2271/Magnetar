@@ -417,8 +417,14 @@ Action RongYuanBoard::toBoardAction(const Config &c, int)
 
 std::vector<std::pair<std::uint16_t, Action>> RongYuanBoard::readLayer(int layer)
 {
-    const int store = storeOf(layer);
-    const auto configs = readConfigs(store, profile());
+    const int store = storeOf(layer), p = profile();
+    auto configs = readConfigs(store, p);
+    if (store == kFnStore && std::count(configs.begin(), configs.end(), Config{})) {
+        const auto base = readConfigs(0, p);  // transparent Fn entries: what Default does
+        for (std::size_t i = 0; i < configs.size(); ++i)
+            if (configs[i] == Config{})
+                configs[i] = base[i];
+    }
     std::map<int, ry::RyMacro> slots;  // read once each
     std::vector<std::pair<std::uint16_t, Action>> out;
     for (auto id : keyReadOrder()) {
@@ -438,8 +444,11 @@ std::vector<std::pair<std::uint16_t, Action>> RongYuanBoard::readLayer(int layer
 
 Action RongYuanBoard::readKey(int layer, std::uint16_t key)
 {
-    const int store = storeOf(layer), index = indexOf(key);
-    return toBoardAction(readConfig(store, profile(), index), layer);
+    const int store = storeOf(layer), index = indexOf(key), p = profile();
+    Config c = readConfig(store, p, index);
+    if (store == kFnStore && c == Config{})
+        c = readConfig(0, p, index);  // transparent: what Default does
+    return toBoardAction(c, layer);
 }
 
 Action RongYuanBoard::setKey(int layer, std::uint16_t key, const Action &action)
@@ -451,6 +460,18 @@ Action RongYuanBoard::setKey(int layer, std::uint16_t key, const Action &action)
     if (!config)
         throw Error("no such action on " + model().name + ": " + actionHex(action));
     const int p = profile();
+    // On Fn: what the key does when its entry is empty (Default's config), and the entry now.
+    std::optional<Config> base, now;
+    if (store == kFnStore) {
+        base = readConfig(0, p, index);
+        now = readConfig(store, p, index);
+        // Default's action keeps an empty entry empty, and empties one that is empty at the
+        // factory; an explicit copy of Default stays explicit (a read-then-write changes nothing).
+        if (*config == *base && (*now == Config{} || factoryConfig(1, index) == Config{}))
+            config = Config{};
+        else if (*config == Config{})
+            throw Error(model().name + "'s Fn layer can't leave a key unbound: an empty Fn key does what it does on Default");
+    }
     if (const auto b = macroBinding(action); b && b->loop == MacroLoop::Times) {
         ry::RyMacro m = readSlot(b->index).value_or(ry::RyMacro{});
         if (m.repeat != b->count) {
@@ -458,11 +479,14 @@ Action RongYuanBoard::setKey(int layer, std::uint16_t key, const Action &action)
             writeSlot(b->index, m);
         }
     }
+    if (now && *now == *config)  // nothing to write
+        return toBoardAction(*now == Config{} ? *base : *now, layer);
     writeConfig(store, p, index, *config, true);
     const Config back = readConfig(store, p, index);
+    const Config does = base && back == Config{} ? *base : back;
     if (back != *config)
-        throw Error("the keyboard kept " + actionHex(toBoardAction(back, layer)) + " instead of " + actionHex(action));
-    return toBoardAction(back, layer);
+        throw Error("the keyboard kept " + actionHex(toBoardAction(does, layer)) + " instead of " + actionHex(action));
+    return toBoardAction(does, layer);
 }
 
 Config RongYuanBoard::factoryConfig(int layer, int index)
@@ -472,6 +496,17 @@ Config RongYuanBoard::factoryConfig(int layer, int index)
         if (e.index == index)
             return e.config;
     return Config{};
+}
+
+Action RongYuanBoard::factoryAction(int layer, std::uint16_t key)
+{
+    const int index = indexOf(key);
+    storeOf(layer);  // throws for a layer the board doesn't have
+    Config c = factoryConfig(layer, index);
+    if (layer == 1 && c == Config{})
+        c = factoryConfig(0, index);  // transparent: Default's factory action
+    const auto a = ry::toAction(c);
+    return a ? *a : rawAction(c);
 }
 
 std::vector<std::pair<std::uint16_t, Action>> RongYuanBoard::resetLayer(int layer)
@@ -969,6 +1004,8 @@ RongYuanBoard::MacroDeletion RongYuanBoard::deleteMacro(int index)
     if (index < 0 || index >= int(macros.size()))
         throw Error("no such macro: " + std::to_string(index + 1));
     std::array<std::vector<std::pair<std::uint16_t, Action>>, 2> layers{readLayer(0), readLayer(1)};
+    // Transparent Fn keys follow their Default key: rebinding that one is enough.
+    const auto fn = readConfigs(kFnStore, profile());
 
     MacroDeletion out;
     auto rebind = [&](bool removed) {
@@ -976,6 +1013,8 @@ RongYuanBoard::MacroDeletion RongYuanBoard::deleteMacro(int index)
             for (const auto &[key, action] : layers[std::size_t(l)]) {
                 const auto b = macroBinding(action);
                 if (!b || (removed ? b->index != index : b->index <= index))
+                    continue;
+                if (l == 1 && fn[std::size_t(indexOf(key))] == Config{})
                     continue;
                 Action next = kUnbound;
                 if (!removed) {
