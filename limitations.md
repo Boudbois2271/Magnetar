@@ -412,6 +412,14 @@ backend sends").
 - `streamBands` switches to Music bars (rainbow) unless a music effect is on, and puts the lighting
   back with `07` afterwards; whether `07` saves to flash each time is unknown.
 - Fn table writes (`10`) have no commit flag: assumed to save.
+- An empty Fn entry falls through to Default (their docs; not checked on our board): it reads as
+  the Default key's action, so the Fn layer looks like the v2's. Writing Default's action keeps an
+  empty entry empty and empties one that is empty at the factory; an explicit copy stays explicit.
+  So a Fn key can't be made unbound while its Default key is bound (refused), and a factory-empty
+  Fn key restored with "factory" follows later Default changes, unlike on the v2.
+- Factory actions (markers, `akkoctl key … factory`, profile restore checks) come from
+  `RongYuanBoard::factoryAction`: our board's read tables. Fn `` ` `` = `0a 02` (Game mode in
+  their names) has no Magnetar action and shows as a raw config.
 - Echoed GETs (`80 83 84 85 86 89 97 e6`): "not handled" and "all fields 0" look the same. Change a
   value by Fn shortcut, then read again, before trusting profile 0, 8000 Hz, debounce 0 or the options.
 - What v502 answers to a write (echo or not) is unknown.

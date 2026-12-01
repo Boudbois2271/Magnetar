@@ -162,10 +162,10 @@ the ANSI board has no such keys, but the firmware has travel values for them. Po
 | `03` | `03 00 lo hi` | consumer usage | consumer |
 | `08` | `08 00 aa nn` | profile: aa 1 next, 2 previous, 3 cycle, 4 = profile nn | profile nn only |
 | `09` | `09 kk nn 00` | macro nn: kk 0 = play the macro's repeat count, 1 = toggle, 2 = while held | Times n / Until key pressed / While held |
-| `0a` | `0a ff 00 00` | board function: `01` Fn, `02`?, `03` Win lock, `0a` WASD swap, `0b` NKRO?, `0c` Fn lock? (their names), `17`? | Fn only |
+| `0a` | `0a ff 00 00` | board function: `01` Fn, `02` Game mode (their name, from their v407 firmware: a held-state bit; no Magnetar action, kept raw), `03` Win lock, `0a` WASD swap, `0b` NKRO?, `0c` Fn lock? (their names), `17`? | Fn only |
 | `0d` | `0d tt …` | lighting: `01 04..07 00` effects, `02 01/02` brightness ±, `03 02/01` speed ±, `05 00 01/02` direction ±, `05 01 00` colour | ± and colour, by factory-Fn analogy |
 | `0e`, `15` | | connection, gamepad | none |
-| `00 00 00 00` | | layer 0: silent; alternate layer and Fn table: falls through | Unbound |
+| `00 00 00 00` | | layer 0: silent; alternate layer and Fn table: falls through | Unbound on Default; on Fn, read as the Default key's action |
 
 Layers: keymatrix 0 = normal, 1 = the alternate layer chosen by `09` fnLayer, 2-3 = DKS actions.
 The Fn table is a separate store per OS. Magnetar's Default ↔ keymatrix 0, Fn ↔ Fn table sys 0,
