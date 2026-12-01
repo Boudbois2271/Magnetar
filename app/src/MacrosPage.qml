@@ -384,7 +384,7 @@ Item {
         title: qsTr("Macros")
         // Nothing to show until the macros have been read: no made-up values.
         visible: backend.macrosReady
-        enabled: backend.connected
+        enabled: backend.editable
 
         // In a narrow window the list goes above the editor, in a short box.
         GridLayout {

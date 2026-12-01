@@ -245,16 +245,24 @@ QString profileFileDevice(const akko::Model &model)
     return QString::asprintf("%04x:%04x", model.vendorId, model.productId);
 }
 
-QByteArray profileFileJson(const akko::ProfileData &d, int profile, std::uint16_t firmware, const akko::Model &model)
+namespace {
+
+// The header both kinds of file start with.
+QJsonObject header(const char *format, std::uint16_t firmware, const akko::Model &model)
 {
     QJsonObject root;
-    root["format"] = kProfileFileFormat;
+    root["format"] = format;
     root["version"] = kProfileFileVersion;
     root["device"] = profileFileDevice(model);
     root["model"] = QString::fromStdString(model.id);
     root["firmware"] = firmware ? QString::fromStdString(akko::formatFirmware(firmware)) : QString();
-    root["profile"] = profile + 1;
     root["saved"] = QDateTime::currentDateTime().toString(Qt::ISODate);
+    return root;
+}
+
+// One profile's fields, added to `root`.
+void writeData(QJsonObject &root, const akko::ProfileData &d, const akko::Model &model)
+{
     root["name"] = d.name ? QJsonValue(QString::fromStdString(*d.name)) : QJsonValue(QJsonValue::Null);
 
     const auto &l = d.lighting;
@@ -308,30 +316,121 @@ QByteArray profileFileJson(const akko::ProfileData &d, int profile, std::uint16_
         macros.append(QJsonObject{{"name", QString::fromStdString(m.name)}, {"steps", steps}});
     }
     root["macros"] = macros;
+}
 
+// The header checks both kinds of file share: the root object, or a refusal.
+std::optional<QJsonObject> checkedRoot(const QByteArray &bytes, const char *format, const akko::Model &model,
+                                       QString *refusal, QString *detail)
+{
+    QJsonParseError error;
+    const auto doc = QJsonDocument::fromJson(bytes, &error);
+    if (!doc.isObject() || doc.object().value("format").toString() != QLatin1String(format)) {
+        *refusal = "notProfile";
+        *detail = error.error ? error.errorString() : QString();
+        return std::nullopt;
+    }
+    const auto root = doc.object();
+    if (root.value("device").toString() != profileFileDevice(model)) {
+        const QString from = root.value("model").toString();
+        const akko::Model *other = akko::findModel(from.toStdString());
+        *refusal = "otherDevice";
+        *detail = other ? QString::fromStdString(other->name) : root.value("device").toString();
+        return std::nullopt;
+    }
+    const auto version = root.value("version");
+    if (!version.isDouble() || version.toDouble() < 1 || version.toDouble() != double(version.toInt())) {
+        *refusal = "notProfile";
+        *detail = "no format version";
+        return std::nullopt;
+    }
+    if (version.toInt() > kProfileFileVersion) {
+        *refusal = "newerVersion";
+        *detail = QString::number(version.toInt());
+        return std::nullopt;
+    }
+    return root;
+}
+
+}  // namespace
+
+QByteArray profileFileJson(const akko::ProfileData &d, int profile, std::uint16_t firmware, const akko::Model &model)
+{
+    QJsonObject root = header(kProfileFileFormat, firmware, model);
+    root["profile"] = profile + 1;
+    writeData(root, d, model);
     return QJsonDocument(root).toJson(QJsonDocument::Indented);
 }
 
 ProfileFileRead parseProfileFile(const QByteArray &bytes, const akko::Model &model)
 {
-    QJsonParseError error;
-    const auto doc = QJsonDocument::fromJson(bytes, &error);
-    if (!doc.isObject() || doc.object().value("format").toString() != QLatin1String(kProfileFileFormat))
-        return {std::nullopt, "notProfile", error.error ? error.errorString() : QString()};
-    const auto root = doc.object();
-    if (root.value("device").toString() != profileFileDevice(model)) {
-        const QString from = root.value("model").toString();
-        const akko::Model *other = akko::findModel(from.toStdString());
-        return {std::nullopt, "otherDevice",
-                other ? QString::fromStdString(other->name) : root.value("device").toString()};
-    }
-    const auto version = root.value("version");
-    if (!version.isDouble() || version.toDouble() < 1 || version.toDouble() != double(version.toInt()))
-        return {std::nullopt, "notProfile", "no format version"};
-    if (version.toInt() > kProfileFileVersion)
-        return {std::nullopt, "newerVersion", QString::number(version.toInt())};
+    ProfileFileRead out;
+    const auto root = checkedRoot(bytes, kProfileFileFormat, model, &out.refusal, &out.detail);
+    if (!root)
+        return out;
     try {
-        return {readData(root, model), {}, {}};
+        return {readData(*root, model), {}, {}};
+    } catch (const Refused &r) {
+        return {std::nullopt, r.refusal, r.detail};
+    }
+}
+
+QByteArray keyboardFileJson(const akko::KeyboardData &d, std::uint16_t firmware, const akko::Model &model)
+{
+    QJsonObject root = header(kKeyboardFileFormat, firmware, model);
+    root["active"] = d.active + 1;
+    QJsonObject settings;
+    if (model.has(akko::BaseSetting::PollingRate))
+        settings["pollingRate"] = model.pollingRateHz(d.base.pollingRate);
+    if (model.has(akko::BaseSetting::ComboOptimization))
+        settings["comboOptimization"] = d.base.comboOptimization;
+    if (model.has(akko::BaseSetting::AdaptiveCalibration))
+        settings["adaptiveCalibration"] = d.base.adaptiveCalibration;
+    root["settings"] = settings;
+    QJsonArray profiles;
+    for (const auto &p : d.profiles) {
+        QJsonObject o;
+        writeData(o, p, model);
+        profiles.append(o);
+    }
+    root["profiles"] = profiles;
+    return QJsonDocument(root).toJson(QJsonDocument::Indented);
+}
+
+KeyboardFileRead parseKeyboardFile(const QByteArray &bytes, const akko::Model &model)
+{
+    KeyboardFileRead out;
+    const auto root = checkedRoot(bytes, kKeyboardFileFormat, model, &out.refusal, &out.detail);
+    if (!root)
+        return out;
+    try {
+        akko::KeyboardData d;
+        const auto settings = object(*root, "settings");
+        if (model.has(akko::BaseSetting::PollingRate)) {
+            const int code = model.pollingRateCode(integer(settings, "pollingRate", 100000, "settings"));
+            if (code < 0)
+                bad("settings: no such polling rate");
+            d.base.pollingRate = std::uint8_t(code);
+        }
+        if (model.has(akko::BaseSetting::ComboOptimization))
+            d.base.comboOptimization = boolean(settings, "comboOptimization", "settings");
+        if (model.has(akko::BaseSetting::AdaptiveCalibration))
+            d.base.adaptiveCalibration = boolean(settings, "adaptiveCalibration", "settings");
+        const auto profiles = array(*root, "profiles");
+        if (profiles.isEmpty() || profiles.size() > model.maxProfiles)
+            bad(QStringLiteral("%1 profiles: %2 takes 1 to %3").arg(profiles.size())
+                    .arg(QString::fromStdString(model.name)).arg(model.maxProfiles));
+        for (qsizetype p = 0; p < profiles.size(); ++p) {
+            if (!profiles[p].isObject())
+                bad(QStringLiteral("profile %1 must be an object").arg(p + 1));
+            try {
+                d.profiles.push_back(readData(profiles[p].toObject(), model));
+            } catch (const Refused &r) {
+                bad(QStringLiteral("profile %1: %2").arg(p + 1).arg(r.detail));
+            }
+        }
+        d.active = std::clamp(integer(*root, "active", 255, "file") - 1, 0, int(d.profiles.size()) - 1);
+        out.data = std::move(d);
+        return out;
     } catch (const Refused &r) {
         return {std::nullopt, r.refusal, r.detail};
     }

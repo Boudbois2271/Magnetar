@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Profile backup files: one profile (akko::ProfileData) as JSON. Format in docs/profile-file.md.
+// Backup files as JSON: one profile (akko::ProfileData), or the whole keyboard
+// (akko::KeyboardData: every profile and the global settings). Formats in docs/profile-file.md.
 #pragma once
 
+#include "keyboard.h"
 #include "models.h"
 #include "profile.h"
 
@@ -12,6 +14,7 @@
 
 constexpr int kProfileFileVersion = 1;
 inline constexpr char kProfileFileFormat[] = "magnetar-profile";
+inline constexpr char kKeyboardFileFormat[] = "magnetar-keyboard";
 
 // The file's "device": the model's USB ID ("38ee:0016"), what a restore checks. Its "model" (the
 // model id) is for the reader; files from before it are the TAC75 HE v2's.
@@ -31,3 +34,14 @@ struct ProfileFileRead {
 };
 // Reads a file for `model`'s keyboard: a file from another one is refused ("otherDevice").
 ProfileFileRead parseProfileFile(const QByteArray &bytes, const akko::Model &model);
+
+// The whole keyboard: `active` and `firmware` are recorded for the reader; the global settings as
+// the model has them (the polling rate in Hz).
+QByteArray keyboardFileJson(const akko::KeyboardData &data, std::uint16_t firmware, const akko::Model &model);
+
+struct KeyboardFileRead {
+    std::optional<akko::KeyboardData> data;
+    QString refusal;  // as ProfileFileRead's
+    QString detail;
+};
+KeyboardFileRead parseKeyboardFile(const QByteArray &bytes, const akko::Model &model);

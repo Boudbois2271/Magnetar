@@ -60,6 +60,9 @@ int main(int argc, char *argv[])
                                + "/key-colors.ini");
     // ~/.config/magnetar/backups/: the profile as it was before each restore from a file.
     backend.setProfileBackupDir(QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation) + "/backups");
+    // ~/.local/state/magnetar/: each model's last known state, and the app's own copy of a chosen
+    // keyboard that isn't plugged in (edited offline).
+    backend.setOfflineDir(QStandardPaths::writableLocation(QStandardPaths::StateLocation));
     // The audio visualiser; declared after the backend, so it stops streaming before the
     // backend goes.
     MuralController mural(backend, settings);

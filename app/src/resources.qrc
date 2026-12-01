@@ -3,6 +3,7 @@
         <file alias="qtquickcontrols2.conf">qtquickcontrols2.conf</file>
         <file alias="Main.qml">Main.qml</file>
         <file alias="ConnectionBanner.qml">ConnectionBanner.qml</file>
+        <file alias="ReconcileDialog.qml">ReconcileDialog.qml</file>
         <file alias="Card.qml">Card.qml</file>
         <file alias="FocusRing.qml">FocusRing.qml</file>
         <file alias="AppSwitch.qml">AppSwitch.qml</file>

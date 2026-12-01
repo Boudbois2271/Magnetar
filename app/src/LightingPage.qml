@@ -213,7 +213,7 @@ Item {
         id: frame
         // Nothing to show until the keyboard has been read once: no made-up values.
         visible: backend.ready
-        enabled: backend.connected
+        enabled: backend.editable
 
         // The title, then the key colours' actions: back to the saved copy when the board's
         // colours differ from it (another tool, or keys reset on the board), Undo and Redo.

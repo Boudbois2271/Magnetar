@@ -4714,6 +4714,305 @@ private slots:
         b.setMural({});
     }
 
+    // ---- offline copy, last known state, reconcile ---------------------------
+    // The v2 is picked and read once (its last known state), then unplugged: the pages go on with
+    // the app's copy, nothing reaches the board, and the copy can go back to the last known state.
+    void offlineEditingUsesTheAppsCopy()
+    {
+        FakeBoard board;
+        QTemporaryDir dir;
+        Backend b(fakeSessions(board), dir.filePath("state.json"));
+        b.setProfileBackupDir(dir.filePath("backups"));
+        b.setOfflineDir(dir.filePath("offline"));
+        b.setKeyboardChoice(QString::fromLatin1(kModelTac75heV2));
+        QTRY_VERIFY(b.connected() && b.ready());
+        QTRY_VERIFY(QFile::exists(dir.filePath("offline/tac75he-v2-last-known.json")));
+        QVERIFY(b.reconcile().isEmpty());
+        QVERIFY(b.lastKnownTime().isValid());
+
+        {
+            std::lock_guard lock(board.mutex);
+            board.failWith = "keyboard not found (is it plugged in?)";
+        }
+        b.refresh();
+        QTRY_VERIFY(b.offline());
+        QVERIFY(!b.connected());
+        QVERIFY(b.editable());
+        QCOMPARE(b.errorKind(), QString("notFound"));
+        QVERIFY(b.keymapReady());
+        const int keyWrites = board.writesOf(0x03, 0x00);
+
+        QVERIFY(b.setKeyAction(0, 0x62, b.keyCode(0x0b)));
+        QTRY_COMPARE(b.keymap()[0].toMap().value("98").toMap().value("code").toString(), QString("00 00 00 0b"));
+        QTRY_VERIFY(b.appChanged());
+        QVERIFY(QFile::exists(dir.filePath("offline/tac75he-v2-app.json")));
+        b.setProfile(3);
+        QTRY_COMPARE(b.profile(), 3);
+        QVERIFY(b.renameProfile(3, "Offline"));
+        QTRY_COMPARE(b.profileNames().value(2), QString("Offline"));
+        QCOMPARE(board.writesOf(0x03, 0x00), keyWrites);  // the board got nothing
+
+        // All profiles to a file, from the copy.
+        const QString file = dir.filePath("all.json");
+        b.saveKeyboardFile(QUrl::fromLocalFile(file));
+        QTRY_VERIFY(!b.profileFileBusy());
+        QVERIFY2(b.profileFileResult().value("ok").toBool(), qPrintable(b.profileFileResult().value("detail").toString()));
+        QFile f(file);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const auto read = parseKeyboardFile(f.readAll(), *findModel(kModelTac75heV2));
+        QVERIFY(read.data);
+        QCOMPARE(read.data->profiles.size(), std::size_t(3));
+        QCOMPARE(read.data->profiles[2].name, std::optional<std::string>("Offline"));
+        QCOMPARE(read.data->profiles[0].keymap[0].size(), std::size_t(83));
+
+        // Back to the last known state: no changes left, the copy kept as a backup to undo.
+        b.resetToLastKnown();
+        QTRY_VERIFY(!b.appChanged());
+        QTRY_COMPARE(b.keymap()[0].toMap().value("98").toMap().value("code").toString(),
+                     QString::fromStdString(actionHex(factoryAction(0, 0x62))));
+        QVERIFY(!QFile::exists(dir.filePath("offline/tac75he-v2-app.json")));
+        QVERIFY(b.canUndoRestore());
+
+        // Plugged in again: it matches, nothing to decide.
+        {
+            std::lock_guard lock(board.mutex);
+            board.failWith.clear();
+        }
+        b.keyboardAdded();
+        QTRY_VERIFY(b.connected());
+        QVERIFY(!b.offline());
+        QTest::qWait(300);  // the capture
+        QVERIFY(b.reconcile().isEmpty());
+    }
+
+    // Plugged in with changes the app made offline: the three ways out.
+    void reconcileAppChanges()
+    {
+        FakeBoard board;
+        QTemporaryDir dir;
+        const QString offline = dir.filePath("offline");
+        auto unplugged = [&](bool yes) {
+            std::lock_guard lock(board.mutex);
+            board.failWith = yes ? "keyboard not found (is it plugged in?)" : "";
+        };
+        // A first run reads the board, a second edits it offline, a third finds it plugged in.
+        {
+            Backend b(fakeSessions(board), dir.filePath("state.json"));
+            b.setOfflineDir(offline);
+            b.setKeyboardChoice(QString::fromLatin1(kModelTac75heV2));
+            QTRY_VERIFY(QFile::exists(offline + "/tac75he-v2-last-known.json"));
+        }
+        auto editOffline = [&] {
+            unplugged(true);
+            Backend b(fakeSessions(board), dir.filePath("state.json"));
+            b.setOfflineDir(offline);
+            b.setKeyboardChoice(QString::fromLatin1(kModelTac75heV2));
+            QTRY_VERIFY(b.offline());
+            QVERIFY(b.setKeyAction(0, 0x62, b.keyCode(0x0b)));
+            QTRY_VERIFY(b.appChanged());
+            unplugged(false);
+        };
+        auto pluggedIn = [&](Backend &b, const QString &expected) {
+            b.setProfileBackupDir(dir.filePath("backups"));
+            b.setOfflineDir(offline);
+            b.setKeyboardChoice(QString::fromLatin1(kModelTac75heV2));
+            QTRY_COMPARE(b.reconcile(), expected);
+        };
+        const Action g = keyAction(0x0b);
+        auto boardKey = [&] {
+            std::lock_guard lock(board.mutex);
+            return board.keyboard.keymap[0][0x62];
+        };
+
+        // Load the keyboard's state: the app's copy goes, the board is untouched.
+        editOffline();
+        {
+            Backend b(fakeSessions(board), dir.filePath("state.json"));
+            pluggedIn(b, "appChanged");
+            const int writes = board.writesOf(0x03, 0x00);
+            b.reconcileLoad();
+            QVERIFY(b.reconcile().isEmpty());
+            QVERIFY(!QFile::exists(offline + "/tac75he-v2-app.json"));
+            QCOMPARE(board.writesOf(0x03, 0x00), writes);
+            QVERIFY(boardKey() != g);
+        }
+
+        // Export, then load: the app's copy is in the file.
+        editOffline();
+        {
+            Backend b(fakeSessions(board), dir.filePath("state.json"));
+            pluggedIn(b, "appChanged");
+            const QString file = dir.filePath("app.json");
+            b.reconcileExport(QUrl::fromLocalFile(file));
+            QVERIFY(b.reconcile().isEmpty());
+            QFile f(file);
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            const auto read = parseKeyboardFile(f.readAll(), *findModel(kModelTac75heV2));
+            QVERIFY(read.data);
+            const auto &keys = read.data->profiles[0].keymap[0];
+            QVERIFY(std::any_of(keys.begin(), keys.end(), [&](const auto &k) { return k.first == 0x62 && k.second == g; }));
+            QVERIFY(boardKey() != g);
+        }
+
+        // Write the app's changes: the board gets them, and that is the new last known state.
+        editOffline();
+        {
+            Backend b(fakeSessions(board), dir.filePath("state.json"));
+            pluggedIn(b, "appChanged");
+            b.reconcileWrite();
+            QTRY_VERIFY(b.reconcile().isEmpty());
+            QCOMPARE(boardKey(), g);
+            QVERIFY(b.reconcileError().isEmpty());
+            QVERIFY(b.canUndoRestore());  // the board as it was, in a backup
+        }
+        Backend b(fakeSessions(board), dir.filePath("state.json"));
+        b.setOfflineDir(offline);
+        b.setKeyboardChoice(QString::fromLatin1(kModelTac75heV2));
+        QTRY_VERIFY(b.connected());
+        QTest::qWait(300);
+        QVERIFY(b.reconcile().isEmpty());
+    }
+
+    // The board changed while away from the app: asked once, alone or with the app's changes.
+    void reconcileKeyboardChangedElsewhere()
+    {
+        FakeBoard board;
+        QTemporaryDir dir;
+        const QString offline = dir.filePath("offline");
+        {
+            Backend b(fakeSessions(board), dir.filePath("state.json"));
+            b.setOfflineDir(offline);
+            QTRY_VERIFY(QFile::exists(offline + "/tac75he-v2-last-known.json"));
+        }
+        auto elsewhere = [&](std::uint8_t usage) {
+            std::lock_guard lock(board.mutex);
+            board.keyboard.keymap[0][0x63] = keyAction(usage);
+        };
+        elsewhere(0x0c);
+        {
+            Backend b(fakeSessions(board), dir.filePath("state.json"));
+            b.setOfflineDir(offline);
+            QTRY_COMPARE(b.reconcile(), QString("keyboardChanged"));
+            // Write the last known state back: the change made elsewhere is undone.
+            b.reconcileWrite();
+            QTRY_VERIFY(b.reconcile().isEmpty());
+            std::lock_guard lock(board.mutex);
+            QCOMPARE(board.keyboard.keymap[0][0x63], factoryAction(0, 0x63));
+        }
+        elsewhere(0x0d);
+        {
+            Backend b(fakeSessions(board), dir.filePath("state.json"));
+            b.setOfflineDir(offline);
+            QTRY_COMPARE(b.reconcile(), QString("keyboardChanged"));
+            b.reconcileLoad();  // taken as it is
+            QVERIFY(b.reconcile().isEmpty());
+        }
+        {
+            Backend b(fakeSessions(board), dir.filePath("state.json"));
+            b.setOfflineDir(offline);
+            QTRY_VERIFY(b.connected());
+            QTest::qWait(300);
+            QVERIFY(b.reconcile().isEmpty());  // the new state is the last known one now
+        }
+
+        // Both at once: one question, the app's changes first.
+        {
+            std::lock_guard lock(board.mutex);
+            board.failWith = "keyboard not found (is it plugged in?)";
+        }
+        {
+            Backend b(fakeSessions(board), dir.filePath("state.json"));
+            b.setOfflineDir(offline);
+            b.setKeyboardChoice(QString::fromLatin1(kModelTac75heV2));
+            QTRY_VERIFY(b.offline());
+            QVERIFY(b.setKeyAction(0, 0x62, b.keyCode(0x0b)));
+            QTRY_VERIFY(b.appChanged());
+        }
+        {
+            std::lock_guard lock(board.mutex);
+            board.failWith.clear();
+        }
+        elsewhere(0x0e);
+        Backend b(fakeSessions(board), dir.filePath("state.json"));
+        b.setOfflineDir(offline);
+        b.setKeyboardChoice(QString::fromLatin1(kModelTac75heV2));
+        QTRY_COMPARE(b.reconcile(), QString("both"));
+    }
+
+    // While connected, what the app reads and writes follows into the last known state.
+    void lastKnownStateFollowsTheBoard()
+    {
+        FakeBoard board;
+        QTemporaryDir dir;
+        const QString offline = dir.filePath("offline");
+        {
+            Backend b(fakeSessions(board), dir.filePath("state.json"));
+            b.setOfflineDir(offline);
+            QTRY_VERIFY(QFile::exists(offline + "/tac75he-v2-last-known.json"));
+            QTest::qWait(200);
+            // (The fake keeps one keymap for all profiles, but a name per profile: renamed here.)
+            QVERIFY(b.renameProfile(2, "Tracked"));
+            QTRY_COMPARE(b.profileNames().value(1), QString("Tracked"));
+        }  // written when the app closes, at the latest
+        QFile f(offline + "/tac75he-v2-last-known.json");
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const auto read = parseKeyboardFile(f.readAll(), *findModel(kModelTac75heV2));
+        QVERIFY(read.data);
+        QCOMPARE(read.data->profiles[1].name, std::optional<std::string>("Tracked"));
+        // So the next run finds nothing to ask.
+        Backend b(fakeSessions(board), dir.filePath("state.json"));
+        b.setOfflineDir(offline);
+        QTRY_VERIFY(b.connected());
+        QTest::qWait(300);
+        QVERIFY(b.reconcile().isEmpty());
+    }
+
+    // All profiles to a file and back on the board, undoable like a profile restore.
+    void keyboardFileRoundTrip()
+    {
+        FakeBoard board;
+        QTemporaryDir dir;
+        Backend b(fakeSessions(board), dir.filePath("state.json"));
+        b.setProfileBackupDir(dir.filePath("backups"));
+        QTRY_VERIFY(b.ready());
+        QCOMPARE(b.keyboardFileName(), QString("magnetar-tac75he-v2-%1.json").arg(QDate::currentDate().toString(Qt::ISODate)));
+        const QString file = dir.filePath("all.json");
+        b.saveKeyboardFile(QUrl::fromLocalFile(file));
+        QTRY_VERIFY(!b.profileFileBusy());
+        QVERIFY(b.profileFileResult().value("ok").toBool());
+        QCOMPARE(b.profileFileResult().value("scope").toString(), QString("keyboard"));
+
+        {
+            std::lock_guard lock(board.mutex);
+            board.keyboard.keymap[0][0x62] = keyAction(0x0b);
+        }
+        b.restoreKeyboardFile(QUrl::fromLocalFile(file));
+        QTRY_VERIFY(!b.profileFileBusy());
+        auto r = b.profileFileResult();
+        QVERIFY2(r.value("ok").toBool(), qPrintable(r.value("detail").toString()));
+        QVERIFY(r.value("changes").toInt() >= 1);
+        QVERIFY(r.value("matches").toBool());
+        QVERIFY(QFileInfo(r.value("backup").toString()).fileName().startsWith("keyboard-"));
+        {
+            std::lock_guard lock(board.mutex);
+            QCOMPARE(board.keyboard.keymap[0][0x62], factoryAction(0, 0x62));
+        }
+        b.undoRestore();
+        QTRY_VERIFY(!b.profileFileBusy());
+        QVERIFY(b.profileFileResult().value("ok").toBool());
+        {
+            std::lock_guard lock(board.mutex);
+            QCOMPARE(board.keyboard.keymap[0][0x62], keyAction(0x0b));
+        }
+        // A one-profile file isn't taken as all profiles.
+        const QString one = dir.filePath("one.json");
+        b.saveProfileFile(QUrl::fromLocalFile(one));
+        QTRY_VERIFY(!b.profileFileBusy());
+        b.restoreKeyboardFile(QUrl::fromLocalFile(one));
+        QTRY_VERIFY(!b.profileFileBusy());
+        QCOMPARE(b.profileFileResult().value("refusal").toString(), QString("notKeyboard"));
+    }
+
     // Factory markers and "restore default" use the connected board's own factory keymap.
     void factoryActionsFollowTheModel()
     {
@@ -4829,7 +5128,7 @@ private slots:
         for (const char *name : {"renameProfile", "profilePicker", "layerSwitch", "resetLayer", "keysTab_1", "keysTab_2",
                                  "effectBox", "speedSlider", "lightingAllKeys", "colorPicker", "rainbowSwitch",
                                  "backgroundRow", "sourceBox", "settingsColumns", "winKeyLock", "comboOptimization",
-                                 "calibrationSection", "connectionSection", "modelLabel", "profileBackupContents",
+                                 "calibrationSection", "connectionSection", "modelLabel", "saveKeyboardButton",
                                  "undoColors"})
             QVERIFY2(w.item(name), name);
         QVERIFY(w.item("renameProfile")->isVisible());
@@ -4866,7 +5165,6 @@ private slots:
         QVERIFY(w.item("calibrationSection")->isVisible());
         QVERIFY(w.item("connectionSection")->isVisible());
         QCOMPARE(w.item("modelLabel")->property("text").toString(), QString("Akko TAC75 HE v1 (3151:502d)"));
-        QVERIFY(!w.item("profileBackupContents")->property("text").toString().contains("Win"));
 
         // A board with even less.
         static Model less = *findModel(kModelTac75heV1);
@@ -4942,6 +5240,31 @@ private slots:
                     QTest::qWait(300);
                     const QString name = QString("%1/settings-%2-%3-%4.png").arg(out, QString::fromStdString(std::string(model)), language, themeName);
                     QVERIFY(w.window->grabWindow().save(name));
+                    // Offline (the app's copy), then plugged in again with changes on both sides.
+                    if (model == kModelTac75heV2) {
+                        w.backend.setOfflineDir(w.dir.filePath("offline"));
+                        w.backend.setKeyboardChoice(QString::fromLatin1(kModelTac75heV2));
+                        QTRY_VERIFY(QFile::exists(w.dir.filePath("offline/tac75he-v2-last-known.json")));
+                        {
+                            std::lock_guard lock(w.board.mutex);
+                            w.board.failWith = "keyboard not found (is it plugged in?)";
+                        }
+                        w.backend.refresh();
+                        QTRY_VERIFY(w.backend.offline());
+                        QVERIFY(w.backend.setKeyAction(0, 0x62, w.backend.keyCode(0x0b)));
+                        QTRY_VERIFY(w.backend.appChanged());
+                        QTest::qWait(300);
+                        QVERIFY(w.window->grabWindow().save(QString("%1/offline-%2-%3.png").arg(out, language, themeName)));
+                        {
+                            std::lock_guard lock(w.board.mutex);
+                            w.board.failWith.clear();
+                            w.board.keyboard.keymap[0][0x63] = keyAction(0x0c);
+                        }
+                        w.backend.keyboardAdded();
+                        QTRY_COMPARE(w.backend.reconcile(), QString("both"));
+                        QTest::qWait(400);
+                        QVERIFY(w.window->grabWindow().save(QString("%1/reconcile-%2-%3.png").arg(out, language, themeName)));
+                    }
                     // The chooser open, once per language and theme.
                     if (model == kModelTac75heV1) {
                         auto *box = w.item("keyboardChoiceBox");

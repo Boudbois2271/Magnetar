@@ -46,7 +46,7 @@ ApplicationWindow {
     // Space presses the control reached with Tab; otherwise it switches the lights.
     readonly property bool keyboardFocus: !!activeFocusItem && (activeFocusItem.visualFocus === true
         || (activeFocusItem.visualFocus === undefined && activeFocusItem.activeFocusOnTab === true))
-    Shortcut { sequence: "Space"; context: Qt.ApplicationShortcut; enabled: backend.connected && !win.keyboardFocus; onActivated: backend.toggleLights() }
+    Shortcut { sequence: "Space"; context: Qt.ApplicationShortcut; enabled: backend.editable && !win.keyboardFocus; onActivated: backend.toggleLights() }
     Shortcut { sequence: "Ctrl+R"; context: Qt.ApplicationShortcut; onActivated: backend.reload() }
     Shortcut { sequence: "Ctrl+1"; context: Qt.ApplicationShortcut; enabled: !backend.calibrating; onActivated: backend.setProfile(1) }
     Shortcut { sequence: "Ctrl+2"; context: Qt.ApplicationShortcut; enabled: !backend.calibrating; onActivated: backend.setProfile(2) }
@@ -116,7 +116,7 @@ ApplicationWindow {
                     Segmented {
                         objectName: "profilePicker"
                         // A profile switch would wait behind the calibration session.
-                        enabled: backend.connected && backend.ready && !backend.calibrating
+                        enabled: backend.editable && backend.ready && !backend.calibrating
                         model: Array.from({ length: Math.max(backend.profileCount, 1) }, (_, i) => String(i + 1))
                         currentIndex: backend.ready ? backend.profile - 1 : -1
                         onActivated: (index) => backend.setProfile(index + 1)
@@ -136,7 +136,7 @@ ApplicationWindow {
                             : /[^\x20-\x7e]/.test(nameField.text) ? qsTr("Plain ASCII only: no accents.")
                             : nameField.text.length > backend.maxProfileName ? qsTr("The keyboard stores %1 characters at most.").arg(backend.maxProfileName)
                             : ""
-                        readonly property bool canRename: backend.connected && backend.ready && !backend.calibrating
+                        readonly property bool canRename: backend.editable && backend.ready && !backend.calibrating
                                                           && index < backend.profileNames.length
 
                         Layout.fillWidth: true
@@ -318,6 +318,7 @@ ApplicationWindow {
                 ConnectionBanner {
                     Layout.fillWidth: true
                 }
+                ReconcileDialog {}
 
                 StackLayout {
                     Layout.fillWidth: true

@@ -84,7 +84,10 @@ reflected in `akko-protocol.md`.
 
 - Omarchy only loads plugins from `~/.config/omarchy/plugins/`, which a package can't write to:
   `bin/package` links the packaged widget there, so installing the `.pkg.tar.zst` by other means
-  leaves it unlinked. Used after `bin/package`: the widget (linked from the package)
+  leaves it unlinked. The running shell keeps the widget QML it loaded: `bin/package` always runs
+  `omarchy-shell shell rescanPlugins` (a reinstall behind an unchanged link went unnoticed: after the
+  `magctl` rename the shell still ran the old `akkoctl` QML and showed "not connected"). Installing
+  the package by other means needs that rescan (or a shell restart). Used after `bin/package`: the widget (linked from the package)
   changes profile and colour, and Magnetar catches up when its window regains focus. A dev
   `~/.local/bin/magctl` (from `bin/install`) wins over the packaged one, in the widget
   and in most shells' `PATH`, and goes stale unless reinstalled.
@@ -110,7 +113,7 @@ reflected in `akko-protocol.md`.
 ## Magnetar (desktop app)
 
 - Pages: Keys (tabs Action, Travel, Advanced), Lighting (with per-key colours and the Visualiser
-  effect), Macros, Settings (with Calibration, Profile backup and Device). Mural (workbench for app-streamed
+  effect), Macros, Settings (with Calibration, Backup and Device). Mural (workbench for app-streamed
   effects) has no sidebar entry: its code and tests stay, it comes back while a new effect is worked on. Sidebar
   checked in the installed package.
 - Settings page: used by hand on the board: Win Key Lock and polling rates 8000,
@@ -119,6 +122,9 @@ reflected in `akko-protocol.md`.
   profile switch shows the board's values either way. The page shows the
   switches by name only: Combo Optimization's effect is unknown and Adaptive Calibration's is a
   likely match, not confirmed (see above).
+- All-profiles backup (Settings → Backup → All N profiles, `docs/profile-file.md`): tested against a
+  fake only (the fake keeps one keymap for all profiles, so per-profile differences are only covered
+  by `MemoryBoard` tests).
 - Profile backup (Settings, `docs/profile-file.md`): used on the board: save,
   restore, restore onto a near-factory profile, Undo restore, a file saved under another effect,
   swapping a SOCD pair, and hand-edited files refused with nothing changed all passed.
@@ -323,9 +329,9 @@ reflected in `akko-protocol.md`.
   against a fake and against a non-HID node only, never a board. Its read delay and retry counts
   are left to the backend: none are measured.
 - App on the v1 board (installed package, v2 not plugged in), bugs found:
-  - Fixed, not checked on the board yet: Settings → Keyboard to use = v2 while only the v1 is
-    plugged in now drops the v1 at once and shows the v2 as not found (a session on another model
-    than the one picked is refused). The read-only listeners (Fn reports, effect keys) stay open on
+  - Checked on the board: Settings → Keyboard to use = v2 while only the v1 is plugged in drops
+    the v1 at once and shows "Akko TAC75 HE v2 not found." (a session on another model than the one
+    picked is refused; with a last known state of the v2, the pages then edit the app's copy). The read-only listeners (Fn reports, effect keys) stay open on
     the v1's nodes until another board is read.
   - Fixed, not checked on the board yet: on plug-in, the "no permission, install the udev rule"
     message flashed for ~3 s (udev announces one node before the others' access is granted). A
@@ -341,10 +347,35 @@ reflected in `akko-protocol.md`.
   its effects 20–22 (host-fed music and screen modes) are listed like the others. The
   Visualiser streams 16 band levels (0–6, rounded from the spectrum) through `streamBands`,
   tested against a fake only; the page's preview draws rainbow bars without a background,
-  as the board is expected to. Its music effect now stays on between the ~1 s streaming sessions
-  and goes back only when the stream stops or an action needs the board (it used to go back
-  every second: the board's own effect flashed for ~0.2 s). Not checked on the board yet:
-  assumed the v1 just holds its bars through the ~60 ms with no `0d` frames.
+  as the board is expected to. Its music effect stays on between the ~1 s streaming sessions
+  (checked on the board: no flash every second) and through read-only batches (the refresh when the
+  window gains focus, Fn reports, the retry timer), and goes back only when the stream stops or a
+  write needs the board. The focus case is fixed against a fake, not checked on the board yet.
+  While the music effect is held, a read keeps the lighting read before the stream (the board shows
+  the music effect), so a lighting change made elsewhere meanwhile shows only after the stream.
+- Last known state and offline editing (`app/src/offline_store.*`, `core/memory_board.*`), tested
+  against fakes only:
+  - Each new connection (start, plug-in, another keyboard picked) reads every profile
+    (`readKeyboard`: the board switches profile and back, so its lighting changes for a moment) and
+    compares with the last known state in `~/.local/state/magnetar/<model>-last-known.json`. On the v1
+    that is the `04` profile switch, DOCUMENTED only: never sent to the board before this. Keys
+    typed during that read (a second or two) use whichever profile is active at that moment.
+  - While connected, the last known state follows the snapshot of the active profile (written 1 s
+    after a change and when the app closes). It must match a full read exactly, or the next start asks
+    "changed outside this app"; not checked on either board.
+  - Anything changed while Magnetar isn't running counts as changed elsewhere, the widget and
+    `magctl` included (a brightness tweak from the bar asks at the next start).
+  - The active profile isn't compared. Global settings compared: polling rate, Combo Optimization,
+    Adaptive Calibration. Writing a polling rate back restarts the board last; the state is then
+    taken as written, not read back.
+  - Offline needs a manual choice (Settings → Keyboard to use) and a last known state of that model:
+    without one the pages stay greyed (Magnetar never shows values it didn't read). Offline, the
+    app's copy (`<model>-app.json`) takes every edit with the board's range checks where they are
+    cheap (`MemoryBoard`); `setEffect` keeps the colour and speed (the board loads the effect's own,
+    unknown offline). Calibration and the Visualiser need the board. Saved key colours
+    (`key-colors.ini`) follow the board only.
+  - "Reconcile" writes the whole state with `planKeyboard`/`applyKeyboard` (each profile's
+    planRestore, profile by profile), after an automatic backup `keyboard-<time>.json` (Undo restore).
 - Profile files record the model id and its USB ID; a restore refuses a file whose USB ID isn't
   the board's (files from before carry the v2's). planRestore checks a lighting value only when
   it differs from the board's.

@@ -25,26 +25,6 @@ Item {
     function has(setting) {
         return backend.features.baseSettings.indexOf(setting) >= 0
     }
-    // The profile backup's contents, as this keyboard stores them.
-    function backupParts() {
-        const f = backend.features
-        const parts = [qsTr("keymap")]
-        if (f.travel)
-            parts.push(qsTr("travel"))
-        if (f.advancedTypes.length > 0)
-            parts.push(qsTr("advanced keys"))
-        if (f.macros)
-            parts.push(qsTr("macros"))
-        if (f.perKeyColors)
-            parts.push(qsTr("key colours"))
-        parts.push(qsTr("lighting"))
-        if (f.profileNames)
-            parts.push(qsTr("name"))
-        if (page.has("winKeyLock"))
-            parts.push(qsTr("the Win Key Lock setting"))
-        return qsTr("%1 and %2").arg(parts.slice(0, -1).join(", ")).arg(parts[parts.length - 1])
-    }
-
     // Every row in the page is this tall, so rows sit at an even pitch whatever their control.
     readonly property real rowHeight: 34 * ui.unit
 
@@ -104,7 +84,7 @@ Item {
         initialItem: settings
     }
 
-    // What the last profile save or restore did, in the user's language.
+    // What the last save or restore did, in the user's language.
     function profileFileStatus() {
         const r = backend.profileFileResult
         if (backend.profileFileBusy)
@@ -112,11 +92,13 @@ Item {
         if (r.action === undefined)
             return ""
         const name = r.file.split("/").pop()
+        const all = r.scope === "keyboard"
         if (r.ok) {
             if (r.action === "save")
                 return qsTr("Saved to %1.").arg(name)
             if (r.changes === 0)
-                return qsTr("Nothing to restore: the profile already matches %1.").arg(name)
+                return all ? qsTr("Nothing to restore: the keyboard already matches %1.").arg(name)
+                           : qsTr("Nothing to restore: the profile already matches %1.").arg(name)
             if (r.action === "undo")
                 return qsTr("Restore undone.")
             return r.matches ? qsTr("Restored from %1.").arg(name)
@@ -124,38 +106,56 @@ Item {
         }
         switch (r.refusal) {
         case "notProfile": return qsTr("Not restored: %1 isn't a Magnetar profile file.").arg(name)
+        case "notKeyboard": return qsTr("Not restored: %1 isn't a Magnetar file of all profiles.").arg(name)
         case "otherDevice": return qsTr("Not restored: %1 is for another device.").arg(name)
         case "newerVersion": return qsTr("Not restored: %1 comes from a newer Magnetar.").arg(name)
         case "badValue": return qsTr("Not restored: the keyboard can't take a value in %1 (%2).").arg(name).arg(r.detail)
         case "unreadable": return qsTr("Couldn't read %1 (%2).").arg(name).arg(r.detail)
         case "unwritable": return qsTr("Couldn't save %1 (%2).").arg(name).arg(r.detail)
-        case "backupFailed": return qsTr("Not restored: the current profile couldn't be backed up first (%1).").arg(r.detail)
+        case "backupFailed": return all ? qsTr("Not restored: the current profiles couldn't be backed up first (%1).").arg(r.detail)
+                                        : qsTr("Not restored: the current profile couldn't be backed up first (%1).").arg(r.detail)
         }
         if (r.action === "save")
             return qsTr("Saving stopped (%1).").arg(r.detail)
-        return r.backup ? qsTr("Restoring stopped partway (%1). Undo restore puts the previous profile back.").arg(r.detail)
-                        : qsTr("Restoring stopped (%1).").arg(r.detail)
+        if (!r.backup)
+            return qsTr("Restoring stopped (%1).").arg(r.detail)
+        return all ? qsTr("Restoring stopped partway (%1). Undo restore puts the previous profiles back.").arg(r.detail)
+                   : qsTr("Restoring stopped partway (%1). Undo restore puts the previous profile back.").arg(r.detail)
+    }
+
+    // The file dialogs serve both: the active profile ("profile") or all of them ("keyboard").
+    function saveTo(scope) {
+        saveDialog.scope = scope
+        saveDialog.selectedFile = saveDialog.currentFolder + "/"
+            + (scope === "keyboard" ? backend.keyboardFileName() : backend.profileFileName())
+        saveDialog.open()
+    }
+    function restoreFrom(scope) {
+        restoreDialog.scope = scope
+        restoreDialog.open()
     }
 
     FileDialog {
         id: saveDialog
         objectName: "saveProfileDialog"
-        title: qsTr("Save profile to file")
+        property string scope: "profile"
+        title: scope === "keyboard" ? qsTr("Save all profiles to file") : qsTr("Save profile to file")
         fileMode: FileDialog.SaveFile
         nameFilters: [qsTr("Magnetar profiles (*.json)"), qsTr("All files (*)")]
         defaultSuffix: "json"
         currentFolder: StandardPaths.writableLocation(StandardPaths.DocumentsLocation)
-        onAccepted: backend.saveProfileFile(selectedFile)
+        onAccepted: scope === "keyboard" ? backend.saveKeyboardFile(selectedFile) : backend.saveProfileFile(selectedFile)
     }
 
     FileDialog {
         id: restoreDialog
         objectName: "restoreProfileDialog"
-        title: qsTr("Restore profile from file")
+        property string scope: "profile"
+        title: scope === "keyboard" ? qsTr("Restore all profiles from file") : qsTr("Restore profile from file")
         fileMode: FileDialog.OpenFile
         nameFilters: [qsTr("Magnetar profiles (*.json)"), qsTr("All files (*)")]
         currentFolder: StandardPaths.writableLocation(StandardPaths.DocumentsLocation)
-        onAccepted: backend.restoreProfileFile(selectedFile)
+        onAccepted: scope === "keyboard" ? backend.restoreKeyboardFile(selectedFile) : backend.restoreProfileFile(selectedFile)
     }
 
     Component {
@@ -174,7 +174,8 @@ Item {
             // What the keyboard reported shows once it has been read (no made-up values), and can
             // be changed while it answers.
             readonly property bool shown: backend.ready
-            readonly property bool live: backend.connected && !backend.restarting
+            // The app's copy (offline) takes changes too, except what needs the board itself.
+            readonly property bool live: backend.editable && !backend.restarting
 
             GridLayout {
                 id: columns
@@ -279,7 +280,7 @@ Item {
                     Card {
                         objectName: "calibrationSection"
                         visible: frame.shown && backend.features.calibration
-                        enabled: frame.live
+                        enabled: backend.connected && !backend.restarting
                         title: qsTr("Calibration")
                         Rows {
                             OptionRow {
@@ -336,50 +337,73 @@ Item {
                         }
                     }
 
-                    // The active profile to a file and back. The file holds everything the
-                    // profile stores; a restore keeps the profile as it was in an automatic backup.
+                    // The active profile, or every profile, to a file and back; a restore keeps
+                    // what it replaces in an automatic backup. Offline, the app's copy can go back
+                    // to the keyboard's last known state.
                     Card {
                         objectName: "profileBackupSection"
                         visible: frame.shown
                         enabled: frame.live
-                        title: qsTr("Profile backup")
-                        Label {
-                            objectName: "profileBackupContents"
-                            Layout.fillWidth: true
-                            wrapMode: Text.WordWrap
-                            color: theme.secondary
-                            font.pixelSize: ui.small
-                            text: qsTr("Everything %1 stores: %2.")
-                                  .arg(backend.profileNames[backend.profile - 1] || qsTr("Profile %1").arg(backend.profile))
-                                  .arg(page.backupParts())
-                        }
-                        // Wraps when the labels are long (French) rather than running past the column.
-                        Flow {
-                            Layout.fillWidth: true
-                            spacing: 8 * ui.unit
-                            AppButton {
-                                objectName: "saveProfileButton"
-                                text: qsTr("Save to file…")
-                                enabled: !backend.profileFileBusy
-                                onClicked: {
-                                    saveDialog.selectedFile = saveDialog.currentFolder + "/" + backend.profileFileName()
-                                    saveDialog.open()
+                        title: qsTr("Backup")
+                        Rows {
+                            OptionRow {
+                                name: qsTr("Active profile")
+                                AppButton {
+                                    objectName: "saveProfileButton"
+                                    text: qsTr("Save…")
+                                    enabled: !backend.profileFileBusy
+                                    onClicked: page.saveTo("profile")
+                                }
+                                AppButton {
+                                    objectName: "restoreProfileButton"
+                                    text: qsTr("Restore…")
+                                    enabled: !backend.profileFileBusy
+                                    onClicked: page.restoreFrom("profile")
                                 }
                             }
-                            AppButton {
-                                objectName: "restoreProfileButton"
-                                text: qsTr("Restore from file…")
-                                enabled: !backend.profileFileBusy
-                                onClicked: restoreDialog.open()
+                            OptionRow {
+                                name: qsTr("All %1 profiles").arg(backend.profileCount)
+                                AppButton {
+                                    objectName: "saveKeyboardButton"
+                                    text: qsTr("Save…")
+                                    enabled: !backend.profileFileBusy
+                                    onClicked: page.saveTo("keyboard")
+                                }
+                                AppButton {
+                                    objectName: "restoreKeyboardButton"
+                                    text: qsTr("Restore…")
+                                    enabled: !backend.profileFileBusy
+                                    onClicked: page.restoreFrom("keyboard")
+                                }
+                            }
+                        }
+                        // Offline: the app's copy back to the keyboard's last known state.
+                        ColumnLayout {
+                            objectName: "lastKnownRow"
+                            Layout.fillWidth: true
+                            visible: backend.offline
+                            spacing: 6 * ui.unit
+                            Label {
+                                objectName: "lastKnownLabel"
+                                Layout.fillWidth: true
+                                wrapMode: Text.WordWrap
+                                text: isNaN(backend.lastKnownTime) ? qsTr("Last known state")
+                                      : qsTr("Last known state: %1").arg(backend.lastKnownTime.toLocaleString(Qt.locale(), Locale.ShortFormat))
                             }
                             AppButton {
-                                objectName: "undoRestoreButton"
-                                kind: "quiet"
-                                text: qsTr("Undo restore")
-                                visible: backend.canUndoRestore
-                                enabled: !backend.profileFileBusy
-                                onClicked: backend.undoRestore()
+                                objectName: "resetLastKnownButton"
+                                text: qsTr("Replace the app's state with it")
+                                enabled: backend.appChanged && !backend.profileFileBusy
+                                onClicked: backend.resetToLastKnown()
                             }
+                        }
+                        AppButton {
+                            objectName: "undoRestoreButton"
+                            kind: "quiet"
+                            text: qsTr("Undo restore")
+                            visible: backend.canUndoRestore
+                            enabled: !backend.profileFileBusy
+                            onClicked: backend.undoRestore()
                         }
                         Label {
                             objectName: "profileFileStatus"

@@ -5,6 +5,7 @@
 #include "keymap.h"
 #include "lights.h"
 #include "macro.h"
+#include "offline_store.h"
 #include "profile_file.h"
 #include "report_listener.h"
 #include "effect_key_listener.h"
@@ -40,6 +41,9 @@ Backend::Backend(SessionFactory sessions, const QString &stateFile, const QStrin
     connect(&m_retry, &QTimer::timeout, this, &Backend::refresh);
     m_restartWait.setSingleShot(true);
     connect(&m_restartWait, &QTimer::timeout, this, &Backend::refresh);
+    m_lastKnownSave.setSingleShot(true);
+    m_lastKnownSave.setInterval(1000);
+    connect(&m_lastKnownSave, &QTimer::timeout, this, &Backend::saveLastKnown);
     m_reportRead.setSingleShot(true);
     m_reportRead.setInterval(kReportReadMs);
     connect(&m_reportRead, &QTimer::timeout, this, [this] {
@@ -63,6 +67,8 @@ Backend::~Backend()
 {
     if (m_calibrationRun)
         m_calibrationRun->stop = true;  // Finish, so the keyboard types again
+    if (m_lastKnownSave.isActive())
+        saveLastKnown();
     m_worker.reset();  // joins the thread before the members its callbacks use go away
 }
 
@@ -188,6 +194,12 @@ void Backend::setKeyboardChoice(const QString &id)
         emit connectionChanged();
     }
     emit modelChanged();  // the name shown without a board follows the choice
+    m_capturePending = true;
+    if (!m_reconcile.isEmpty() && !m_reconcileBusy) {
+        m_reconcile.clear();  // asked again when that board is back
+        m_pendingBoard.reset();
+        emit reconcileChanged();
+    }
     // The next session opens the chosen board: whatever comes back is read whole.
     m_worker->setWanted(id.toStdString());
     refresh();
@@ -1427,7 +1439,7 @@ bool Backend::setPollingRate(int hz)
         return false;
     post("pollingRate", [code](akko::Board &kb, Snapshot &s) {
         s.base.pollingRate = kb.setBaseSetting(akko::BaseSetting::PollingRate, static_cast<std::uint8_t>(code));
-        s.restarting = true;
+        s.restarting = !s.offline;  // the app's copy doesn't restart
     });
     return true;
 }
@@ -1463,6 +1475,7 @@ void Backend::applyState(const Snapshot &s)
     const bool wasRestarting = std::exchange(m_restarting, false);
     const akko::Model *modelBefore = m_state.model;
     const bool wasConnected = m_connected;
+    const bool wasOffline = std::exchange(m_offline, s.offline);
     m_state = s;
     m_keymap.clear();
     if (s.keymapProfile >= 0)
@@ -1484,7 +1497,8 @@ void Backend::applyState(const Snapshot &s)
     if (s.advancedProfile >= 0)
         for (const auto &a : s.advanced)
             m_advanced.append(toVariant(a));
-    updateColorBackup(s);
+    if (!s.offline)
+        updateColorBackup(s);  // the saved copy follows the board, not the app's copy
     m_colors.clear();
     if (s.colorsProfile >= 0)
         for (const auto &c : s.colors)
@@ -1495,12 +1509,29 @@ void Backend::applyState(const Snapshot &s)
         for (const auto &m : s.macros)
             m_macros.append(toVariant(m));
     m_ready = true;
+    if (s.offline) {
+        // The app's copy: the board is still not found, and still looked for.
+        m_retry.start(m_hotplugWatched ? kHotplugFallbackMs : kRetryMs);
+        m_capturePending = true;
+        if (wasConnected || !wasOffline || m_errorKind != "notFound") {
+            m_connected = false;
+            m_errorKind = "notFound";
+            m_errorDetail = "keyboard not found (is it plugged in?)";
+            findKeyboards();
+            emit connectionChanged();
+        }
+        if (modelBefore != m_state.model || wasConnected)
+            emit modelChanged();
+        updateAppChanged();
+        emit stateChanged();
+        return;
+    }
     m_retry.stop();
     if (m_reports)
         m_reports->open(s.found);
     if (m_effectKeys)
         m_effectKeys->open(s.found);
-    if (wasRestarting || !m_connected || !m_errorKind.isEmpty()) {
+    if (wasRestarting || !m_connected || !m_errorKind.isEmpty() || wasOffline) {
         m_connected = true;
         m_errorKind.clear();
         m_errorDetail.clear();
@@ -1511,6 +1542,10 @@ void Backend::applyState(const Snapshot &s)
     if (modelBefore != m_state.model || !wasConnected)
         emit modelChanged();
     emit stateChanged();
+    if (m_store && m_capturePending && !m_capturing)
+        startCapture();
+    else
+        trackLastKnown(s);
 }
 
 void Backend::keyboardAdded()
@@ -1679,7 +1714,22 @@ void Backend::applyError(const QString &message)
     if (std::exchange(m_restarting, false))
         emit connectionChanged();
     const bool wasConnected = std::exchange(m_connected, false);
+    m_offline = false;
     const QString kind = classifyError(message);
+    if (m_capturing || kind == "notFound")
+        m_capturePending = true;  // whatever comes back is read whole and compared again
+    m_capturing = false;
+    if (m_reconcileBusy) {
+        m_reconcileBusy = false;
+        m_reconcileError = message;
+        emit reconcileChanged();
+    }
+    if (kind == "notFound" && !m_reconcile.isEmpty()) {
+        m_reconcile.clear();  // asked again when the board is back
+        m_reconcileError.clear();
+        m_pendingBoard.reset();
+        emit reconcileChanged();
+    }
     // Just plugged in: udev announces one of the board's nodes before its rules gave the seat
     // user the others, so the first opens can be refused. Keep saying "connecting" and try again
     // soon; only a refusal that outlasts the grace is a missing udev rule.
@@ -1793,7 +1843,7 @@ void Backend::saveProfileFile(const QUrl &file)
     const QString path = localPath(file);
     if (m_profileFileBusy || path.isEmpty())
         return;
-    QVariantMap result{{"action", "save"}, {"file", path}, {"ok", false}};
+    QVariantMap result{{"action", "save"}, {"file", path}, {"ok", false}, {"scope", "profile"}};
     m_profileFileBusy = true;
     m_profileFilePending = result;
     emit profileFileChanged();
@@ -1814,20 +1864,26 @@ void Backend::saveProfileFile(const QUrl &file)
 
 void Backend::restoreProfileFile(const QUrl &file)
 {
-    restoreFrom(localPath(file), "restore");
+    restoreFrom(localPath(file), "restore", "profile");
+}
+
+void Backend::restoreKeyboardFile(const QUrl &file)
+{
+    restoreFrom(localPath(file), "restore", "keyboard");
 }
 
 void Backend::undoRestore()
 {
     if (!m_undoBackup.isEmpty())
-        restoreFrom(m_undoBackup, "undo");
+        restoreFrom(m_undoBackup, "undo", {});
 }
 
-void Backend::restoreFrom(const QString &path, const QString &action)
+// scope: what the file must hold ("profile" or "keyboard"); empty = either (an automatic backup).
+void Backend::restoreFrom(const QString &path, const QString &action, const QString &scope)
 {
     if (m_profileFileBusy || path.isEmpty())
         return;
-    QVariantMap result{{"action", action}, {"file", path}, {"ok", false}};
+    QVariantMap result{{"action", action}, {"file", path}, {"ok", false}, {"scope", scope}};
     auto refuse = [&](const QString &refusal, const QString &detail) {
         result["refusal"] = refusal;
         result["detail"] = detail;
@@ -1836,12 +1892,23 @@ void Backend::restoreFrom(const QString &path, const QString &action)
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly))
         return refuse("unreadable", f.errorString());
-    // Checked against the board read last; the worker checks the board it finds again.
-    const auto read = parseProfileFile(f.readAll(), model());
-    if (!read.data)
-        return refuse(read.refusal, read.detail);
+    const QByteArray bytes = f.readAll();
+    const bool keyboardFile = bytes.contains(QByteArray("\"") + kKeyboardFileFormat + "\"");
+    result["scope"] = keyboardFile ? "keyboard" : "profile";
+    if (scope == "keyboard" && !keyboardFile)
+        return refuse("notKeyboard", {});
     if (m_profileBackupDir.isEmpty())
         return refuse("backupFailed", "no folder for automatic backups");
+    if (keyboardFile) {
+        // Checked against the board read last; the worker checks the board it finds again.
+        const auto read = parseKeyboardFile(bytes, model());
+        if (!read.data)
+            return refuse(read.refusal == "notProfile" ? "notKeyboard" : read.refusal, read.detail);
+        return restoreKeyboardFrom(*read.data, result);
+    }
+    const auto read = parseProfileFile(bytes, model());
+    if (!read.data)
+        return refuse(read.refusal, read.detail);
 
     m_profileFileBusy = true;
     m_profileFilePending = result;
@@ -1905,4 +1972,381 @@ void Backend::restoreFrom(const QString &path, const QString &action)
         result["matches"] = after == expected(want, now);
         report(result);
     });
+}
+
+// ---- the whole keyboard ----------------------------------------------------
+
+namespace {
+
+// Keeps the whole keyboard as it is now in dir, like writeAutoBackup.
+QString writeKeyboardBackup(const QString &dir, const akko::KeyboardData &d, std::uint16_t firmware,
+                            const akko::Model &model)
+{
+    if (!QDir().mkpath(dir))
+        return {};
+    const QString path = QDir(dir).filePath(
+        QStringLiteral("keyboard-%1.json").arg(QDateTime::currentDateTime().toString("yyyyMMdd-HHmmss-zzz")));
+    QString error;
+    if (!writeFile(path, keyboardFileJson(d, firmware, model), &error))
+        return {};
+    const auto old = QDir(dir).entryInfoList({"keyboard-*.json"}, QDir::Files, QDir::Time);
+    for (qsizetype i = Backend::kAutoBackups; i < old.size(); ++i)
+        QFile::remove(old[i].filePath());
+    return path;
+}
+
+// What the active profile holds after a whole-keyboard read, so the pages show it too.
+void storeKeyboard(Snapshot &s, const akko::KeyboardData &d)
+{
+    if (d.active < 0 || d.active >= int(d.profiles.size()))
+        return;
+    s.profileNames.clear();
+    for (const auto &p : d.profiles)
+        s.profileNames.push_back(p.name);
+    storeProfile(s, d.profiles[std::size_t(d.active)], d.active);
+}
+
+akko::KeyboardData expectedKeyboard(akko::KeyboardData want, const akko::KeyboardData &now)
+{
+    for (std::size_t p = 0; p < want.profiles.size() && p < now.profiles.size(); ++p)
+        want.profiles[p] = expected(want.profiles[p], now.profiles[p]);
+    return want;
+}
+
+void dropUndo(Snapshot &s)
+{
+    s.travelUndo.clear();
+    s.travelRedo.clear();
+    s.advancedUndo.clear();
+    s.advancedRedo.clear();
+    s.colorUndo.clear();
+    s.colorRedo.clear();
+}
+
+// The active profile as the pages hold it, in the form a whole-keyboard read gives.
+akko::ProfileData profileOf(const Snapshot &s, const akko::Model &m)
+{
+    akko::ProfileData d;
+    if (m.profileNames() && s.profile < int(s.profileNames.size()))
+        d.name = s.profileNames[std::size_t(s.profile)];
+    d.lighting = s.lighting;
+    d.winKeyLock = m.has(akko::BaseSetting::WinKeyLock) && s.base.winKeyLock;
+    for (int layer = 0; layer < std::min(m.layerCount(), akko::kLayerCount); ++layer)
+        d.keymap[std::size_t(layer)] = s.keymap[std::size_t(layer)];
+    d.travel = s.travel;
+    d.colors = s.colors;
+    d.advanced = s.advanced;
+    d.macros = s.macros;
+    return d;
+}
+
+}  // namespace
+
+QString Backend::keyboardFileName() const
+{
+    QString name = QString::fromStdString(model().id);
+    return QStringLiteral("magnetar-%1-%2.json").arg(name, QDate::currentDate().toString(Qt::ISODate));
+}
+
+void Backend::saveKeyboardFile(const QUrl &file)
+{
+    const QString path = localPath(file);
+    if (m_profileFileBusy || path.isEmpty())
+        return;
+    QVariantMap result{{"action", "save"}, {"file", path}, {"ok", false}, {"scope", "keyboard"}};
+    m_profileFileBusy = true;
+    m_profileFilePending = result;
+    emit profileFileChanged();
+    post({}, [this, path, result](akko::Board &kb, Snapshot &s) mutable {
+        const auto d = akko::readKeyboard(kb);
+        storeKeyboard(s, d);
+        QString error;
+        if (writeFile(path, keyboardFileJson(d, kb.firmwareVersion(), kb.model()), &error)) {
+            result["ok"] = true;
+        } else {
+            result["refusal"] = "unwritable";
+            result["detail"] = error;
+        }
+        QMetaObject::invokeMethod(this, [this, result] { profileFileDone(result); }, Qt::QueuedConnection);
+    });
+}
+
+void Backend::restoreKeyboardFrom(const akko::KeyboardData &want, QVariantMap result)
+{
+    m_profileFileBusy = true;
+    m_profileFilePending = result;
+    emit profileFileChanged();
+    const QString dir = m_profileBackupDir;
+    const akko::Model *fileModel = &model();
+    post({}, [this, want, dir, result, fileModel](akko::Board &kb, Snapshot &s) mutable {
+        auto report = [this](const QVariantMap &r) {
+            QMetaObject::invokeMethod(this, [this, r] { profileFileDone(r); }, Qt::QueuedConnection);
+        };
+        if (&kb.model() != fileModel) {  // another keyboard since the file was read
+            result["refusal"] = "otherDevice";
+            result["detail"] = QString::fromStdString(kb.model().name);
+            return report(result);
+        }
+        const auto now = akko::readKeyboard(kb);
+        storeKeyboard(s, now);
+        akko::KeyboardPlan plan;
+        try {
+            plan = akko::planKeyboard(want, now, kb.model());
+        } catch (const akko::Error &e) {
+            result["refusal"] = "badValue";
+            result["detail"] = QString::fromStdString(e.what());
+            return report(result);
+        }
+        result["changes"] = int(plan.size());
+        if (plan.empty()) {
+            result["ok"] = true;
+            return report(result);
+        }
+        const QString backup = writeKeyboardBackup(dir, now, kb.firmwareVersion(), kb.model());
+        if (backup.isEmpty()) {
+            result["refusal"] = "backupFailed";
+            result["detail"] = "couldn't write in " + dir;
+            return report(result);
+        }
+        result["backup"] = backup;
+        dropUndo(s);
+        bool restarting = false;
+        try {
+            restarting = akko::applyKeyboard(kb, want, plan, now.active);
+        } catch (const std::exception &e) {
+            result["refusal"] = "failed";
+            result["detail"] = QString::fromUtf8(e.what());
+            report(result);
+            throw;  // the batch fails: the error shows and everything is read again
+        }
+        result["ok"] = true;
+        if (restarting) {
+            // The polling rate went last and the keyboard restarts: it is read again when back.
+            s.restarting = true;
+            result["matches"] = true;
+            return report(result);
+        }
+        const auto after = akko::readKeyboard(kb);
+        storeKeyboard(s, after);
+        for (const auto &c : after.profiles[std::size_t(after.active)].colors)
+            s.colorsWritten.push_back({after.active, c});
+        result["matches"] = akko::sameKeyboard(after, expectedKeyboard(want, now), kb.model());
+        report(result);
+    });
+}
+
+// ---- last known state, offline copy, reconcile ------------------------------
+
+void Backend::setOfflineDir(const QString &dir)
+{
+    m_store = std::make_shared<OfflineStore>(dir);
+    m_worker->setOffline([store = m_store](const std::string &wanted) -> std::unique_ptr<Session> {
+        const akko::Model *m = akko::findModel(wanted);
+        return m ? store->open(*m) : nullptr;
+    });
+    emit offlineChanged();
+    refresh();
+}
+
+QDateTime Backend::lastKnownTime() const
+{
+    return m_store ? m_store->lastKnownTime(model()) : QDateTime();
+}
+
+void Backend::updateAppChanged()
+{
+    const bool changed = m_store && m_offline && m_store->appChanged(model());
+    if (changed == m_appChanged)
+        return;
+    m_appChanged = changed;
+    emit offlineChanged();
+}
+
+void Backend::resetToLastKnown()
+{
+    if (!m_store || !m_offline || m_profileFileBusy)
+        return;
+    const akko::Model &m = model();
+    if (const auto copy = m_store->appCopy(m); copy && !m_profileBackupDir.isEmpty()) {
+        const QString backup = writeKeyboardBackup(m_profileBackupDir, *copy, 0, m);
+        if (!backup.isEmpty()) {
+            m_undoBackup = backup;
+            emit profileFileChanged();
+        }
+    }
+    m_store->dropAppCopy(m);
+    m_worker->invalidateKeymap();
+    refresh();
+    updateAppChanged();
+}
+
+void Backend::startCapture()
+{
+    m_capturePending = false;
+    m_capturing = true;
+    const akko::Model *expectedModel = m_state.model;
+    post({}, [this, expectedModel](akko::Board &kb, Snapshot &s) {
+        if (s.offline || &kb.model() != expectedModel) {
+            QMetaObject::invokeMethod(this, [this] {
+                m_capturing = false;
+                m_capturePending = true;
+            }, Qt::QueuedConnection);
+            return;
+        }
+        const auto board = akko::readKeyboard(kb);
+        storeKeyboard(s, board);
+        QMetaObject::invokeMethod(this, [this, board, expectedModel] { captured(board, expectedModel); },
+                                  Qt::QueuedConnection);
+    });
+}
+
+void Backend::captured(const akko::KeyboardData &board, const akko::Model *m)
+{
+    m_capturing = false;
+    if (!m_store || m != m_state.model || !m_connected) {
+        m_capturePending = true;
+        return;
+    }
+    const auto known = m_store->lastKnown(*m);
+    const auto copy = m_store->appCopy(*m);
+    const bool appChanged = copy && (!known || !akko::sameKeyboard(*copy, *known, *m));
+    const bool boardChanged = known && !akko::sameKeyboard(board, *known, *m);
+    if (!appChanged && !boardChanged)
+        return acceptKeyboard(board, m);
+    m_pendingBoard = board;
+    m_pendingModel = m;
+    m_reconcile = appChanged && boardChanged ? "both" : appChanged ? "appChanged" : "keyboardChanged";
+    m_reconcileError.clear();
+    emit reconcileChanged();
+}
+
+void Backend::acceptKeyboard(const akko::KeyboardData &board, const akko::Model *m)
+{
+    m_store->setLastKnown(*m, board);
+    m_store->dropAppCopy(*m);
+    m_lastKnown = board;
+    m_lastKnownModel = m;
+    m_lastKnownSave.stop();
+    m_pendingBoard.reset();
+    m_reconcileBusy = false;
+    m_reconcileError.clear();
+    m_reconcile.clear();
+    emit reconcileChanged();
+    updateAppChanged();
+    emit offlineChanged();
+    trackLastKnown(m_state);
+}
+
+void Backend::reconcileFailed(const QString &detail)
+{
+    m_reconcileBusy = false;
+    m_reconcileError = detail;
+    emit reconcileChanged();
+}
+
+void Backend::reconcileLoad()
+{
+    if (m_pendingBoard && !m_reconcileBusy)
+        acceptKeyboard(*m_pendingBoard, m_pendingModel);
+}
+
+void Backend::reconcileExport(const QUrl &file)
+{
+    if (!m_pendingBoard || m_reconcileBusy)
+        return;
+    const akko::Model &m = *m_pendingModel;
+    auto appState = m_store->appCopy(m);
+    if (!appState)
+        appState = m_store->lastKnown(m);
+    QString error;
+    const QString path = localPath(file);
+    if (!appState || path.isEmpty() || !writeFile(path, keyboardFileJson(*appState, 0, m), &error))
+        return reconcileFailed(error.isEmpty() ? QStringLiteral("nothing to save") : error);
+    acceptKeyboard(*m_pendingBoard, m_pendingModel);
+}
+
+void Backend::reconcileWrite()
+{
+    if (!m_pendingBoard || m_reconcileBusy)
+        return;
+    const akko::Model *m = m_pendingModel;
+    auto want = m_store->appCopy(*m);
+    if (!want)
+        want = m_store->lastKnown(*m);
+    if (!want)
+        return reconcileFailed("nothing to write");
+    m_reconcileBusy = true;
+    m_reconcileError.clear();
+    emit reconcileChanged();
+    const QString dir = m_profileBackupDir;
+    post({}, [this, want = *want, m, dir](akko::Board &kb, Snapshot &s) {
+        auto fail = [this](const QString &detail) {
+            QMetaObject::invokeMethod(this, [this, detail] { reconcileFailed(detail); }, Qt::QueuedConnection);
+        };
+        if (s.offline || &kb.model() != m)
+            return fail(QStringLiteral("keyboard not found"));
+        const auto now = akko::readKeyboard(kb);
+        storeKeyboard(s, now);
+        akko::KeyboardPlan plan;
+        try {
+            plan = akko::planKeyboard(want, now, *m);
+        } catch (const akko::Error &e) {
+            return fail(QString::fromStdString(e.what()));
+        }
+        if (!plan.empty()) {
+            if (!dir.isEmpty()) {
+                const QString backup = writeKeyboardBackup(dir, now, kb.firmwareVersion(), *m);
+                if (backup.isEmpty())
+                    return fail("couldn't write in " + dir);
+                QMetaObject::invokeMethod(this, [this, backup] {
+                    m_undoBackup = backup;
+                    emit profileFileChanged();
+                }, Qt::QueuedConnection);
+            }
+            dropUndo(s);
+            if (akko::applyKeyboard(kb, want, plan, now.active)) {
+                s.restarting = true;  // polling rate: read again when the keyboard is back
+                QMetaObject::invokeMethod(this, [this, want, m] { acceptKeyboard(want, m); }, Qt::QueuedConnection);
+                return;
+            }
+        }
+        const auto after = akko::readKeyboard(kb);
+        storeKeyboard(s, after);
+        for (const auto &c : after.profiles[std::size_t(after.active)].colors)
+            s.colorsWritten.push_back({after.active, c});
+        QMetaObject::invokeMethod(this, [this, after, m] { acceptKeyboard(after, m); }, Qt::QueuedConnection);
+    });
+}
+
+void Backend::trackLastKnown(const Snapshot &s)
+{
+    if (!m_store || !m_lastKnown || m_lastKnownModel != s.model || !s.model || s.offline || m_capturing
+        || !m_reconcile.isEmpty())
+        return;
+    if (s.keymapProfile != s.profile || s.travelProfile != s.profile || s.advancedProfile != s.profile
+        || s.colorsProfile != s.profile || s.macrosProfile != s.profile)
+        return;  // not all read yet
+    if (s.profileCount != int(m_lastKnown->profiles.size()) || s.profile < 0 || s.profile >= s.profileCount)
+        return;
+    const akko::Model &m = *s.model;
+    akko::KeyboardData next = *m_lastKnown;
+    next.profiles[std::size_t(s.profile)] = profileOf(s, m);
+    if (m.profileNames())
+        for (std::size_t p = 0; p < next.profiles.size() && p < s.profileNames.size(); ++p)
+            next.profiles[p].name = s.profileNames[p];
+    next.base = s.base;
+    next.base.winKeyLock = false;
+    next.active = s.profile;
+    if (next == *m_lastKnown)
+        return;
+    m_lastKnown = std::move(next);
+    m_lastKnownSave.start();
+}
+
+void Backend::saveLastKnown()
+{
+    if (m_store && m_lastKnown && m_lastKnownModel) {
+        m_store->setLastKnown(*m_lastKnownModel, *m_lastKnown);
+        emit offlineChanged();
+    }
 }

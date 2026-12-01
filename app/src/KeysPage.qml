@@ -114,7 +114,7 @@ Item {
         id: frame
         // Nothing to show until the keyboard has been read: no made-up values.
         visible: backend.ready && backend.keymapReady && backend.travelReady && backend.advancedReady
-        enabled: backend.connected
+        enabled: backend.editable
 
         RowLayout {
             id: header

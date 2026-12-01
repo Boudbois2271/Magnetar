@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <exception>
+#include <string_view>
 
 namespace {
 
@@ -89,6 +90,30 @@ void DeviceWorker::setWanted(std::string wanted)
         ++muralGeneration_;  // a slice on the other board ends now
     }
     wake_.notify_one();
+}
+
+void DeviceWorker::setOffline(SessionFactory offline)
+{
+    std::lock_guard lock(mutex_);
+    offline_ = std::move(offline);
+}
+
+std::unique_ptr<Session> DeviceWorker::open(const std::string &wanted)
+{
+    try {
+        return sessions_(wanted);
+    } catch (const akko::Error &e) {
+        SessionFactory offline;
+        {
+            std::lock_guard lock(mutex_);
+            offline = offline_;
+        }
+        if (wanted.empty() || !offline || std::string_view(e.what()).substr(0, 18) != "keyboard not found")
+            throw;
+        if (auto copy = offline(wanted))
+            return copy;
+        throw;
+    }
 }
 
 void DeviceWorker::setMural(MuralSource source, BandSource bands)
@@ -190,13 +215,14 @@ void DeviceWorker::loop()
         }
         Snapshot &s = state_;
         try {
-            const auto session = sessions_(wanted);
+            const auto session = open(wanted);
             akko::Board &kb = session->board();
             akko::FoundBoard found = session->found();
             found.model = &kb.model();
             if (s.model && (found.model != s.model || found.identity != s.found.identity))
                 s = Snapshot{};  // another keyboard: nothing read from the last one applies
             s.found = found;
+            s.offline = session->offline();
             if (keymapStale)
                 s.keymapProfile = s.travelProfile = s.advancedProfile = s.colorsProfile = s.macrosProfile = -1;
             s.restarting = false;

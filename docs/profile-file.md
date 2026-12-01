@@ -1,7 +1,7 @@
 # Profile backup file (format version 1)
 
-Magnetar's Settings → Profile backup saves the active profile to one JSON file and restores it.
-Code: `core/profile.{h,cpp}` (read, plan, write), `app/src/profile_file.{h,cpp}` (JSON).
+Magnetar's Settings → Backup saves the active profile, or all profiles, to one JSON file and restores it.
+Code: `core/profile.{h,cpp}` and `core/keyboard.{h,cpp}` (read, plan, write), `app/src/profile_file.{h,cpp}` (JSON).
 
 ## What is in it
 
@@ -43,3 +43,23 @@ reader only `firmware`, `profile` (1-based, where it was saved from) and `saved`
 5. Everything is read again; the app shows the read-back and says if it differs from the file.
 
 A file restores into whichever profile is active, not the one it was saved from.
+
+## All profiles (`magnetar-keyboard`)
+
+`format` = `"magnetar-keyboard"`, same header otherwise (no `profile`), plus:
+
+| Field | Notes |
+|---|---|
+| `active` | 1-based, the profile active when saved; for the reader only (a restore leaves the active profile as it is) |
+| `settings` | what the model has of `pollingRate` (Hz), `comboOptimization`, `adaptiveCalibration` |
+| `profiles` | one object per profile, in order, each with the fields of a profile file above (`name` … `macros`) |
+
+A restore reads every profile (each made active in turn, then the active one again), plans each one
+as above (any refusal sends nothing, a profile count other than the board's is refused), keeps the
+whole keyboard as it was in `~/.config/magnetar/backups/keyboard-<time>.json`, then writes each
+profile that differs (made active first), switches back, and writes the settings, the polling rate
+last (the keyboard restarts after it).
+
+The same format holds what Magnetar keeps of each model in `~/.local/state/magnetar/`:
+`<model>-last-known.json` (the board as last read) and `<model>-app.json` (the app's own copy, edited
+while that keyboard isn't plugged in).

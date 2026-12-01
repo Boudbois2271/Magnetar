@@ -9,7 +9,8 @@
 // the band source instead (Board::streamBands), with its music effect kept on between slices
 // (BandsHold) and put back only when the stream stops: the gap shows no effect of the board's own.
 // Which keyboard a session opens: the one setWanted() names (a model id; while it isn't plugged in,
-// sessions fail with "keyboard not found"), or the first plugged in.
+// sessions fail with "keyboard not found", or open the app's own copy of it: setOffline()), or the
+// first plugged in.
 #pragma once
 
 #include "board.h"
@@ -39,6 +40,8 @@ public:
     // The keyboard this session talks to: its nodes and where it is plugged. Fakes default to
     // their path, with no consumer node; the worker fills in the model from board().
     virtual akko::FoundBoard found() const { return {nullptr, path(), {}, path()}; }
+    // The app's own copy of a keyboard that isn't plugged in (an akko::MemoryBoard), not the board.
+    virtual bool offline() const { return false; }
 };
 
 // Opens a session on the keyboard `wanted` names (a model id, akko::chooseBoard), or on the
@@ -55,6 +58,7 @@ using LayerMap = std::vector<std::pair<std::uint16_t, akko::Action>>;
 // the macros are only read again when the profile changed, after an error, or when asked;
 // writes update them from their read-back.
 struct Snapshot {
+    bool offline = false;  // read from the app's own copy (Session::offline), not the board
     int profile = 0;  // 0-based
     int profileCount = 0;
     // Each profile's name, nullopt = stock. Read when everything is read again (and when the
@@ -148,6 +152,10 @@ public:
     // another board than the last one starts from an empty snapshot: everything is read again
     // and the undo histories go.
     void setWanted(std::string wanted);
+    // Where a session goes when a keyboard is wanted by name and isn't plugged in: the app's own
+    // copy of it, or nullptr when there is none (then "keyboard not found" as before). Called on
+    // the worker thread. Only actions use it: the Mural never streams to a copy.
+    void setOffline(SessionFactory offline);
 
     // Fills `colors` with the colours to show now and returns true when they changed since the
     // last call. Called on the worker thread.
@@ -170,6 +178,7 @@ private:
         bool readOnly = false;
     };
     void loop();
+    std::unique_ptr<Session> open(const std::string &wanted);
     // One Mural session; false if it failed.
     bool streamSlice(const MuralSource &source, const BandSource &bands, unsigned generation);
     // With the mutex held: whether the band stream left on goes on in the next slice.
@@ -183,6 +192,7 @@ private:
     void endHeldBands();
 
     SessionFactory sessions_;
+    SessionFactory offline_;  // guarded by mutex_
     std::function<void(const Snapshot &)> onState_;
     std::function<void(const std::string &)> onError_;
     std::mutex mutex_;

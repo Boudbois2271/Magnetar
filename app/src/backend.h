@@ -5,8 +5,10 @@
 #pragma once
 
 #include "device_worker.h"
+#include "keyboard.h"
 #include "lights.h"
 
+#include <QDateTime>
 #include <QObject>
 #include <QPointer>
 #include <QString>
@@ -20,8 +22,10 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 
 class ReportListener;
+class OfflineStore;
 class EffectKeyListener;
 
 class Backend : public QObject {
@@ -118,6 +122,20 @@ class Backend : public QObject {
     Q_PROPERTY(QString keyboardChoice READ keyboardChoice WRITE setKeyboardChoice NOTIFY keyboardChoiceChanged)
     // Every model Magnetar knows, [{id, name, plugged}], plugged = one is plugged in now.
     Q_PROPERTY(QVariantList keyboards READ keyboards NOTIFY keyboardsChanged)
+    // Offline: the chosen keyboard isn't plugged in and the pages edit the app's own copy of it
+    // (setOfflineDir); connected stays false. editable: connected or offline.
+    Q_PROPERTY(bool offline READ offline NOTIFY connectionChanged)
+    Q_PROPERTY(bool editable READ editable NOTIFY connectionChanged)
+    // The app's copy differs from the keyboard's last known state; when that state was taken
+    // (invalid: none for this model).
+    Q_PROPERTY(bool appChanged READ appChanged NOTIFY offlineChanged)
+    Q_PROPERTY(QDateTime lastKnownTime READ lastKnownTime NOTIFY offlineChanged)
+    // After plugging in: "" (nothing to decide), "appChanged" (the app's copy has changes the
+    // board doesn't), "keyboardChanged" (the board differs from its last known state, the app's
+    // copy doesn't) or "both". Settled by reconcileExport / reconcileWrite / reconcileLoad.
+    Q_PROPERTY(QString reconcile READ reconcile NOTIFY reconcileChanged)
+    Q_PROPERTY(bool reconcileBusy READ reconcileBusy NOTIFY reconcileChanged)
+    Q_PROPERTY(QString reconcileError READ reconcileError NOTIFY reconcileChanged)  // English detail
 
 public:
     // settingsFile: the app's QSettings (INI), where the keyboard choice is kept; empty = none.
@@ -211,6 +229,27 @@ public:
     Q_INVOKABLE void findKeyboards();
     // What findKeyboards() looks at: akko::findBoards() by default. Tests pass their own.
     void setBoardFinder(std::function<std::vector<akko::FoundBoard>()> finder);
+
+    bool offline() const { return m_offline; }
+    bool editable() const { return m_connected || m_offline; }
+    bool appChanged() const { return m_appChanged; }
+    QDateTime lastKnownTime() const;
+    QString reconcile() const { return m_reconcile; }
+    bool reconcileBusy() const { return m_reconcileBusy; }
+    QString reconcileError() const { return m_reconcileError; }
+    // Where the last known state and the app's copy of each model are kept. Without it (the
+    // default) neither is kept: no offline editing, no reconcile.
+    void setOfflineDir(const QString &dir);
+    // Offline: the app's copy goes back to the last known state (the copy as it was is kept as an
+    // automatic backup first: Undo restore).
+    Q_INVOKABLE void resetToLastKnown();
+    // The three ways to settle a reconcile. Export: the app's state (its copy, else the last known
+    // state) to this file, then the keyboard's state is taken. Write: the app's state is written
+    // to the keyboard (the keyboard as it was kept as an automatic backup first). Load: the
+    // keyboard's state is taken, the app's copy dropped.
+    Q_INVOKABLE void reconcileExport(const QUrl &file);
+    Q_INVOKABLE void reconcileWrite();
+    Q_INVOKABLE void reconcileLoad();
 
     Q_INVOKABLE void refresh();
     // A udev watch is running (HotplugWatch): "not found" is then retried only every 10 s, as a
@@ -384,15 +423,21 @@ public:
     // (akko::planRestore order), then everything is read again. undoRestore restores that
     // automatic backup. Files are local paths or file: URLs.
     bool profileFileBusy() const { return m_profileFileBusy; }
-    // {action: "save" | "restore" | "undo", ok, file, changes (writes sent), backup (the automatic
-    // backup's path), refusal ("notProfile" | "otherDevice" | "newerVersion" | "badValue" |
-    // "unreadable" | "backupFailed" | "failed"), detail (English)}; empty before the first.
+    // {action: "save" | "restore" | "undo", scope: "profile" | "keyboard", ok, file, changes (writes
+    // sent), backup (the automatic backup's path), refusal ("notProfile" | "notKeyboard" |
+    // "otherDevice" | "newerVersion" | "badValue" | "unreadable" | "backupFailed" | "failed"),
+    // detail (English)}; empty before the first.
     QVariantMap profileFileResult() const { return m_profileFileResult; }
     bool canUndoRestore() const { return !m_undoBackup.isEmpty(); }
     // A file name for Save: the profile's name (or "profile-N") and today's date.
     Q_INVOKABLE QString profileFileName() const;
     Q_INVOKABLE void saveProfileFile(const QUrl &file);
     Q_INVOKABLE void restoreProfileFile(const QUrl &file);
+    // The whole keyboard (every profile and the global settings, profile_file.h) to a file and
+    // back, the same way; results carry scope "keyboard". A file name: the model and the date.
+    Q_INVOKABLE QString keyboardFileName() const;
+    Q_INVOKABLE void saveKeyboardFile(const QUrl &file);
+    Q_INVOKABLE void restoreKeyboardFile(const QUrl &file);
     Q_INVOKABLE void undoRestore();
     // Where automatic backups go (kept: the newest kAutoBackups). Empty (the default): a restore
     // is refused, since it couldn't be undone.
@@ -407,6 +452,8 @@ signals:
     void modelChanged();
     void keyboardChoiceChanged();
     void keyboardsChanged();
+    void offlineChanged();
+    void reconcileChanged();
 
 private:
     void post(const std::string &key, DeviceWorker::Action action);
@@ -414,8 +461,19 @@ private:
     void applyError(const QString &message);
     void updateColorBackup(const Snapshot &s);
     void saveColorBackup(int profile);
-    void restoreFrom(const QString &path, const QString &action);
+    void restoreFrom(const QString &path, const QString &action, const QString &scope);
+    void restoreKeyboardFrom(const akko::KeyboardData &want, QVariantMap result);
     void profileFileDone(QVariantMap result);
+    // Reads the whole board after a new connection, then captured() compares.
+    void startCapture();
+    void captured(const akko::KeyboardData &board, const akko::Model *model);
+    // The board's state becomes the last known state and the app's; the app's copy goes.
+    void acceptKeyboard(const akko::KeyboardData &board, const akko::Model *model);
+    void reconcileFailed(const QString &detail);
+    // Follows what the app reads and writes into the last known state.
+    void trackLastKnown(const Snapshot &s);
+    void saveLastKnown();
+    void updateAppChanged();
 
     std::string m_stateFile;
     Snapshot m_state;
@@ -457,5 +515,18 @@ private:
     QString m_keyboardChoice;
     std::function<std::vector<akko::FoundBoard>()> m_findBoards;
     std::vector<akko::FoundBoard> m_plugged;
+    std::shared_ptr<OfflineStore> m_store;
+    bool m_offline = false;
+    bool m_appChanged = false;
+    bool m_capturePending = true;  // read the whole board at the next connection
+    bool m_capturing = false;
+    std::optional<akko::KeyboardData> m_lastKnown;  // followed while connected, once captured
+    const akko::Model *m_lastKnownModel = nullptr;
+    QTimer m_lastKnownSave;  // single shot: write it once a burst of changes is over
+    QString m_reconcile;
+    bool m_reconcileBusy = false;
+    QString m_reconcileError;
+    std::optional<akko::KeyboardData> m_pendingBoard;  // what the board held at the capture
+    const akko::Model *m_pendingModel = nullptr;
     std::unique_ptr<DeviceWorker> m_worker;  // destroyed first, in ~Backend
 };
