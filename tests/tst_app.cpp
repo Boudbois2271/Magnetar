@@ -5714,6 +5714,86 @@ private slots:
                     }
                 }
     }
+
+    // Ctrl+1..4 switch profile (Ctrl+4 only with 4 profiles), Ctrl+, opens Settings; all of them
+    // but the last do nothing while a calibration runs.
+    void profileShortcuts_data()
+    {
+        QTest::addColumn<int>("profiles");
+        QTest::addColumn<int>("key");
+        QTest::addColumn<int>("expected");  // profile after the key, 1-based
+        QTest::newRow("ctrl1-of-3") << 3 << int(Qt::Key_1) << 1;
+        QTest::newRow("ctrl2-of-3") << 3 << int(Qt::Key_2) << 2;
+        QTest::newRow("ctrl3-of-3") << 3 << int(Qt::Key_3) << 3;
+        QTest::newRow("ctrl4-of-3-does-nothing") << 3 << int(Qt::Key_4) << 2;
+        QTest::newRow("ctrl4-of-4") << 4 << int(Qt::Key_4) << 4;
+    }
+    void profileShortcuts()
+    {
+        QFETCH(int, profiles);
+        QFETCH(int, key);
+        QFETCH(int, expected);
+        KeysWindow w;
+        QVERIFY(w.open());
+        QTRY_VERIFY(w.backend.ready());
+        {
+            std::lock_guard lock(w.board.mutex);
+            w.board.keyboard.profileCount = profiles;
+            w.board.keyboard.profile = 1;  // profile 2, so every target differs from the start
+        }
+        w.backend.reload();
+        QTRY_COMPARE(w.backend.profileCount(), profiles);
+        QTRY_COMPARE(w.backend.profile(), 2);
+        w.window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(w.window));
+        QTest::keyClick(w.window, Qt::Key(key), Qt::ControlModifier);
+        QTRY_COMPARE(w.backend.profile(), expected);
+        QTest::qWait(100);
+        QCOMPARE(w.backend.profile(), expected);
+        QVERIFY2(w.warnings.isEmpty(), qPrintable(w.warningText()));
+    }
+
+    void profileShortcutsIgnoredWhileCalibrating()
+    {
+        KeysWindow w;
+        QVERIFY(w.open());
+        QTRY_VERIFY(w.backend.ready());
+        {
+            std::lock_guard lock(w.board.mutex);
+            w.board.keyboard.profileCount = 4;
+            w.board.keyboard.profile = 1;
+        }
+        w.backend.reload();
+        QTRY_COMPARE(w.backend.profileCount(), 4);
+        QTRY_COMPARE(w.backend.profile(), 2);
+        w.window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(w.window));
+        w.backend.startCalibration();
+        QVERIFY(w.backend.calibrating());
+        for (int key : {Qt::Key_1, Qt::Key_2, Qt::Key_3, Qt::Key_4})
+            QTest::keyClick(w.window, Qt::Key(key), Qt::ControlModifier);
+        QTest::qWait(150);
+        QCOMPARE(w.backend.profile(), 2);
+        QVERIFY(w.backend.calibrating());
+        w.backend.finishCalibration();
+        QTRY_VERIFY(!w.backend.calibrating());
+        QTest::keyClick(w.window, Qt::Key_3, Qt::ControlModifier);
+        QTRY_COMPARE(w.backend.profile(), 3);
+        QVERIFY2(w.warnings.isEmpty(), qPrintable(w.warningText()));
+    }
+
+    void ctrlCommaOpensSettings()
+    {
+        KeysWindow w;
+        QVERIFY(w.open());
+        QTRY_VERIFY(w.backend.ready());
+        w.window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(w.window));
+        QCOMPARE(w.window->property("page").toInt(), int(PageKeys));
+        QTest::keyClick(w.window, Qt::Key_Comma, Qt::ControlModifier);
+        QTRY_COMPARE(w.window->property("page").toInt(), int(PageSettings));
+        QVERIFY2(w.warnings.isEmpty(), qPrintable(w.warningText()));
+    }
 };
 
 int runAppTests(int argc, char **argv)
