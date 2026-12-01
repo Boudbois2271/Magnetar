@@ -54,8 +54,6 @@ the handoff, not here.
   no model field; profiles show as "Profile N" (names are app-only).
 
 ## Magnetar (desktop app)
-- Settings → Keyboard to use: in the narrowest window the box's text is clipped without "…".
-- No test covers the profile shortcuts (Ctrl+1..N follow the profile count, Ctrl+, opens Settings).
 - Window fit: tested down to 640 × 1030 and 1028 × 574; the minimum (900 × 640 u) and anything
   shorter than 574 px is untested. Below the minimum width, "Échap" on 1u keys can be cut.
 - All-profiles backup: tested against the fake only (one keymap for all profiles there); per-profile
