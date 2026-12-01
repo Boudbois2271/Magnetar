@@ -1517,6 +1517,10 @@ void Backend::applyState(const Snapshot &s)
     const akko::Model *modelBefore = m_state.model;
     const bool wasConnected = m_connected;
     const bool wasOffline = std::exchange(m_offline, s.offline);
+    // Another board than the last state's, with no error between (Automatic, the board in use
+    // unplugged before its udev event came): it is read whole and compared like a plugged one.
+    if (!s.offline && modelBefore && (s.model != modelBefore || s.found.identity != m_state.found.identity))
+        m_capturePending = true;
     m_state = s;
     m_keymap.clear();
     if (s.keymapProfile >= 0)

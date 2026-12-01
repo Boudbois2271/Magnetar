@@ -2,15 +2,20 @@
 // The older TAC75 HE backend (core/rongyuan_board.*): every Board method against a pretend
 // RongYuan board that starts as our white board read (fixtures/rongyuan-reads.txt), the writes it
 // gets checked byte for byte.
+#include "backend.h"
+#include "bytech_board.h"
 #include "cli.h"
 #include "fake_transport.h"
 #include "models.h"
 #include "rongyuan_board.h"
 
+#include <QTemporaryDir>
 #include <QtTest>
 
+#include <atomic>
 #include <fstream>
 #include <map>
+#include <mutex>
 #include <set>
 #include <sstream>
 #include <string>
@@ -274,6 +279,62 @@ struct Rig {
         return out;
     }
 };
+
+// Sessions for the app on one pretend board, each with a RongYuanBoard of its own, as
+// hidrawSessions opens them.
+class V1Session : public Session {
+public:
+    V1Session(FakeRy &fake, std::mutex &mutex) : kb_(t_, kFast)
+    {
+        t_.respond = [&fake, &mutex](std::uint8_t id, const Bytes &d) {
+            std::lock_guard lock(mutex);
+            return fake(id, d);
+        };
+    }
+    Board &board() override { return kb_; }
+    std::string path() const override { return "/dev/hidraw-v1"; }
+
+private:
+    FakeFeatureTransport t_;
+    RongYuanBoard kb_;
+};
+
+// The v2 backend on test::FakeKeyboard.
+class V2Session : public Session {
+public:
+    V2Session(test::FakeKeyboard &fake, std::mutex &mutex) : kb_(t_)
+    {
+        t_.respond = [&fake, &mutex](const Bytes &w) {
+            std::lock_guard lock(mutex);
+            return fake(w);
+        };
+    }
+    Board &board() override { return kb_; }
+    std::string path() const override { return "/dev/hidraw-v2"; }
+
+private:
+    test::FakeTransport t_;
+    ByTechBoard kb_;
+};
+
+// Automatic with both boards plugged opens the v2, as akko::chooseBoard does; the v1 once the
+// v2 is gone (v2 null or *v2Plugged false).
+SessionFactory swappedSessions(test::FakeKeyboard *v2, FakeRy &v1, std::mutex &mutex,
+                               const std::atomic<bool> *v2Plugged = nullptr)
+{
+    return [v2, &v1, &mutex, v2Plugged](const std::string &) -> std::unique_ptr<Session> {
+        if (v2 && (!v2Plugged || *v2Plugged))
+            return std::make_unique<V2Session>(*v2, mutex);
+        return std::make_unique<V1Session>(v1, mutex);
+    };
+}
+
+QVariantMap macroRecord(const QString &name, int usage)
+{
+    return {{"name", name},
+            {"steps", QVariantList{QVariantMap{{"press", true}, {"usage", usage}, {"delay", 30}},
+                                   QVariantMap{{"press", false}, {"usage", usage}, {"delay", 20}}}}};
+}
 
 #define QCOMPARE_FRAME(actual, expected) QCOMPARE(QByteArray(reinterpret_cast<const char *>((actual).data()), 64).toHex(' '), QByteArray(reinterpret_cast<const char *>(hex(expected).data()), 64).toHex(' '))
 
@@ -1256,6 +1317,75 @@ private slots:
             QCOMPARE(QString(e.what()), QString("Akko TAC75 HE v2 has no music visualiser"));
         }
         QVERIFY(t.written.empty());
+    }
+
+    // ---- The app over this backend ----
+
+    // A macro added and named in the app (then renamed) is in the last known state: the next
+    // launch doesn't ask. Through the real v1 backend, on a profile other than the first.
+    void savedMacroStaysInTheLastKnownState()
+    {
+        FakeRy fake;
+        fake.profile = 2;
+        std::mutex mutex;
+        QTemporaryDir dir;
+        const QString offline = dir.filePath("offline");
+        {
+            Backend b(swappedSessions(nullptr, fake, mutex), dir.filePath("state.json"));
+            b.setOfflineDir(offline);
+            QTRY_VERIFY(QFile::exists(offline + "/tac75he-v1-last-known.json"));
+            QTRY_VERIFY(b.ready());
+            QVERIFY(b.saveMacro(-1, macroRecord("ab", 0x04)));
+            QTRY_VERIFY(!b.macroBusy());
+            QTRY_COMPARE(b.macros().size(), 2);
+            QVERIFY(b.saveMacro(1, macroRecord("cd", 0x04)));
+            QTRY_VERIFY(!b.macroBusy());
+            QTRY_COMPARE(b.macros()[1].toMap().value("name").toString(), QString("cd"));
+        }
+        Backend b(swappedSessions(nullptr, fake, mutex), dir.filePath("state.json"));
+        b.setOfflineDir(offline);
+        QTRY_VERIFY(b.connected());
+        QTest::qWait(300);
+        QVERIFY2(b.reconcile().isEmpty(), qPrintable(b.reconcile()));
+        QCOMPARE(b.macros()[1].toMap().value("name").toString(), QString("cd"));
+    }
+
+    // Regression (board result): a macro added and named on the v1 brought "differs from its last
+    // known state" at the next launch. Automatic, both boards plugged: the v2 is used; unplugged,
+    // the next batch opened the v1 with no error between, so its whole read never ran and the
+    // last known state (still the v2's) took none of the v1's changes.
+    void anotherBoardInTheSameSessionIsReadWhole()
+    {
+        FakeRy fake;
+        std::mutex mutex;
+        QTemporaryDir dir;
+        const QString offline = dir.filePath("offline");
+        {
+            Backend b(swappedSessions(nullptr, fake, mutex), dir.filePath("state.json"));
+            b.setOfflineDir(offline);
+            QTRY_VERIFY(QFile::exists(offline + "/tac75he-v1-last-known.json"));
+        }
+        test::FakeKeyboard v2;
+        std::atomic<bool> v2Plugged = true;
+        {
+            Backend b(swappedSessions(&v2, fake, mutex, &v2Plugged), dir.filePath("state.json"));
+            b.setOfflineDir(offline);
+            QTRY_VERIFY(QFile::exists(offline + "/tac75he-v2-last-known.json"));
+            QTRY_COMPARE(b.modelId(), QString::fromStdString(std::string(kModelTac75heV2)));
+            v2Plugged = false;
+            b.refresh();  // the report listener lost its node: a read
+            QTRY_COMPARE(b.modelId(), QString::fromStdString(std::string(kModelTac75heV1)));
+            QTRY_VERIFY(b.ready());
+            QTRY_VERIFY(b.macrosReady());
+            QVERIFY(b.saveMacro(-1, macroRecord("ab", 0x04)));
+            QTRY_VERIFY(!b.macroBusy());
+            QTRY_COMPARE(b.macros().size(), 2);
+        }
+        Backend b(swappedSessions(nullptr, fake, mutex), dir.filePath("state.json"));
+        b.setOfflineDir(offline);
+        QTRY_VERIFY(b.connected());
+        QTest::qWait(300);
+        QVERIFY2(b.reconcile().isEmpty(), qPrintable(b.reconcile()));
     }
 };
 
