@@ -470,9 +470,16 @@ backend sends").
   ~100 round trips; connect does it for 4 profiles. The 20 ms / 250 ms waits are guesses, never
   measured. To try: time real round trips, poll faster with a shorter first wait, show the cached
   profile at once and check it in the background, skip the 250 ms after `04`.
-- v1 macros (board results): an empty macro can't be saved; the list shows action counts, no names;
-  Save pressed again before the app greys it out saves twice; saving and deleting take very long;
-  once, deleting a macro brought the "keyboard state differs from last known" dialog.
+- v1 macros: an empty macro is stored as repeat 1 and no steps, a removed one as repeat 0 (the
+  firmware has no "in use" flag; a slot the vendor app empties some other way may read as an empty
+  macro). Names live in Magnetar's state folder (`tac75he-v1-macro-names.txt`), per slot and steps:
+  lost with that file, not seen by the vendor app, and dropped for a slot whose steps changed
+  elsewhere. A macro read without a name shows its step count until it is named and saved. Saving
+  an empty macro and deleting it was checked on the board with `core/` (2026-12-01, ~2 s and ~4 s);
+  not yet in the app. Board results still open: saving and deleting take very long; once, deleting
+  a macro brought the "keyboard state differs from last known" dialog. While a v1 macro has no name,
+  macro saves on the app's offline copy (`MemoryBoard`) and restores that change macros are
+  refused (`macrosProblem` wants names); saving on the board works.
 - Transport timing (20 ms read delay, 5 reads, 3 resends, 30 / 250 ms after writes) is unmeasured.
   A paged read that keeps returning the previous answer is taken as a repeated page after 3 reads:
   a board that silently ignores a paged GET would be read as the page before.

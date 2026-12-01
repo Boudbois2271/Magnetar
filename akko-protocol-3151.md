@@ -114,7 +114,7 @@ What answers look like (DECODED):
 | `08` / `88` | side LEDs | as `07`, speed not inverted | DECODED read: `01 03 04 08 ff ff ff`. Whether this board has side LEDs: unknown |
 | `09` / `89` | keyboard options | `[09, os, fnLayer, antiMistouch, rtStability, wasdSwap]`: os 0 Win 1 macOS 2 iOS 3 Android; rtStability 0-5 (25 ms steps); write the whole set back | DOCUMENTED; `89` echoed |
 | `0a` / `8a` | keymatrix | set `[0a, profile, key, 0, 0, commit, layer, chk, config(4)]`; get `[8a, profile, ff, page, layer]` → 16 configs, 8 pages | DECODED read (layers 0 and 1); set DOCUMENTED |
-| `0b` / `8b` | macros | set `[0b, slot, page, len, last, 0, 0, chk, data ≤ 56]`; get `[8b, index, page]` → 64 bytes | DECODED read (macro 0); set DOCUMENTED |
+| `0b` / `8b` | macros | set `[0b, slot, page, len, last, 0, 0, chk, data ≤ 56]`; get `[8b, index, page]` → 64 bytes | DECODED read (macro 0); set KNOWN for one page (2026-12-01: slot 0 written `01 00 00 00` and back to `00 00 00 00`, read back right) |
 | `0c` / `8c` | user picture (per-key colours) | set `[0c, slot, ff, page, len, last, 0, chk, 56 bytes]` × 7; get `[8c, slot, ff, block]` × 6 | DOCUMENTED |
 | `0d` | music bands | `[0d, 0 × 6, chk, 16 bands 0-6]`, ~50 Hz while effect 20 or 22 runs | DOCUMENTED |
 | `80` | revision | echoed | DECODED (meaning unknown) |
