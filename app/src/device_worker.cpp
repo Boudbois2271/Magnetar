@@ -56,17 +56,18 @@ DeviceWorker::~DeviceWorker()
     thread_.join();
 }
 
-void DeviceWorker::post(const std::string &key, Action action)
+void DeviceWorker::post(const std::string &key, Action action, bool readOnly)
 {
     {
         std::lock_guard lock(mutex_);
         auto waiting = key.empty() ? queue_.end()
                                    : std::find_if(queue_.begin(), queue_.end(),
                                                   [&](const Item &i) { return i.key == key; });
-        if (waiting != queue_.end())
+        if (waiting != queue_.end()) {
             waiting->action = std::move(action);
-        else
-            queue_.push_back({key, std::move(action)});
+            waiting->readOnly = readOnly;
+        } else
+            queue_.push_back({key, std::move(action), readOnly});
     }
     wake_.notify_one();
 }
@@ -210,7 +211,10 @@ void DeviceWorker::loop()
                 onState_(s);
                 continue;
             }
-            s.lighting = kb.lighting();
+            // A band stream held on through a read-only batch: the board shows the music
+            // effect, not the lighting it goes back to, so the one read before stays.
+            if (!bandsHold_.held || heldWanted_ != wanted)
+                s.lighting = kb.lighting();
             s.base = kb.baseFunctions();
             s.profile = kb.profile();
             s.profileCount = kb.profileCount();

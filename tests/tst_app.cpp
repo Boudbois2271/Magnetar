@@ -4682,8 +4682,8 @@ private slots:
     }
 
     // The v1's music effect stays on from one ~1 s slice to the next (it used to go back to the
-    // board's own effect for a moment every second), and goes back once when the stream stops,
-    // or before a queued action uses the board.
+    // board's own effect for a moment every second) and through a batch that only reads, and goes
+    // back once when the stream stops, or before a queued write uses the board.
     void visualiserKeepsTheV1MusicEffectBetweenSlices()
     {
         FakeBoard board;
@@ -4700,11 +4700,17 @@ private slots:
         b.setMural({});
         QTRY_COMPARE(events(), std::string("scce"));
 
-        // A queued action: the music effect goes back before the action runs, then starts again.
+        // A read (the window gaining focus refreshes): the music effect stays on through it.
         b.setMural({}, [](std::array<std::uint8_t, 16> &) { return false; });
         QTRY_COMPARE(events(), std::string("scces"));
+        b.refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(events().size() >= 6, 3000);
+        QCOMPARE(events().substr(0, 6), std::string("scces") + "c");
+
+        // A queued action: the music effect goes back before the action runs, then starts again.
         b.setProfile(2);
-        QTRY_COMPARE(events().substr(0, 7), std::string("scceses"));
+        QTRY_VERIFY(events().find("es", 5) != std::string::npos);
+        QCOMPARE(events().find('e', 5), events().find("es", 5));
         b.setMural({});
     }
 

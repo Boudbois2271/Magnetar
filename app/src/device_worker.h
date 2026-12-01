@@ -16,6 +16,7 @@
 #include "device.h"
 #include "models.h"
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <condition_variable>
@@ -138,7 +139,9 @@ public:
 
     // Queue an action. An action still waiting with the same key is replaced instead, so
     // dragging a slider sends only the latest value. An empty key never replaces anything.
-    void post(const std::string &key, Action action);
+    // readOnly: the action writes nothing, so a band stream held on (BandsHold) stays on through
+    // a batch made only of such actions, and that batch keeps the lighting read before the stream.
+    void post(const std::string &key, Action action, bool readOnly = false);
     // Read the whole keymap and travel again at the end of the next batch.
     void invalidateKeymap();
     // The keyboard the next sessions open (a model id, "" = automatic). A session that finds
@@ -164,12 +167,18 @@ private:
     struct Item {
         std::string key;
         Action action;
+        bool readOnly = false;
     };
     void loop();
     // One Mural session; false if it failed.
     bool streamSlice(const MuralSource &source, const BandSource &bands, unsigned generation);
     // With the mutex held: whether the band stream left on goes on in the next slice.
-    bool bandsGoOn() const { return !stopping_ && queue_.empty() && bands_ && wanted_ == heldWanted_; }
+    // Read-only actions waiting don't stop it: nothing they do touches the lighting.
+    bool bandsGoOn() const
+    {
+        return !stopping_ && bands_ && wanted_ == heldWanted_
+            && std::all_of(queue_.begin(), queue_.end(), [](const Item &i) { return i.readOnly; });
+    }
     // Puts back the lighting a held band stream found, in a session of its own; errors are dropped.
     void endHeldBands();
 

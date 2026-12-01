@@ -233,7 +233,8 @@ void Backend::post(const std::string &key, DeviceWorker::Action action)
 
 void Backend::refresh()
 {
-    post("refresh", [](akko::Board &, Snapshot &) {});  // every batch ends with a full read
+    // Every batch ends with a full read. Read-only: a held Visualiser stream stays on.
+    m_worker->post("refresh", [](akko::Board &, Snapshot &) {}, true);
 }
 
 void Backend::reload()
