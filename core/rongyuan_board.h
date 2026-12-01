@@ -33,16 +33,20 @@
 
 namespace akko {
 
-// How long the backend waits, in ms. None of it is measured on our board: the defaults are a
-// conservative margin over monsgeek-akko-linux's wired timings (10 ms read gap, 5 retries, 30 ms
-// between magnetism writes, 250 ms after a flash commit). Tests pass zeros.
+// How long the backend waits, in ms. Reads and 04 are measured on our board (akko-protocol-3151.md,
+// "Timing"): an idle board answers in ~1 ms; after 04 it is busy up to 43 ms (a request sent then
+// waits in its buffer) and reads the old profile's tables for up to ~15 ms. The write delays are
+// not measured: a margin over monsgeek-akko-linux's wired timings (30 ms between magnetism
+// writes, 250 ms after a flash commit). Tests pass zeros.
 struct RongYuanTiming {
-    int readDelayMs = 20;     // before each GET_FEATURE
-    int reads = 5;            // GET_FEATURE calls per request
-    int confirmReads = 3;     // an answer equal to the previous one counts after this many reads
-    int retries = 3;          // requests sent again when no answer came
-    int writeDelayMs = 30;    // after a write that doesn't commit
-    int commitDelayMs = 250;  // after a write that saves to flash, a profile or a polling-rate change
+    int answerMs = 100;        // GET_FEATURE back to back for this long, then the request is sent again
+    int reads = 3;             // GET_FEATURE calls per request at least, however short answerMs
+    int confirmReads = 2;      // an answer counts once this many GETs in a row read the same bytes
+    int retries = 3;           // requests sent again when no answer came
+    int sameAsRequestMs = 50;  // an answer equal to the request is taken after this (below answerMs)
+    int writeDelayMs = 30;     // after a write that doesn't commit
+    int commitDelayMs = 250;   // after a write that saves to flash or a polling-rate change
+    int profileDelayMs = 50;   // after 04, before anything else is sent
     int bandsGapMs = 20;      // between music band frames (~50 Hz)
     int restCalibrationMs = 2000;  // keys up, rest calibration running
     int calibrationPollMs = 200;   // between progress reads while calibrating the bottom
@@ -61,18 +65,19 @@ public:
 
     const Model &model() const override;
 
-    // One request and its answer: setFeature, then getFeature until an answer comes. An answer
-    // must echo the command (echo) or differ from the request (paged reads, which answer raw
-    // data); one equal to the last write or the last answer is a stale read (hidraw returns the
-    // previous report when read too early) and is read again; one equal to the last answer is
-    // taken after confirmReads reads (two pages can hold the same bytes).
+    // One request and its answer: setFeature, then getFeature back to back until an answer comes.
+    // The board answers in the request's own buffer, so until it gets to the request (up to
+    // 43 ms when busy) a GET reads the request itself back. An answer must echo the command
+    // (echo) or differ from the request (paged reads, which answer raw data), must not be the
+    // last write, and must read the same confirmReads times in a row (never half written). An
+    // echoed answer equal to the request (84 on profile 1) is taken after sameAsRequestMs only.
     ry::Frame query(const ry::Frame &request, bool echo, const std::string &what);
     // One write; the board sends nothing back for it. Waits commitDelayMs when it commits.
     void send(const ry::Frame &frame, bool commit);
 
     int profile() override;       // 84
     int profileCount() override;  // 4, no I/O
-    void setProfile(int index) override;  // 04, then 84 read back
+    void setProfile(int index) override;  // 04, profileDelayMs, then 84 read back
     std::optional<std::string> profileName(int index) override;  // always nullopt: no names
     std::optional<std::string> setProfileName(int index, std::string_view name) override;  // throws
 
@@ -194,7 +199,9 @@ private:
 
     Transport &t_;
     RongYuanTiming timing_;
-    std::vector<std::uint8_t> lastAnswer_, lastWrite_;
+    void sendThenWait(const ry::Frame &frame, int delayMs);
+
+    std::vector<std::uint8_t> lastWrite_;
     std::optional<std::uint16_t> firmware_;
     std::vector<std::uint16_t> calibrated_;  // keys that reached the bottom in the last calibrate()
 };

@@ -25,7 +25,12 @@ using ry::Config;
 namespace mag = ry::mag;
 
 // No waiting in tests; the read and retry counts stay as on the board.
-const RongYuanTiming kFast{0, 5, 3, 3, 0, 0, 0, 0, 0};
+const RongYuanTiming kFast = [] {
+    RongYuanTiming t;
+    t.answerMs = t.sameAsRequestMs = t.writeDelayMs = t.commitDelayMs = t.profileDelayMs = 0;
+    t.bandsGapMs = t.restCalibrationMs = t.calibrationPollMs = 0;
+    return t;
+}();
 
 ry::Frame hex(const std::string &text)
 {
@@ -369,6 +374,86 @@ private slots:
         Rig r;
         r.fake.answerPagedWithRequest = true;
         QVERIFY_THROWS_EXCEPTION(Error, r.kb.readKey(0, id("Esc")));
+    }
+
+    // As on our board: until it gets to a request, a read returns the request itself.
+    void unprocessedRequestIsReadAgain()
+    {
+        FakeRy fake;
+        FakeFeatureTransport t;
+        t.respond = std::ref(fake);
+        t.staleIsRequest = true;
+        t.staleReads = 4;
+        RongYuanTiming timing = kFast;
+        timing.sameAsRequestMs = 5000;  // never reached: the answers differ from the requests
+        timing.answerMs = 10000;
+        RongYuanBoard kb(t, timing);
+        fake.profile = 2;  // 84 on profile 1 would read as the request: see the next test
+        fake.keymatrix[2] = fake.keymatrix[0];
+        QCOMPARE(kb.profile(), 2);
+        QCOMPARE(kb.lighting()[Lighting::Effect], std::uint8_t(1));
+        const auto layer = kb.readLayer(0);
+        for (const auto &[key, action] : layer)
+            if (key == id("Esc"))
+                QCOMPARE(action, keyAction(0x29));
+        QCOMPARE(t.sent.size(), std::size_t(1 + 1 + 1 + 8));  // one request each, no resend
+    }
+
+    // 84 on profile 1 answers byte for byte as sent: taken only once the board had time to answer.
+    void answerEqualToRequestIsTakenAfterAWait()
+    {
+        FakeRy fake;
+        FakeFeatureTransport t;
+        t.respond = std::ref(fake);
+        RongYuanTiming timing = kFast;
+        timing.sameAsRequestMs = 30;
+        timing.answerMs = 60;
+        RongYuanBoard kb(t, timing);
+        QElapsedTimer clock;
+        clock.start();
+        QCOMPARE(kb.profile(), 0);
+        QVERIFY(clock.elapsed() >= 30);
+        QCOMPARE(t.sent.size(), std::size_t(1));
+        fake.profile = 1;
+        clock.restart();
+        QCOMPARE(kb.profile(), 1);  // differs from the request: taken at once
+        QVERIFY(clock.elapsed() < 30);
+    }
+
+    // A read while the board writes the answer: request and answer mixed. Not taken until it
+    // reads the same twice.
+    void halfWrittenAnswerIsReadAgain()
+    {
+        Rig r;
+        r.t.respond = [&](std::uint8_t id, const Bytes &d) {
+            auto v = r.fake(id, d);
+            if (!d.empty() && d[0] == 0x87) {
+                Bytes half = d;
+                std::copy_n(v[0].begin(), 2, half.begin());  // effect written, the rest not yet
+                v.insert(v.begin(), half);
+            }
+            return v;
+        };
+        const auto l = r.kb.lighting();
+        QCOMPARE(l[Lighting::Effect], std::uint8_t(1));
+        QCOMPARE(l[Lighting::Brightness], std::uint8_t(4));
+        QCOMPARE(r.t.sent.size(), std::size_t(1));
+    }
+
+    void setProfileWaitsForTheBoard()
+    {
+        FakeRy fake;
+        FakeFeatureTransport t;
+        t.respond = std::ref(fake);
+        RongYuanTiming timing = kFast;
+        timing.profileDelayMs = 20;
+        RongYuanBoard kb(t, timing);
+        QElapsedTimer clock;
+        clock.start();
+        kb.setProfile(2);
+        QVERIFY(clock.elapsed() >= 20);
+        QCOMPARE(fake.profile, 2);
+        QCOMPARE(t.sent.size(), std::size_t(2));  // 04, then 84
     }
 
     // ---- Profiles ----

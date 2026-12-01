@@ -77,6 +77,9 @@ public:
     // getFeature calls after each setFeature that still read the previous answer (a read
     // made too early).
     int staleReads = 0;
+    // Those early reads return the data just sent instead, as the RongYuan board does: it
+    // answers in the request's own buffer, so a read before it gets to the request reads that.
+    bool staleIsRequest = false;
 
     std::vector<std::pair<std::uint8_t, Bytes>> sent;  // every setFeature
     int gets = 0;                                      // getFeature calls
@@ -101,6 +104,11 @@ public:
         ++gets;
         if (early_ > 0) {
             --early_;
+            if (staleIsRequest && !sent.empty()) {
+                Bytes out = sent.back().second;
+                out.resize(length, 0);
+                return out;
+            }
         } else if (!ready.empty()) {
             last = std::move(ready.front());
             ready.pop_front();
