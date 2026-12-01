@@ -112,6 +112,11 @@ reflected in `akko-protocol.md`.
 
 ## Magnetar (desktop app)
 
+- Settings → Backup (board result): the Save… / Restore… buttons touch, no gap between them. Fix:
+  wrap the second button to its own line only as far as needed, small gap between buttons, rows
+  not spread far apart.
+- Keyboard to use: the last choice is remembered (correct). On Automatic with both boards plugged
+  in, the v2 must win over the v1; unchecked. More models later get a priority list.
 - Pages: Keys (tabs Action, Travel, Advanced), Lighting (with per-key colours and the Visualiser
   effect), Macros, Settings (with Calibration, Backup and Device). Mural (workbench for app-streamed
   effects) has no sidebar entry: its code and tests stay, it comes back while a new effect is worked on. Sidebar
