@@ -138,7 +138,9 @@ The keyboard under test is a daily-use keyboard. Rules:
 - App sizes come from `ui` (the desktop's text size): lengths are `n * ui.unit`, font sizes
   `Math.round(n * ui.unit)`, n being the size at 14 px body text. No bare pixel sizes in QML.
 - App pages don't scroll: lay out in columns; only a list that grows scrolls, in its own box.
-  `pagesFitTheDefaultWindow` (tests) checks every page at the default window size.
+  `pagesFitTheDefaultWindow` (tests) checks every page fits, with no overlapping controls and
+  no buttons closer than the rules' gap.
+- App UI rules: `docs/ui-rules.md`; every UI correction from Ilan becomes a rule there.
 - A board or desktop result Ilan reports goes into `limitations.md` (and `akko-protocol.md` labels)
   in the same turn, so no later session asks him to test it again.
 - Nothing personal in tracked files: no home paths, usernames, machine names. That goes in

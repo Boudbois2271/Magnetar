@@ -262,6 +262,104 @@ QStringList overflows(QQuickItem *item, QQuickItem *root, const QStringList &scr
     return found;
 }
 
+// docs/ui-rules.md, "Spacing": the least room between two filled buttons, side by side or
+// stacked, in ui units.
+constexpr qreal kButtonGap = 6;
+
+// A control the pointer can act on: buttons (switches, tabs, segments too), boxes, sliders, fields.
+bool interactiveControl(const QQuickItem *item)
+{
+    return item->inherits("QQuickAbstractButton") || item->inherits("QQuickComboBox")
+           || item->inherits("QQuickSlider") || item->inherits("QQuickRangeSlider")
+           || item->inherits("QQuickSpinBox") || item->inherits("QQuickTextField");
+}
+
+struct PlacedControl {
+    QQuickItem *item;
+    QRectF rect;  // in the window, cut to what the clipping boxes around it show
+};
+
+// The visible interactive controls in the shown page, popups left out. A control's own insides
+// (a box's field, a spin box's buttons) count as the control.
+void placedControls(QQuickItem *item, QQuickItem *root, QRectF clip, QList<PlacedControl> &out)
+{
+    if (!item || !item->isVisible() || item->opacity() == 0)
+        return;
+    const QString cls = item->metaObject()->className();
+    if (cls.contains("Overlay") || cls.contains("Popup"))
+        return;
+    const QRectF r = item->mapRectToItem(root, QRectF(0, 0, item->width(), item->height()));
+    if (interactiveControl(item)) {
+        // What is drawn, not the box: a switch's box has padding around its track.
+        QRectF drawn;
+        for (const char *part : {"background", "indicator", "contentItem"}) {
+            auto *p = item->property(part).value<QQuickItem *>();
+            if (!p || !p->isVisible() || p->opacity() == 0 || p->width() <= 0 || p->height() <= 0)
+                continue;
+            if (qstrcmp(part, "contentItem") == 0 && item->inherits("QQuickAbstractButton") && item->property("text").toString().isEmpty())
+                continue;  // an empty label takes room but shows nothing
+            drawn |= p->mapRectToItem(root, QRectF(0, 0, p->width(), p->height()));
+        }
+        const QRectF shown = (drawn.isEmpty() ? r : drawn).intersected(clip);
+        if (shown.width() > 0 && shown.height() > 0)
+            out.append({item, shown});
+        return;
+    }
+    if (item->clip())
+        clip = clip.intersected(r);
+    for (auto *child : item->childItems())
+        placedControls(child, root, clip, out);
+}
+
+QString controlName(const PlacedControl &c)
+{
+    QString cls = c.item->metaObject()->className();
+    cls = cls.left(cls.indexOf("_QML"));
+    const QString text = c.item->property("text").toString();
+    return QString("%1 '%2'%3").arg(cls, c.item->objectName(), text.isEmpty() ? QString() : " \"" + text + "\"");
+}
+
+// Two visible controls on top of each other, or two filled buttons (AppButton, not "quiet")
+// closer than the rules' gap (docs/ui-rules.md): one line per problem.
+QStringList controlProblems(QQuickItem *root, qreal unit)
+{
+    QList<PlacedControl> controls;
+    placedControls(root, root, QRectF(0, 0, root->width(), root->height()), controls);
+    QStringList found;
+    if (controls.size() < 2)
+        found << QString("only %1 interactive control(s) found: the walk missed the page").arg(controls.size());
+    auto filledButton = [](const PlacedControl &c) {
+        return QString(c.item->metaObject()->className()).startsWith("AppButton_QML")
+               && c.item->property("kind").toString() != "quiet";
+    };
+    for (int i = 0; i < controls.size(); ++i)
+        for (int j = i + 1; j < controls.size(); ++j) {
+            const QRectF a = controls[i].rect, b = controls[j].rect;
+            const QRectF both = a.intersected(b);
+            if (both.width() > 1 && both.height() > 1) {
+                found << QString("%1 overlaps %2 (%3 x %4)").arg(controlName(controls[i]), controlName(controls[j]))
+                             .arg(both.width()).arg(both.height());
+                continue;
+            }
+            if (!filledButton(controls[i]) || !filledButton(controls[j]))
+                continue;
+            const bool sameRow = a.top() < b.bottom() - 1 && b.top() < a.bottom() - 1;
+            const bool sameColumn = a.left() < b.right() - 1 && b.left() < a.right() - 1;
+            if (sameRow) {
+                const qreal gap = std::max(b.left() - a.right(), a.left() - b.right());
+                if (gap < kButtonGap * unit - 0.5)
+                    found << QString("%1 and %2 are %3 px apart side by side (at least %4)")
+                                 .arg(controlName(controls[i]), controlName(controls[j])).arg(gap).arg(kButtonGap * unit);
+            } else if (sameColumn) {
+                const qreal gap = std::max(b.top() - a.bottom(), a.top() - b.bottom());
+                if (gap < kButtonGap * unit - 0.5)
+                    found << QString("%1 and %2 are %3 px apart stacked (at least %4)")
+                                 .arg(controlName(controls[i]), controlName(controls[j])).arg(gap).arg(kButtonGap * unit);
+            }
+        }
+    return found;
+}
+
 // Stands in for the desktop's audio: the test feeds the sink itself.
 struct FakeAudio {
     std::mutex mutex;
@@ -4280,6 +4378,8 @@ private slots:
 
     // At the default window size, and at half a 1080p desktop, with 12 px text (Omarchy's small
     // text size), every page shows all of itself without scrolling. Only growing lists scroll, in their own boxes.
+    // In every state walked, no two visible controls overlap and filled buttons keep the rules'
+    // gap (docs/ui-rules.md, controlProblems).
     void pagesFitTheDefaultWindow()
     {
         QFETCH(QString, language);
@@ -4313,6 +4413,8 @@ private slots:
         auto check = [&](const QString &state, const QStringList &scrolls = {}) {
             QTest::qWait(60);  // layouts settle on the next frame
             for (const auto &p : overflows(w.window->contentItem(), w.window->contentItem(), scrolls))
+                problems << state + ": " + p;
+            for (const auto &p : controlProblems(w.window->contentItem(), w.ui.unit()))
                 problems << state + ": " + p;
         };
         auto call = [](QObject *o, const char *method, const QVariant &arg) {
