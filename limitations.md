@@ -114,13 +114,17 @@ reflected in `akko-protocol.md`.
 
 - Settings → Backup: the Save… / Restore… buttons are 8 units apart, and Restore… goes under
   Save… when the name and both buttons don't fit: checked on my desktop (2026-12-01), keep it.
-  Still open: the vertical gap between the "Active profile" and "All N profiles" rows (the two
-  rows sit at the page's even row pitch, so their buttons touch top to bottom).
+  The "Active profile" and "All N profiles" rows now have a 6-unit vertical gap (offscreen
+  screenshots only, not checked on my desktop yet).
+- Settings → Keyboard to use: the label shows in full in a narrow window, the box shrinks instead
+  (offscreen screenshots, EN/FR). In the narrowest window the box's own text is clipped
+  ("Automatique (Akko") without "…".
 - Keyboard to use: the last choice is remembered (correct). On Automatic with both boards plugged
   in, the v2 wins over the v1 (`chooseBoard` picks by registry order, unit-tested; checked in the
   app with both boards, 2026-12-01).
-- Profile shortcuts: only Ctrl+1–3 are bound (`Main.qml`), so the v1's profile 4 has none
-  (Ctrl+4 does nothing, seen on the board).
+- Profile shortcuts: Ctrl+1..N follow the board's profile count (Ctrl+4 only when it has 4),
+  Ctrl+, opens Settings, the `?` overlay lists them. No test covers shortcuts; not tried in the
+  app or on the v1 yet.
 - Pages: Keys (tabs Action, Travel, Advanced), Lighting (with per-key colours and the Visualiser
   effect), Macros, Settings (with Calibration, Backup and Device). Mural (workbench for app-streamed
   effects) has no sidebar entry: its code and tests stay, it comes back while a new effect is worked on. Sidebar
