@@ -3,8 +3,9 @@
 # Build Magnetar as an Arch package (app, magctl, udev rule, bar widget) and install it, so it
 # shows in the app launcher. pacman asks for your password: run this in your own terminal.
 # Omarchy loads plugins from ~/.config/omarchy/plugins only, which a package can't write to, so
-# the widget is linked there to the packaged copy (updates follow the package). A real directory
-# in the way is left alone; an older link is replaced.
+# the widget is linked there to the packaged copy. A real directory in the way is left alone; an
+# older link is replaced. The running shell keeps the QML it loaded, so it is always told to reload
+# its plugins: a reinstall changes the files behind an unchanged link, which it doesn't notice.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root/pkgbuild"
@@ -21,6 +22,6 @@ if [[ -d $HOME/.config/omarchy ]]; then
     mkdir -p "$plugins"
     ln -sfn "$widget" "$link"
     echo "widget: $link -> $widget"
-    command -v omarchy-shell >/dev/null && omarchy-shell shell rescanPlugins >/dev/null 2>&1 || true
   fi
+  command -v omarchy-shell >/dev/null && omarchy-shell -q shell rescanPlugins >/dev/null 2>&1 || true
 fi
