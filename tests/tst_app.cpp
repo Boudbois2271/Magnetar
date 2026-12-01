@@ -5755,6 +5755,34 @@ private slots:
                 }
     }
 
+    // A combo box too narrow for its text ends it in "…" instead of clipping it: Keyboard to use,
+    // French, in the narrowest window.
+    void comboBoxTextElides()
+    {
+        KeysWindow w;
+        {
+            QFile file(w.dir.filePath("language"));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write("fr");
+        }
+        QTRY_COMPARE(w.translator.language(), QString("fr"));
+        qGuiApp->installTranslator(&w.translator);
+        auto cleanup = qScopeGuard([&] { qGuiApp->removeTranslator(&w.translator); });
+        QVERIFY(w.open());
+        QTRY_VERIFY(w.backend.ready());
+        w.window->resize(w.window->minimumWidth(), w.window->minimumHeight());
+        w.window->setProperty("page", PageSettings);
+        auto *box = w.item("keyboardChoiceBox");
+        QVERIFY(box && box->isVisible());
+        auto *text = box->property("contentItem").value<QQuickItem *>();
+        QVERIFY(text);
+        QCOMPARE(text->property("elide").toInt(), int(Qt::ElideRight));
+        // Squeeze it below its text: the text is cut with "…", never drawn past the box.
+        box->setWidth(60);
+        QTRY_VERIFY(text->property("truncated").toBool());
+        QVERIFY(text->property("contentWidth").toReal() <= text->width());
+    }
+
     // Ctrl+1..4 switch profile (Ctrl+4 only with 4 profiles), Ctrl+, opens Settings; all of them
     // but the last do nothing while a calibration runs.
     void profileShortcuts_data()
