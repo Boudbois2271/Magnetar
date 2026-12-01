@@ -13,14 +13,14 @@ Current phase: protocol reverse engineering is done (a few gaps remain), and the
 starting. Stack: **C++20 and Qt Quick, built with qmake6**, the way Omarchy's own apps are built.
 One protocol library (`core/`) is shared by the CLI and the app.
 
-What exists today: the core library; `akkoctl`, a CLI on top of it covering profile switching,
-global lighting (effect, colour, brightness), the keymap and the Base Functions settings; an Omarchy bar widget that shells out to `akkoctl`;
+What exists today: the core library; `magctl`, a CLI on top of it covering profile switching,
+global lighting (effect, colour, brightness), the keymap and the Base Functions settings; an Omarchy bar widget that shells out to `magctl`;
 and **Magnetar**, the desktop app, which follows the connected board's `akko::Model` (Settings →
 Keyboard to use: Automatic or one model; the sidebar names the board; what a model lacks is
 hidden) (sidebar of pages: Keys, with Action / Travel / Advanced tabs on one shared selection, Lighting (with per-key colours, and Visualiser, an audio visualiser streamed while the app is open), Macros, and Settings, which also opens Calibration and shows the device info). `MuralPage.qml`, the workbench where app-streamed effects are tried before they join Lighting, is kept but has no sidebar entry: add it back while a new effect is worked on.
 
-Names: the project, repo and desktop app are **Magnetar**. `akkoctl` is the CLI inside it, and keeps
-that name everywhere it appears (command, `akkoctl.lock`, `~/.local/state/akkoctl/`, log).
+Names: the project, repo and desktop app are **Magnetar**. `magctl` is the CLI inside it, and keeps
+that name everywhere it appears (command, `magctl.lock`, `~/.local/state/magctl/`, log).
 
 The repo publishes **results** (tools, decoded protocol, docs), not the raw material used to get
 there: capture logs stay local and are gitignored.
@@ -31,12 +31,12 @@ there: capture logs stay local and are gitignored.
 |---|---|
 | `README.md` | Public overview: unofficial disclaimer, install, usage. Keep it in sync when tools change. |
 | `core/` | Protocol library, plain C++20 + POSIX, **no Qt**: frames and checksum, session lock, hidraw discovery and transport, KNOWN commands. Everything that talks to the keyboard goes through it. `board.h` = `akko::Board`, the interface every keyboard backend implements, and Magnetar's canonical value types; `models.h` = `akko::Model` per supported keyboard (USB IDs, nodes, ranges, effects, feature flags) and the registry (`models()`, `findModel()`, `openBoard()`); `bytech_board.h` = `ByTechBoard`, the TAC75 HE v2 backend; `rongyuan_board.h` = `RongYuanBoard`, the v1 backend, on the `rongyuan_protocol.h` / `rongyuan_map.h` codec; `device.h` = `findBoards()` / `chooseBoard()` / `Connection`. A new keyboard = one model entry + one `Board` class. |
-| `cli/` | `akkoctl` CLI on top of `core/`, no Qt. Prints the keyboard state as one JSON line after every command. Ranges and lists come from the connected board's `Model`; `--keyboard`/`AKKOCTL_KEYBOARD` picks a board, `boards` lists them (sysfs only, no lock). Packaged as `/usr/bin/akkoctl`; `bin/install` puts a dev copy in `~/.local/bin`. |
+| `cli/` | `magctl` CLI on top of `core/`, no Qt. Prints the keyboard state as one JSON line after every command. Ranges and lists come from the connected board's `Model`; `--keyboard`/`MAGCTL_KEYBOARD` picks a board, `boards` lists them (sysfs only, no lock). Packaged as `/usr/bin/magctl`; `bin/install` puts a dev copy in `~/.local/bin`. |
 | `tests/` | Qt Test suite, no keyboard needed (fake device, temp sysfs). `fixtures/` holds frames and CLI runs recorded from the original Python tool (removed; it is in git history) and frames from captures: the reference the C++ code must match. |
 | `app/` | Magnetar (Qt Quick). `src/backend` = state/actions for QML; `src/device_worker` = keyboard work off the UI thread, lock taken per batch only, Mural streamed between batches in ~1 s sessions; QML: `Main.qml` (sidebar), one `*Page.qml` per page in a `PageLayout` frame, `MacrosPage.qml` records and edits macros; `SettingsPage.qml` pushes `CalibrationPage.qml` (a calibration session) on its own StackView; `KeysPage.qml` hosts `ActionTab`/`TravelTab`/`AdvancedTab` around a shared `KeyboardView`; `LightingPage.qml` has its own `KeyboardView` for per-key colours and a `ColorPicker.qml` (HSV maths and saved colours in `src/color_palette`, `QSettings`); `LightingPage.qml`'s Visualiser effect drives `src/mural_controller` (`mural` in QML: settings in `QSettings`, `src/audio_capture` = libpulse capture of a device or one app's stream, and the lists of both, `src/visualiser` = Qt-free spectrum → key colours); `src/hotplug_watch` = libudev watch that reconnects when a known keyboard is plugged in; `src/report_listener` = read-only listener for the board's unsolicited Fn-shortcut reports (v2: `fe 0b` lighting, `fe 09` profile on the config node; v1: report 05 events on the consumer node); `src/effect_key_listener` = read-only listener on the board's consumer node for Magnetar's effect keys; `src/scancodes` = evdev → HID usages for macro recording; `src/keyboard_layout` = what typing keys print in the desktop's XKB layout (`keyLayout` in QML, display only); `src/desktop_size` = the desktop text size, `ui` in QML; `src/theme`, `src/translator` from the Omarchy app templates (MIT notice kept); `src/i18n/fr.json` = French. |
 | `pkgbuild/` | Arch package for Magnetar: `PKGBUILD`, `.desktop` entry, icon. |
-| `bin/` | `build` (qmake6 + make into `build/`, gitignored), `test`, `install` (CLI to `~/.local/bin`), `package` (Magnetar, `akkoctl`, udev rule and widget via `makepkg -fsi`, then links the widget into `~/.config/omarchy/plugins`; needs sudo, so Ilan runs it). |
-| `omarchy-widget/boudbois.akko/` | Omarchy (Quickshell/QML) bar widget: profile picker, lights toggle, brightness, colour. Shells out to `~/.local/bin/akkoctl` if present, else `/usr/bin/akkoctl`, one process at a time. |
+| `bin/` | `build` (qmake6 + make into `build/`, gitignored), `test`, `install` (CLI to `~/.local/bin`), `package` (Magnetar, `magctl`, udev rule and widget via `makepkg -fsi`, then links the widget into `~/.config/omarchy/plugins`; needs sudo, so Ilan runs it). |
+| `omarchy-widget/boudbois.akko/` | Omarchy (Quickshell/QML) bar widget: profile picker, lights toggle, brightness, colour. Shells out to `~/.local/bin/magctl` if present, else `/usr/bin/magctl`, one process at a time. |
 | `udev/70-akko-tac75-he.rules` | Grants the logged-in user access to the keyboard's hidraw nodes: `38ee:0016` and `3151:502d` (never `3151:502a`, the v1 bootloader). Goes in `/etc/udev/rules.d/`. |
 | `akko-protocol.md` | **Source of truth** for everything decoded. Update it whenever a capture teaches us something. |
 | `akko-protocol-3151.md` | Older TAC75 HE units (RongYuan, `3151:502d`): identification, commands, what the backend sends, differences, sources. Backend written, not checked on the board yet. |
@@ -93,7 +93,7 @@ Promote a label only with evidence, and say which capture/mark it came from.
 The keyboard under test is a daily-use keyboard. Rules:
 
 - **One session at a time.** Overlapping sessions make the firmware stop sending keystrokes until
-  the next clean command. Any tool must hold an exclusive lock (akkoctl uses `flock`), and the web
+  the next clean command. Any tool must hold an exclusive lock (magctl uses `flock`), and the web
   configurator must be closed while our code runs.
 - Only send writes that are **SEEN**, **KNOWN** or **DOCUMENTED** (the last only after a
   fake-device test and Ilan's yes for its first send). Never probe unknown `cmd`/`sub` writes;
@@ -112,7 +112,7 @@ The keyboard under test is a daily-use keyboard. Rules:
 - Keep docs in English, terse, tables over prose.
 - New source files start with an `SPDX-License-Identifier: GPL-3.0-or-later` comment.
 - `core/` and `cli/` stay Qt-free (the CLI has no runtime dependencies); Qt is for tests and the app.
-- `akkoctl` keeps its commands and JSON output stable, byte for byte: the widget parses it. The
+- `magctl` keeps its commands and JSON output stable, byte for byte: the widget parses it. The
   `tests/fixtures/python-cli.jsonl` replay guards this.
 - Protocol changes come with a test against a fake device before anything is sent to the board.
 - App: every visible string is `qsTr()` with a French entry in `app/src/i18n/fr.json` (a test fails

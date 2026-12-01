@@ -12,7 +12,7 @@ New knowledge comes from capturing what the vendor web app sends:
    filename and mark in `akko-protocol.md`, since readers of the public repo won't have them.
 
 When asking for a capture, always hand over ready-to-paste commands: the
-`flock "$XDG_RUNTIME_DIR/akkoctl.lock" sleep infinity` line first, then the full numbered list of
+`flock "$XDG_RUNTIME_DIR/magctl.lock" sleep infinity` line first, then the full numbered list of
 `akko.mark('…')` calls, then `akko.save('akko-captureN')`. Each mark is a plain instruction using the
 buttons' exact labels (check `screenshots/` first; if a page isn't in there, ask what it shows).
 Ask for an observation only when the capture can't show it, as a precise question in its **own mark

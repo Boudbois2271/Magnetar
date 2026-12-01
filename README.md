@@ -1,7 +1,7 @@
 # Magnetar
 
 Open-source tools to configure the **Akko TAC75 HE** magnetic keyboard on Linux, without the
-vendor's configurator: **Magnetar**, a desktop app, and `akkoctl`, a command-line tool for scripts
+vendor's configurator: **Magnetar**, a desktop app, and `magctl`, a command-line tool for scripts
 and status bars.
 
 > **Unofficial project.** It is not affiliated with, endorsed by or supported by Akko or the
@@ -23,7 +23,7 @@ The TAC75 HE ships with two unrelated controllers that look and type the same:
 | Vendor configurator | web driver (WebHID) | Akko Cloud Driver v4 |
 | Magnetar | supported | in progress |
 
-`akkoctl boards` lists the ones plugged in. What each revision can do, and so what Magnetar can
+`magctl boards` lists the ones plugged in. What each revision can do, and so what Magnetar can
 offer on it, is in the "v1 vs v2" table of `akko-protocol-3151.md`.
 
 ## What's here
@@ -31,10 +31,10 @@ offer on it, is in the "v1 vs v2" table of `akko-protocol-3151.md`.
 | Path | What it does |
 |---|---|
 | `app/` | **Magnetar**, the desktop app (see below). English and French. |
-| `cli/` | `akkoctl`, the command-line tool: switch onboard profile, set lighting colour and brightness, turn lighting on/off, read and remap keys, Base Functions settings. Prints the keyboard state as JSON. |
+| `cli/` | `magctl`, the command-line tool: switch onboard profile, set lighting colour and brightness, turn lighting on/off, read and remap keys, Base Functions settings. Prints the keyboard state as JSON. |
 | `core/` | The C++ library that talks to the keyboard, shared by the CLI and Magnetar. |
 | `tests/` | Automated tests (no keyboard needed). |
-| `omarchy-widget/boudbois.akko/` | Bar widget for [Omarchy](https://omarchy.org) built on `akkoctl`. |
+| `omarchy-widget/boudbois.akko/` | Bar widget for [Omarchy](https://omarchy.org) built on `magctl`. |
 | `udev/70-akko-tac75-he.rules` | udev rule giving your user access to the keyboard (both revisions). |
 | `akko-protocol.md` | The decoded HID protocol of the v2, with how confident we are in each part. |
 | `akko-protocol-3151.md` | The v1 (RongYuan): identification, protocol, what each revision can do. |
@@ -64,58 +64,62 @@ Every page planned so far is in; Magnetar grows one page at a time.
 ## Install
 
 Build requirements: Linux, a C++20 compiler, `make` and Qt 6 (on Arch:
-`base-devel qt6-base qt6-declarative libpulse systemd-libs libxkbcommon wayland`). The installed `akkoctl` itself has no dependencies.
+`base-devel qt6-base qt6-declarative libpulse systemd-libs libxkbcommon wayland`). The installed `magctl` itself has no dependencies.
 
 ```sh
 # Let your user talk to the keyboard
 sudo cp udev/70-akko-tac75-he.rules /etc/udev/rules.d/
 sudo udevadm control --reload && sudo udevadm trigger   # or replug the keyboard
 
-# Arch package: Magnetar (in the app launcher), akkoctl, the udev rule, and on Omarchy the bar
+# Arch package: Magnetar (in the app launcher), magctl, the udev rule, and on Omarchy the bar
 # widget, linked into ~/.config/omarchy/plugins (asks for your password)
 bin/package
 
 # Tests (optional, no keyboard needed)
 bin/test
 
-# CLI only, without the package: builds, then installs to ~/.local/bin/akkoctl
+# CLI only, without the package: builds, then installs to ~/.local/bin/magctl
 bin/install
 ```
 
-The widget runs `~/.local/bin/akkoctl` when it exists, else the packaged `/usr/bin/akkoctl`.
+The widget runs `~/.local/bin/magctl` when it exists, else the packaged `/usr/bin/magctl`.
 
 ## Usage
 
 ```sh
-akkoctl                      # print state as JSON (same as `akkoctl status`)
-akkoctl profile 2            # switch to onboard profile 2
-akkoctl brightness 10        # 0-20 on v2, 0-4 on v1
-akkoctl color '#ff6a00'      # fixed colour, or: akkoctl color rainbow
-akkoctl toggle               # also: on, off (off remembers the last brightness)
-akkoctl keymap fn            # a layer of the active profile: default, fn or fn1
-akkoctl keymap default reset # Default or Fn layer back to factory
-akkoctl key default 2a       # one key: ID in hex (2a = Caps Lock), its action and factory action
-akkoctl key default 2a '00 01 00 00'  # Caps Lock becomes Left Ctrl
-akkoctl key default 2a factory        # also: unbound (the key does nothing)
-akkoctl settings             # Base Functions: Win key lock, polling rate, combo optimization, adaptive calibration
-akkoctl settings win-key-lock on      # also: combo-optimization, adaptive-calibration (on/off)
-akkoctl settings polling-rate 1000    # 125-8000 Hz; the keyboard restarts after a change
-akkoctl boards               # the supported keyboards plugged in, and which one akkoctl uses
-akkoctl --keyboard v1 status # with both plugged in: pick one (v1, v2, or an identity from `boards`)
+magctl                      # print state as JSON (same as `magctl status`)
+magctl profile 2            # switch to onboard profile 2
+magctl brightness 10        # 0-20 on v2, 0-4 on v1
+magctl color '#ff6a00'      # fixed colour, or: magctl color rainbow
+magctl toggle               # also: on, off (off remembers the last brightness)
+magctl keymap fn            # a layer of the active profile: default, fn or fn1
+magctl keymap default reset # Default or Fn layer back to factory
+magctl key default 2a       # one key: ID in hex (2a = Caps Lock), its action and factory action
+magctl key default 2a '00 01 00 00'  # Caps Lock becomes Left Ctrl
+magctl key default 2a factory        # also: unbound (the key does nothing)
+magctl settings             # Base Functions: Win key lock, polling rate, combo optimization, adaptive calibration
+magctl settings win-key-lock on      # also: combo-optimization, adaptive-calibration (on/off)
+magctl settings polling-rate 1000    # 125-8000 Hz; the keyboard restarts after a change
+magctl boards               # the supported keyboards plugged in, and which one magctl uses
+magctl --keyboard v1 status # with both plugged in: pick one (v1, v2, tac75he-v1, tac75he-v2, or an identity from `boards`)
 ```
 
-With several keyboards plugged in, `akkoctl` uses the first one `boards` lists unless
-`--keyboard` (or the `AKKOCTL_KEYBOARD` environment variable) names another. A named keyboard that
+With several keyboards plugged in, `magctl` uses the first one `boards` lists unless
+`--keyboard` (or the `MAGCTL_KEYBOARD` environment variable) names another: a model id
+(`tac75he-v1`, `tac75he-v2`, or `v1`/`v2` for short, any case) or an identity from `boards`. A named keyboard that
 isn't plugged in is an error, never a fallback to the other one. Ranges (brightness, polling rates,
 layers, settings) are those of the keyboard in use.
 
-Key IDs and the 4-byte action format are in `akko-protocol.md` (Units, Keymap). `akkoctl key`
+`magctl` was called `akkoctl` before; the old name is gone, with no compatibility shim: the old
+lock, state directory (`~/.local/state/akkoctl/`) and `AKKOCTL_KEYBOARD` are not read.
+
+Key IDs and the 4-byte action format are in `akko-protocol.md` (Units, Keymap). `magctl key`
 only sends action forms captured from the vendor app (keys and shortcuts, mouse buttons, media,
 macros, lighting keys, Fn/Fn1, unbound); `factory` puts back whatever the key shipped with.
 
-Close the vendor web app while using `akkoctl`: if two programs talk to the keyboard at the same
-time, the firmware stops sending keystrokes until the next clean command (`akkoctl status` or a
-replug fixes it). `akkoctl` locks the device so two copies of itself can't collide.
+Close the vendor web app while using `magctl`: if two programs talk to the keyboard at the same
+time, the firmware stops sending keystrokes until the next clean command (`magctl status` or a
+replug fixes it). `magctl` locks the device so two copies of itself can't collide.
 
 ## Contributing
 

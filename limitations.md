@@ -47,7 +47,7 @@ reflected in `akko-protocol.md`.
   (independent, change as intended).
   The spectrum curve over the app's drawings (Lighting, Mural) eases toward each spectrum every
   screen frame (FrameAnimation); it was seen gliding smoothly in the running app with the board. Its CPU cost at 144 Hz wasn't measured.
-  Visualiser is an app effect, not the board's: `akkoctl` and the bar widget show the board's own
+  Visualiser is an app effect, not the board's: `magctl` and the bar widget show the board's own
   effect underneath while it runs, and setting an effect there doesn't stop it.
 - **DKS stage bits** (`02` down, `04` hold, `08` up) fit five captured cases (captures 10, 11).
   `04` alone and `08` alone are dropped by the board (read back `00`, the key types nothing).
@@ -80,13 +80,13 @@ reflected in `akko-protocol.md`.
   1.00 mm on 83 keys (and `0028` on another read). Where 1.00 came from isn't known; the board under test
   had 1.00 mm on every key.
 
-## Existing tooling (`akkoctl`, widget)
+## Existing tooling (`magctl`, widget)
 
 - Omarchy only loads plugins from `~/.config/omarchy/plugins/`, which a package can't write to:
   `bin/package` links the packaged widget there, so installing the `.pkg.tar.zst` by other means
   leaves it unlinked. Used after `bin/package`: the widget (linked from the package)
   changes profile and colour, and Magnetar catches up when its window regains focus. A dev
-  `~/.local/bin/akkoctl` (from `bin/install`) wins over the packaged one, in the widget
+  `~/.local/bin/magctl` (from `bin/install`) wins over the packaged one, in the widget
   and in most shells' `PATH`, and goes stale unless reinstalled.
 - The CLI's `state.json`: other keys are kept as written, but a file that isn't a valid JSON object
   is replaced by `{"lastBrightness": N}` on the next save (as the Python version did).
@@ -100,11 +100,11 @@ reflected in `akko-protocol.md`.
 - `transact()` matches responses on `cmd`/`sub`/packet index, not `arg` (which only advanced keys use).
 - The CLI covers profile, global lighting (`10/90 00`, `04/84 01`), the keymap (`83/03/11 LL`) and
   the Base Functions settings (`04/84 15–19`); travel, advanced keys, macros, per-key colours and
-  calibration are app-only. `akkoctl key` (set and `factory`) and `settings
+  calibration are app-only. `magctl key` (set and `factory`) and `settings
   win-key-lock` worked on the board; `keymap` and the other settings are tested against the fake
   keyboard only. After `settings polling-rate` the keyboard re-enumerates, so
   the other three values printed are the ones read before the write. Keys are named by hex ID, not
-  by label. `akkoctl key` refuses the GUESS action forms (`07`, `09`, `08 09`) unless they are the
+  by label. `magctl key` refuses the GUESS action forms (`07`, `09`, `08 09`) unless they are the
   key's factory action.
 
 ## Magnetar (desktop app)
@@ -131,8 +131,8 @@ reflected in `akko-protocol.md`.
   A write the board doesn't keep stops the restore partway (error banner); Undo restore puts back
   the automatic backup, the newest 20 kept in `~/.config/magnetar/backups/`. Keymap actions in
   GUESS forms (`07`, `09`, `08 09`) are refused unless they are the key's factory action, like
-  `akkoctl key` (the check is duplicated in `core/profile.cpp`, the CLI's copy left alone). Lighting
-  on/off `07 00 00 0b` is accepted on any key by the restore, still refused by `akkoctl key`.
+  `magctl key` (the check is duplicated in `core/profile.cpp`, the CLI's copy left alone). Lighting
+  on/off `07 00 00 0b` is accepted on any key by the restore, still refused by `magctl key`.
 - Effect keys (Keys → Action → Lighting, "Effect: <name>", one per Lighting page effect, Visualiser
   included): the board has no "select effect" action (`08 09 nn` only cycles a group), so the key sends
   consumer usage `07` + effect (`02 00 00 07`–`1b`, reserved, ignored by the desktop) and Magnetar, while
@@ -153,7 +153,7 @@ reflected in `akko-protocol.md`.
   it. So colours changed with another tool also show as "differ" until Keep the board's is
   clicked, and if the board resets before Magnetar has ever read that profile, there is no copy.
 - Lighting page: the brightness slider offers 0, 1, 5, 10, 15 and 20 only; other levels are set with
-  `akkoctl` (and shown as read). The Lighting drawing shares the Keys sizing rule and matches it,
+  `magctl` (and shown as read). The Lighting drawing shares the Keys sizing rule and matches it,
   except in a window too short for the Lighting options stacked under it: there it is smaller.
 - Keys page: editing many keys at once (one action, one advanced function on each, Remove on several)
   was used on the board for Nothing / Restore default on three keys, and one action on
@@ -264,7 +264,7 @@ reflected in `akko-protocol.md`.
 - Profile names (`1a`/`9a PP`): the app reads and renames them (1–55 printable ASCII characters),
   renaming used on the board. The vendor app's own length limit and non-ASCII names are
   unknown; a name can't be set back to the stock all-`ff` (never captured), so an empty name is
-  refused. `akkoctl` and the bar widget still show "Profile N" (their JSON stays byte for byte), and
+  refused. `magctl` and the bar widget still show "Profile N" (their JSON stays byte for byte), and
   so does a key bound to a profile switch on the Keys page.
 - Changes made on the board (Fn shortcuts): effect, brightness, speed, colour and profile show at
   once from the board's unsolicited `fe 0b` / `fe 09` reports (vendor node opened read-only,
@@ -276,7 +276,7 @@ reflected in `akko-protocol.md`.
   Fn+Left/Right (direction) and Fn+W (WASD swap) send nothing and aren't shown by the app.
   Effect, speed, colour, brightness and profile were checked on the board; the 2 s
   Win lock read too. Brightness on the board was missed once, most likely a listener left closed
-  after its node went away unseen; fixed against the fake keyboard only. Changes made by `akkoctl` or
+  after its node went away unseen; fixed against the fake keyboard only. Changes made by `magctl` or
   the bar widget show when Magnetar's window regains focus (their write echoes reach the listener too,
   but aren't used).
 - Plugging in and out is noticed through a udev watch (`hidraw` add events of `38ee:0016`; remove
@@ -330,9 +330,6 @@ reflected in `akko-protocol.md`.
   - Fixed, not checked on the board yet: on plug-in, the "no permission, install the udev rule"
     message flashed for ~3 s (udev announces one node before the others' access is granted). A
     refused open within 3 s of a plug-in now shows "Connecting…" and is retried every 250 ms.
-- Naming isn't future-proof: the CLI is `akkoctl` and `--keyboard` takes `v1`/`v2`. Planned: rename
-  the CLI (`magnetarctl` or `magctl`, to pick) with its lock, state dir and log, and take full model
-  ids (`tac75he-v1`, `tac75he-v2`) everywhere a model is named, before anything is published.
 - App, several keyboards (not checked on a board): the choice
   is a model id, so two boards of the same model plugged in at once can't be told apart (the
   first is used; `chooseBoard` also takes an identity, the app doesn't offer it). Automatic picks
@@ -355,7 +352,7 @@ reflected in `akko-protocol.md`.
   another port is a new identity. A board without `HID_PHYS` is known by its config node only, and
   its consumer node isn't matched to it.
 
-- `akkoctl` on a v1 (checked against a v2 fake behind the v1 model only): layers, settings and
+- `magctl` on a v1 (checked against a v2 fake behind the v1 model only): layers, settings and
   polling rates follow the model, but key IDs (`key`, `keymap`) and factory actions are still the
   v2's (`layout()`, `factoryAction`), `settings` prints all four Base Functions though the v1 has
   only the polling rate, and `capturedAction` allows v2-captured action forms. The remembered
@@ -364,12 +361,12 @@ reflected in `akko-protocol.md`.
 
 ## Firmware behaviour
 - Older TAC75 HE units (serial's last 5 digits ≤ 32000) use a RongYuan controller, USB `3151:502d`,
-  configured through 64-byte feature reports. Magnetar, `akkoctl` and the widget didn't find them
+  configured through 64-byte feature reports. Magnetar, `magctl` and the widget didn't find them
   (white K0028: `keyboard not found`). Magnetar now has a v1 backend (`RongYuanBoard`).
-  Read-only check on the white board: `akkoctl --keyboard v1` `boards`, `status`,
+  Read-only check on the white board: `magctl --keyboard v1` `boards`, `status`,
   `settings`, `keymap default` and `keymap fn` read correctly over feature reports (no write sent).
   Not yet run on the board: the app, and any write.
-  `akkoctl settings` on v1 still prints `comboOptimization`/`adaptiveCalibration` (v1 has neither;
+  `magctl settings` on v1 still prints `comboOptimization`/`adaptiveCalibration` (v1 has neither;
   kept so the JSON keeps its shape).
   What's known and the capture plan: `akko-protocol-3151.md`.
 - Two concurrent HID sessions wedge the keyboard: it stops sending keystrokes until a clean command
@@ -430,7 +427,7 @@ backend sends").
   empty entry empty and empties one that is empty at the factory; an explicit copy stays explicit.
   So a Fn key can't be made unbound while its Default key is bound (refused), and a factory-empty
   Fn key restored with "factory" follows later Default changes, unlike on the v2.
-- Factory actions (markers, `akkoctl key … factory`, profile restore checks) come from
+- Factory actions (markers, `magctl key … factory`, profile restore checks) come from
   `RongYuanBoard::factoryAction`: our board's read tables. Fn `` ` `` = `0a 02` (Game mode in
   their names) has no Magnetar action and shows as a raw config.
 - Echoed GETs (`80 83 84 85 86 89 97 e6`): "not handled" and "all fields 0" look the same. Change a

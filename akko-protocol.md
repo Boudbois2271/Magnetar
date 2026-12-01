@@ -18,7 +18,7 @@ before/after, never sent by us · **DECODED** = read-only structure, clear · **
 - Checksum: `(0x09 + sum(frame[0:62]) + checksum) & 0xFF == 0xFF`.
 - cmd bit 7 set = read; writes are echoed back. Per-key reads: the request payload lists the key IDs
   (u16 BE) wanted for that packet.
-- One session at a time or the firmware stops sending keystrokes (akkoctl flock).
+- One session at a time or the firmware stops sending keystrokes (magctl flock).
 
 ## Units
 - Key IDs: u16 BE, 83 keys (Select All in `akko-capture3.txt`), 0x01..0x67 with gaps (layout in the Keymap section).
@@ -97,7 +97,7 @@ vendor's labels "Direction Right"/"Direction Left", swapped against the arrows; 
 | cmd/sub | Status | Meaning |
 |---|---|---|
 | `10 00` / `90 00` | KNOWN | set / read active profile (0-based, payload[0]) |
-| `82 0F` | DECODED | `00 01 01 03 00 00 00 04 00 1f` — payload[3] = profile count (3 in `akko-capture2.txt`, mark "unplugging and replugging"); akkoctl reads it (falls back to 3 outside 1–8). Other bytes unknown |
+| `82 0F` | DECODED | `00 01 01 03 00 00 00 04 00 1f` — payload[3] = profile count (3 in `akko-capture2.txt`, mark "unplugging and replugging"); magctl reads it (falls back to 3 outside 1–8). Other bytes unknown |
 | `1a PP` / `9a PP` | KNOWN | profile PP name (PP 0-based, in sub): write `1a PP 00 01 00 <1+n> | n, ASCII name[n]`, echoed; read request `9a PP 00 01 00 00` (no payload), answer len `38`: `n, name`, rest `ff` (stock names are all `ff`, the UI then shows "Onboard Profile N"). A shorter name only overwrites the start, `n` bounds it. Profile Management pencil, `akko-capture11.txt` (marks 1–3 lost, frames before mark 4); profile 2 renamed "Gaming" = `1a 01 … 07 | 06 47 61 6d 69 6e 67` and back to "Onboard Profile 2" (n = `11`), `akko-capture13.txt` marks 28–30, frames in `tests/fixtures/vendor-profile-names.txt`. The board showed nothing (mark 29). Renaming back stores the literal text, not `ff`. Seen: letters, digits, space; the longest 17 chars (max ≤ 55 by the frame, UI limit unknown). Magnetar's core sends these exact frames (tested against the fixture; renaming from Magnetar used on the board) and allows 1–55 printable ASCII chars |
 | `82 01` | GUESS | `11 00 00 00 00 59` — firmware/hardware version? |
 | `82 02` | DECODED | `08 01` — firmware version: the Device Info page shows v1.08 (0x0108) |

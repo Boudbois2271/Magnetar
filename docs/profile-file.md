@@ -12,7 +12,7 @@ Everything akko-protocol.md lists as per profile:
 | `name` | `9a PP` / `1a PP` | `null` = the stock name (all `ff`): never written back, a write for it was never captured |
 | `lighting` | `84 01` / `04 02` + `04 01` | the active effect and its colour mode, colour, brightness (0–20), speed (0–4). Other effects' own colour and speed are not read |
 | `winKeyLock` | `84 15` / `04 15` | the one Base Function known to be per profile |
-| `keymap.default` / `fn` / `fn1` | `83 LL` / `03 LL` | key ID (2 hex digits) → action (4 hex bytes, as `akkoctl`) |
+| `keymap.default` / `fn` / `fn1` | `83 LL` / `03 LL` | key ID (2 hex digits) → action (4 hex bytes, as `magctl`) |
 | `travel` | `93`/`99`/`96 00` / `13`/`19`/`16 00` | key ID → raw board units (0.005 mm): `actuation`, `actuationTail` (byte kept as read), `rapidTrigger`, `press`, `release`, `rapidTail`, `deadZones`, `deadTop`, `deadBottom` |
 | `colors` | `86 00` / `06 00` | key ID → `#rrggbb` (Custom effect) |
 | `advanced` | `92 00` / `12 00` | `{type, data}`: `toggle`, `modTap`, `dks`, `socd`, `multiPoint`, `release`; `data` = the `12 00` payload in hex. A SOCD pair is one record |
