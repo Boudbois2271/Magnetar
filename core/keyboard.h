@@ -27,6 +27,12 @@ struct KeyboardData {
 // The same configuration on both: every profile, and the global settings the model has. The
 // active profile doesn't count, advanced keys may come in any order, macros as the board keeps them.
 bool sameKeyboard(const KeyboardData &a, const KeyboardData &b, const Model &model);
+// The same, leaving the lighting out (effect, colour, brightness, speed, per-key colours): what
+// decides whether the app asks on plug-in, since the lighting always follows the board.
+bool sameKeyboardExceptLighting(const KeyboardData &a, const KeyboardData &b, const Model &model);
+// `want` with `from`'s lighting and per-key colours, profile by profile (a profile `from` lacks
+// keeps its own).
+KeyboardData withLightingOf(KeyboardData want, const KeyboardData &from);
 
 // Reads every profile: the active one, then each other one made active in turn
 // (Board::setProfile), then the profile that was active is made active again.

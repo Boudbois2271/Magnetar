@@ -132,7 +132,8 @@ class Backend : public QObject {
     Q_PROPERTY(QDateTime lastKnownTime READ lastKnownTime NOTIFY offlineChanged)
     // After plugging in: "" (nothing to decide), "appChanged" (the app's copy has changes the
     // board doesn't), "keyboardChanged" (the board differs from its last known state, the app's
-    // copy doesn't) or "both". Settled by reconcileExport / reconcileWrite / reconcileLoad.
+    // copy doesn't) or "both". The lighting is left out: it always follows the board. Settled by
+    // reconcileWrite / reconcileLoad; reconcileExport leaves it open.
     Q_PROPERTY(QString reconcile READ reconcile NOTIFY reconcileChanged)
     Q_PROPERTY(bool reconcileBusy READ reconcileBusy NOTIFY reconcileChanged)
     Q_PROPERTY(QString reconcileError READ reconcileError NOTIFY reconcileChanged)  // English detail
@@ -243,12 +244,14 @@ public:
     // Offline: the app's copy goes back to the last known state (the copy as it was is kept as an
     // automatic backup first: Undo restore).
     Q_INVOKABLE void resetToLastKnown();
-    // The three ways to settle a reconcile. Export: the app's state (its copy, else the last known
-    // state) to this file, then the keyboard's state is taken. Write: the app's state is written
-    // to the keyboard (the keyboard as it was kept as an automatic backup first). Load: the
-    // keyboard's state is taken, the app's copy dropped.
-    Q_INVOKABLE void reconcileExport(const QUrl &file);
-    Q_INVOKABLE void reconcileWrite();
+    // During a reconcile, `state` = "keyboard", "app" (the app's copy) or "lastKnown".
+    // Export: that state to this file; the question stays open. Write ("app" or "lastKnown"):
+    // that state is written to the keyboard, its lighting kept (the keyboard as it was kept as an
+    // automatic backup first: Undo restore). Load: the keyboard's state is taken, the app's copy
+    // dropped. Write and Load settle it.
+    Q_INVOKABLE QString reconcileFileName(const QString &state) const;
+    Q_INVOKABLE void reconcileExport(const QString &state, const QUrl &file);
+    Q_INVOKABLE void reconcileWrite(const QString &state);
     Q_INVOKABLE void reconcileLoad();
 
     Q_INVOKABLE void refresh();
@@ -470,6 +473,7 @@ private:
     // The board's state becomes the last known state and the app's; the app's copy goes.
     void acceptKeyboard(const akko::KeyboardData &board, const akko::Model *model);
     void reconcileFailed(const QString &detail);
+    std::optional<akko::KeyboardData> reconcileState(const QString &state) const;
     // Follows what the app reads and writes into the last known state.
     void trackLastKnown(const Snapshot &s);
     void saveLastKnown();

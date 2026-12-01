@@ -2207,11 +2207,13 @@ void Backend::captured(const akko::KeyboardData &board, const akko::Model *m)
         m_capturePending = true;
         return;
     }
+    // The lighting never asks: it always follows the board, whatever changed it.
     const auto known = m_store->lastKnown(*m);
     const auto copy = m_store->appCopy(*m);
-    const bool appChanged = copy && (!known || !akko::sameKeyboard(*copy, *known, *m));
-    const bool boardChanged = known && !akko::sameKeyboard(board, *known, *m);
-    if (!appChanged && !boardChanged)
+    const bool appChanged = copy && (!known || !akko::sameKeyboardExceptLighting(*copy, *known, *m));
+    const bool boardChanged = known && !akko::sameKeyboardExceptLighting(board, *known, *m);
+    const bool boardHasCopy = copy && akko::sameKeyboardExceptLighting(board, *copy, *m);
+    if ((!appChanged && !boardChanged) || boardHasCopy)
         return acceptKeyboard(board, m);
     m_pendingBoard = board;
     m_pendingModel = m;
@@ -2250,36 +2252,54 @@ void Backend::reconcileLoad()
         acceptKeyboard(*m_pendingBoard, m_pendingModel);
 }
 
-void Backend::reconcileExport(const QUrl &file)
+std::optional<akko::KeyboardData> Backend::reconcileState(const QString &state) const
 {
-    if (!m_pendingBoard || m_reconcileBusy)
-        return;
-    const akko::Model &m = *m_pendingModel;
-    auto appState = m_store->appCopy(m);
-    if (!appState)
-        appState = m_store->lastKnown(m);
-    QString error;
-    const QString path = localPath(file);
-    if (!appState || path.isEmpty() || !writeFile(path, keyboardFileJson(*appState, 0, m), &error))
-        return reconcileFailed(error.isEmpty() ? QStringLiteral("nothing to save") : error);
-    acceptKeyboard(*m_pendingBoard, m_pendingModel);
+    if (!m_pendingBoard)
+        return std::nullopt;
+    if (state == QLatin1String("keyboard"))
+        return m_pendingBoard;
+    if (state == QLatin1String("app"))
+        return m_store->appCopy(*m_pendingModel);
+    if (state == QLatin1String("lastKnown"))
+        return m_store->lastKnown(*m_pendingModel);
+    return std::nullopt;
 }
 
-void Backend::reconcileWrite()
+QString Backend::reconcileFileName(const QString &state) const
+{
+    const QString kind = state == QLatin1String("lastKnown") ? QStringLiteral("last-known") : state;
+    return QStringLiteral("magnetar-%1-%2-%3.json")
+        .arg(QString::fromStdString(model().id), kind, QDate::currentDate().toString(Qt::ISODate));
+}
+
+void Backend::reconcileExport(const QString &state, const QUrl &file)
 {
     if (!m_pendingBoard || m_reconcileBusy)
         return;
+    const auto data = reconcileState(state);
+    QString error;
+    const QString path = localPath(file);
+    if (!data || path.isEmpty() || !writeFile(path, keyboardFileJson(*data, 0, *m_pendingModel), &error))
+        return reconcileFailed(error.isEmpty() ? QStringLiteral("nothing to save") : error);
+    if (!m_reconcileError.isEmpty()) {
+        m_reconcileError.clear();
+        emit reconcileChanged();
+    }
+}
+
+void Backend::reconcileWrite(const QString &state)
+{
+    if (!m_pendingBoard || m_reconcileBusy || state == QLatin1String("keyboard"))
+        return;
     const akko::Model *m = m_pendingModel;
-    auto want = m_store->appCopy(*m);
-    if (!want)
-        want = m_store->lastKnown(*m);
-    if (!want)
+    const auto stored = reconcileState(state);
+    if (!stored)
         return reconcileFailed("nothing to write");
     m_reconcileBusy = true;
     m_reconcileError.clear();
     emit reconcileChanged();
     const QString dir = m_profileBackupDir;
-    post({}, [this, want = *want, m, dir](akko::Board &kb, Snapshot &s) {
+    post({}, [this, stored = *stored, m, dir](akko::Board &kb, Snapshot &s) {
         auto fail = [this](const QString &detail) {
             QMetaObject::invokeMethod(this, [this, detail] { reconcileFailed(detail); }, Qt::QueuedConnection);
         };
@@ -2287,6 +2307,7 @@ void Backend::reconcileWrite()
             return fail(QStringLiteral("keyboard not found"));
         const auto now = akko::readKeyboard(kb);
         storeKeyboard(s, now);
+        const auto want = akko::withLightingOf(stored, now);  // the lighting stays the board's
         akko::KeyboardPlan plan;
         try {
             plan = akko::planKeyboard(want, now, *m);

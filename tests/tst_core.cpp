@@ -2407,6 +2407,20 @@ private slots:
         moved.active = 2;
         std::reverse(moved.profiles[0].advanced.begin(), moved.profiles[0].advanced.end());
         QVERIFY(sameKeyboard(moved, start, v2));
+
+        // The lighting left out: effect, colour, brightness, speed and per-key colours don't count
+        // there, and withLightingOf() takes them from the other side; a key still does.
+        KeyboardData lit = start;
+        lit.profiles[1].lighting[Lighting::Brightness] ^= 1;
+        lit.profiles[1].lighting[Lighting::Effect] ^= 1;
+        QVERIFY(!lit.profiles[1].colors.empty());
+        lit.profiles[1].colors[0].rgb[0] ^= 0xff;
+        QVERIFY(!sameKeyboard(lit, start, v2));
+        QVERIFY(sameKeyboardExceptLighting(lit, start, v2));
+        QVERIFY(withLightingOf(start, lit) == lit);
+        auto &key = lit.profiles[1].keymap[0][0].second;
+        key = key == keyAction(0x0b) ? keyAction(0x0c) : keyAction(0x0b);
+        QVERIFY(!sameKeyboardExceptLighting(lit, start, v2));
     }
 
     // A whole keyboard written back: only the profiles that differ are visited, the active one is

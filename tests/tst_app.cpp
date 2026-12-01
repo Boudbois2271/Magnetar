@@ -4837,14 +4837,18 @@ private slots:
             QVERIFY(boardKey() != g);
         }
 
-        // Export, then load: the app's copy is in the file.
+        // Exports leave the question open: the app's copy and the keyboard's state in files.
         editOffline();
         {
             Backend b(fakeSessions(board), dir.filePath("state.json"));
             pluggedIn(b, "appChanged");
+            QVERIFY(b.reconcileFileName("app").startsWith("magnetar-tac75he-v2-app-"));
             const QString file = dir.filePath("app.json");
-            b.reconcileExport(QUrl::fromLocalFile(file));
-            QVERIFY(b.reconcile().isEmpty());
+            b.reconcileExport("app", QUrl::fromLocalFile(file));
+            b.reconcileExport("keyboard", QUrl::fromLocalFile(dir.filePath("keyboard.json")));
+            QCOMPARE(b.reconcile(), QString("appChanged"));
+            QVERIFY(b.reconcileError().isEmpty());
+            QVERIFY(QFile::exists(dir.filePath("keyboard.json")));
             QFile f(file);
             QVERIFY(f.open(QIODevice::ReadOnly));
             const auto read = parseKeyboardFile(f.readAll(), *findModel(kModelTac75heV2));
@@ -4852,6 +4856,8 @@ private slots:
             const auto &keys = read.data->profiles[0].keymap[0];
             QVERIFY(std::any_of(keys.begin(), keys.end(), [&](const auto &k) { return k.first == 0x62 && k.second == g; }));
             QVERIFY(boardKey() != g);
+            b.reconcileLoad();
+            QVERIFY(b.reconcile().isEmpty());
         }
 
         // Write the app's changes: the board gets them, and that is the new last known state.
@@ -4859,7 +4865,7 @@ private slots:
         {
             Backend b(fakeSessions(board), dir.filePath("state.json"));
             pluggedIn(b, "appChanged");
-            b.reconcileWrite();
+            b.reconcileWrite("app");
             QTRY_VERIFY(b.reconcile().isEmpty());
             QCOMPARE(boardKey(), g);
             QVERIFY(b.reconcileError().isEmpty());
@@ -4893,8 +4899,11 @@ private slots:
             Backend b(fakeSessions(board), dir.filePath("state.json"));
             b.setOfflineDir(offline);
             QTRY_COMPARE(b.reconcile(), QString("keyboardChanged"));
-            // Write the last known state back: the change made elsewhere is undone.
-            b.reconcileWrite();
+            b.reconcileExport("lastKnown", QUrl::fromLocalFile(dir.filePath("last-known.json")));
+            QVERIFY(QFile::exists(dir.filePath("last-known.json")));
+            QCOMPARE(b.reconcile(), QString("keyboardChanged"));
+            // Restore the last known state: the change made elsewhere is undone.
+            b.reconcileWrite("lastKnown");
             QTRY_VERIFY(b.reconcile().isEmpty());
             std::lock_guard lock(board.mutex);
             QCOMPARE(board.keyboard.keymap[0][0x63], factoryAction(0, 0x63));
@@ -4934,9 +4943,69 @@ private slots:
         }
         elsewhere(0x0e);
         Backend b(fakeSessions(board), dir.filePath("state.json"));
+        b.setProfileBackupDir(dir.filePath("backups"));
         b.setOfflineDir(offline);
         b.setKeyboardChoice(QString::fromLatin1(kModelTac75heV2));
         QTRY_COMPARE(b.reconcile(), QString("both"));
+        // Load last known state: written to the board, the app's changes and the board's go.
+        b.reconcileWrite("lastKnown");
+        QTRY_VERIFY(b.reconcile().isEmpty());
+        QVERIFY(b.reconcileError().isEmpty());
+        QVERIFY(b.canUndoRestore());
+        std::lock_guard lock(board.mutex);
+        QCOMPARE(board.keyboard.keymap[0][0x63], keyAction(0x0d));
+        QCOMPARE(board.keyboard.keymap[0][0x62], factoryAction(0, 0x62));
+    }
+
+    // The lighting never asks: changed on the board (an Fn shortcut, the widget) or in the app's
+    // copy, the app takes the board's; a write of another state leaves the board's lighting alone.
+    void reconcileLeavesTheLightingOut()
+    {
+        FakeBoard board;
+        QTemporaryDir dir;
+        const QString offline = dir.filePath("offline");
+        {
+            Backend b(fakeSessions(board), dir.filePath("state.json"));
+            b.setOfflineDir(offline);
+            QTRY_VERIFY(QFile::exists(offline + "/tac75he-v2-last-known.json"));
+        }
+        auto brightness = [&] {
+            std::lock_guard lock(board.mutex);
+            return board.keyboard.lighting[5];
+        };
+        auto setBrightness = [&](std::uint8_t v) {
+            std::lock_guard lock(board.mutex);
+            board.keyboard.lighting[5] = v;
+        };
+        setBrightness(7);
+        {
+            Backend b(fakeSessions(board), dir.filePath("state.json"));
+            b.setOfflineDir(offline);
+            QTRY_VERIFY(b.connected());
+            QTest::qWait(300);
+            QVERIFY(b.reconcile().isEmpty());
+        }
+        QFile f(offline + "/tac75he-v2-last-known.json");
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const auto read = parseKeyboardFile(f.readAll(), *findModel(kModelTac75heV2));
+        QVERIFY(read.data);
+        QCOMPARE(read.data->profiles[0].lighting[Lighting::Brightness], std::uint8_t(7));  // caught up
+
+        // A key changed elsewhere along with the lighting: asked, and restoring the last known
+        // state puts the key back but keeps the board's lighting.
+        setBrightness(12);
+        {
+            std::lock_guard lock(board.mutex);
+            board.keyboard.keymap[0][0x63] = keyAction(0x0c);
+        }
+        Backend b(fakeSessions(board), dir.filePath("state.json"));
+        b.setOfflineDir(offline);
+        QTRY_COMPARE(b.reconcile(), QString("keyboardChanged"));
+        b.reconcileWrite("lastKnown");
+        QTRY_VERIFY(b.reconcile().isEmpty());
+        QCOMPARE(brightness(), std::uint8_t(12));
+        std::lock_guard lock(board.mutex);
+        QCOMPARE(board.keyboard.keymap[0][0x63], factoryAction(0, 0x63));
     }
 
     // While connected, what the app reads and writes follows into the last known state.
@@ -5263,7 +5332,32 @@ private slots:
                         w.backend.keyboardAdded();
                         QTRY_COMPARE(w.backend.reconcile(), QString("both"));
                         QTest::qWait(400);
-                        QVERIFY(w.window->grabWindow().save(QString("%1/reconcile-%2-%3.png").arg(out, language, themeName)));
+                        QVERIFY(w.window->grabWindow().save(QString("%1/reconcile-both-%2-%3.png").arg(out, language, themeName)));
+                        w.backend.reconcileLoad();
+                        // The other two: unplugged, then changed on the board alone or in the app alone.
+                        for (const QString kind : {QString("keyboardChanged"), QString("appChanged")}) {
+                            {
+                                std::lock_guard lock(w.board.mutex);
+                                w.board.failWith = "keyboard not found (is it plugged in?)";
+                            }
+                            w.backend.refresh();
+                            QTRY_VERIFY(w.backend.offline());
+                            if (kind == "appChanged") {
+                                QVERIFY(w.backend.setKeyAction(0, 0x62, w.backend.keyCode(0x0d)));
+                                QTRY_VERIFY(w.backend.appChanged());
+                            }
+                            {
+                                std::lock_guard lock(w.board.mutex);
+                                w.board.failWith.clear();
+                                if (kind == "keyboardChanged")
+                                    w.board.keyboard.keymap[0][0x63] = keyAction(0x0e);
+                            }
+                            w.backend.keyboardAdded();
+                            QTRY_COMPARE(w.backend.reconcile(), kind);
+                            QTest::qWait(400);
+                            QVERIFY(w.window->grabWindow().save(QString("%1/reconcile-%2-%3-%4.png").arg(out, kind, language, themeName)));
+                            w.backend.reconcileLoad();
+                        }
                     }
                     // The chooser open, once per language and theme.
                     if (model == kModelTac75heV1) {

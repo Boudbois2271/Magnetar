@@ -57,8 +57,9 @@ isn't plugged in, and every page works on the app's own copy of it: edit, switch
 profiles to files. Settings → Backup → **Replace the app's state with it** puts the copy back to the
 last known state. When the keyboard is plugged in again and its state, the app's copy and the last
 known state don't agree (changes made in the app offline, or on the keyboard elsewhere), Magnetar asks
-which side to keep: export the app's state to a file and load the keyboard's, write the app's state to
-the keyboard, or load the keyboard's.
+which one to keep: each state can be exported to a file first, then load the keyboard's state, or write
+the app's state or the last known state to the keyboard. The lighting never asks: it always follows the
+keyboard.
 
 The onboard profile (1–3) is picked at the top of the sidebar, or with Ctrl+1/2/3. Everything
 works from the keyboard too: Tab moves between controls; on the keyboard drawing the arrows move

@@ -40,6 +40,20 @@ bool sameKeyboard(const KeyboardData &a, const KeyboardData &b, const Model &mod
     return true;
 }
 
+KeyboardData withLightingOf(KeyboardData want, const KeyboardData &from)
+{
+    for (std::size_t p = 0; p < want.profiles.size() && p < from.profiles.size(); ++p) {
+        want.profiles[p].lighting = from.profiles[p].lighting;
+        want.profiles[p].colors = from.profiles[p].colors;
+    }
+    return want;
+}
+
+bool sameKeyboardExceptLighting(const KeyboardData &a, const KeyboardData &b, const Model &model)
+{
+    return sameKeyboard(withLightingOf(a, b), b, model);
+}
+
 KeyboardData readKeyboard(Board &kb)
 {
     KeyboardData d;

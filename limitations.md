@@ -360,9 +360,15 @@ reflected in `akko-protocol.md`.
   - The v1 asks "differs from its last known state" on every connect though nothing changed.
   - Unplug and replug: while it loads, the banner says "Another program is using the keyboard…"
     (likely our own reconnect racing the lock or the connect read).
-  - Lighting changed elsewhere (widget, Fn keys) brings up the dialog; it should be caught up
-    silently. The dialogs are being redesigned (exports apart from loads, a way back to the last
-    known state in the combined case).
+  - Reconcile dialogs redesigned (lighting left out, exports apart from loads, a way back to the
+    last known state in the combined case): checked with the fake keyboard and offscreen
+    screenshots only. Hand test of the three dialogs on the boards pending.
+  - The lighting (effect, colour, brightness, speed, per-key colours) is left out of the
+    comparison that decides whether to ask (`sameKeyboardExceptLighting`): the app takes the
+    board's lighting silently, and writing the app's or the last known state keeps the board's
+    lighting (`withLightingOf`). Offline lighting edits are therefore dropped at the next plug-in,
+    and exports of the app's or the last known state carry their own lighting, not the board's.
+  - "Last known state: YYYY/MM/DD" is the last-known file's modification date (when it last changed).
   - Each new connection (start, plug-in, another keyboard picked) reads every profile
     (`readKeyboard`: the board switches profile and back, so its lighting changes for a moment) and
     compares with the last known state in `~/.local/state/magnetar/<model>-last-known.json`. On the v1
@@ -371,8 +377,8 @@ reflected in `akko-protocol.md`.
   - While connected, the last known state follows the snapshot of the active profile (written 1 s
     after a change and when the app closes). It must match a full read exactly, or the next start asks
     "changed outside this app"; not checked on either board.
-  - Anything changed while Magnetar isn't running counts as changed elsewhere, the widget and
-    `magctl` included (a brightness tweak from the bar asks at the next start).
+  - Anything but the lighting changed while Magnetar isn't running counts as changed elsewhere, the
+    widget and `magctl` included (a key remapped with `magctl` asks at the next start).
   - The active profile isn't compared. Global settings compared: polling rate, Combo Optimization,
     Adaptive Calibration. Writing a polling rate back restarts the board last; the state is then
     taken as written, not read back.
