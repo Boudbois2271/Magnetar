@@ -112,14 +112,15 @@ reflected in `akko-protocol.md`.
 
 ## Magnetar (desktop app)
 
-- Settings → Backup: the Save… / Restore… buttons touched on my desktop. Now 8 units apart, and
-  Restore… goes under Save… when the name and both buttons don't fit. Checked offscreen only
-  (EN/FR, dark/light, default and 640 px wide, text at 140 %); not yet checked on my desktop. The
-  two rows still sit at the page's even row pitch, so the buttons of one row touch those of the
-  next, top to bottom.
+- Settings → Backup: the Save… / Restore… buttons are 8 units apart, and Restore… goes under
+  Save… when the name and both buttons don't fit: checked on my desktop (2026-12-01), keep it.
+  Still open: the vertical gap between the "Active profile" and "All N profiles" rows (the two
+  rows sit at the page's even row pitch, so their buttons touch top to bottom).
 - Keyboard to use: the last choice is remembered (correct). On Automatic with both boards plugged
-  in, the v2 wins over the v1 (`chooseBoard` picks by registry order, unit-tested; `magctl boards`
-  selects the v2 with both plugged in); not checked in the app on the board yet.
+  in, the v2 wins over the v1 (`chooseBoard` picks by registry order, unit-tested; checked in the
+  app with both boards, 2026-12-01).
+- Profile shortcuts: only Ctrl+1–3 are bound (`Main.qml`), so the v1's profile 4 has none
+  (Ctrl+4 does nothing, seen on the board).
 - Pages: Keys (tabs Action, Travel, Advanced), Lighting (with per-key colours and the Visualiser
   effect), Macros, Settings (with Calibration, Backup and Device). Mural (workbench for app-streamed
   effects) has no sidebar entry: its code and tests stay, it comes back while a new effect is worked on. Sidebar
@@ -497,7 +498,10 @@ backend sends").
   last known state taking a macro change on the active profile only; fixed (it now takes the
   macros and the other profiles' rebound keys on every profile; regression test). A deletion that
   fails partway leaves the other profiles' keys it already rebound out of the last known state, so
-  the next connect would ask once. While a v1 macro has no name,
+  the next connect would ask once. Still open (seen on the board, 2026-12-01): after adding and
+  naming a macro in the app, the next launch asked "differs from last known"; loading the
+  keyboard's state showed the macro with its name. Delete, empty save and naming across a restart
+  work. While a v1 macro has no name,
   macro saves on the app's offline copy (`MemoryBoard`) and restores that change macros are
   refused (`macrosProblem` wants names); saving on the board works.
 - Write timing is unmeasured: 30 ms after a write, 250 ms after one that commits (`07`, `03`,
