@@ -122,7 +122,7 @@ std::vector<RestoreStep> planRestore(const ProfileData &want, const ProfileData 
         return out;
     };
     if (model.macros && normalized(want.macros) != normalized(now.macros)) {
-        if (const auto p = macrosProblem(want.macros); !p.empty())
+        if (const auto p = macrosProblem(want.macros, model.macroNamesOptional); !p.empty())
             throw Error("macros: " + p);
         steps.push_back({Kind::Macros});
     }

@@ -2398,6 +2398,43 @@ private slots:
         QCOMPARE(kb.readKey(0, 0x62), macroAction({0, MacroLoop::WhileHeld, 0}));
     }
 
+    // The v1 keeps no macro names (the app's names file does): its offline copy and a restore
+    // take a macro without one, as the board does. The v2 stores them: a name is still needed.
+    void v1MacrosMayHaveNoName()
+    {
+        FakeKeyboard board;
+        FakeTransport t;
+        t.respond = std::ref(board);
+        ByTechBoard real(t);
+        KeyboardData d = readKeyboard(real);
+        d.profiles.resize(4, d.profiles[0]);
+        d.active = 0;
+        const Model &v1 = *findModel(kModelTac75heV1);
+        const Model &v2 = *findModel(kModelTac75heV2);
+        QVERIFY(v1.macroNamesOptional);
+        QVERIFY(!v2.macroNamesOptional);
+        const Macro unnamed{"", {{true, 10, 0x04, kMacroKey}, {false, 10, 0x04, kMacroKey}}};
+        const Macro named{"Mb", {{true, 10, 0x05, kMacroKey}, {false, 10, 0x05, kMacroKey}}};
+        const std::vector<Macro> both{unnamed, named};
+
+        MemoryBoard kb(v1, d);
+        QCOMPARE(kb.writeMacros(both).size(), std::size_t(2));
+        QVERIFY(kb.readMacros()[0].name.empty());
+        Macro bad = named;
+        bad.name = "x";  // a name given is still checked
+        QVERIFY_THROWS_EXCEPTION(Error, kb.writeMacros(std::vector<Macro>{bad}));
+
+        ProfileData want = d.profiles[0];
+        want.macros = both;
+        QVERIFY(!planRestore(want, d.profiles[0], v1).empty());
+
+        KeyboardData d2 = d;
+        d2.profiles.resize(3);
+        MemoryBoard kb2(v2, d2);
+        QVERIFY_THROWS_EXCEPTION(Error, kb2.writeMacros(both));
+        QVERIFY_THROWS_EXCEPTION(Error, planRestore(want, d.profiles[0], v2));
+    }
+
     // The app's offline copy: edits land on the active profile only, the checks are the board's,
     // and what needs the hardware is refused.
     void memoryBoardEditsLikeTheBoard()

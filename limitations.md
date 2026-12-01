@@ -505,9 +505,7 @@ backend sends").
   plugged, the v2 unplugged and the next read opening the v1 with no error between, the v1 was
   never read whole and its last known state took none of its changes; now any other board is read
   whole (test). Not confirmed that this is what happened on the board. Delete, empty save and
-  naming across a restart work. While a v1 macro has no name,
-  macro saves on the app's offline copy (`MemoryBoard`) and restores that change macros are
-  refused (`macrosProblem` wants names); saving on the board works.
+  naming across a restart work.
 - Write timing is unmeasured: 30 ms after a write, 250 ms after one that commits (`07`, `03`,
   `0a`/`10` batches, macros, colours, travel). Only `04` is measured (50 ms). A write the board
   gets while busy is lost if a request follows before it is done: true for `04` (measured), assumed
