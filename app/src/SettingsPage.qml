@@ -386,6 +386,8 @@ Item {
                         enabled: frame.live
                         title: qsTr("Backup")
                         Rows {
+                            // The two rows' buttons would touch: the gap the stacked buttons have.
+                            spacing: 6 * ui.unit
                             BackupRow {
                                 name: qsTr("Active profile")
                                 kind: "profile"
