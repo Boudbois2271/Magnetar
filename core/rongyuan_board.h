@@ -12,7 +12,8 @@
 // - Travel in Magnetar's 0.005 mm units; dead zones = the top (fb) and bottom (06) tables.
 // - Per-key colours = user picture slot kUserpicSlot, shown by effect 13 (User picture).
 // - Advanced keys: DKS (two points) and Snap Tap pairs as SOCD "last input wins".
-// - Macros = the 16 slots, no names, key steps only; the repeat count lives in the macro.
+// - Macros = the 16 slots, key steps only; the repeat count lives in the macro. The firmware
+//   keeps no names: they go in the file setMacroNamesFile() names, per slot and steps.
 // - Calibration: rest, then bottom; see calibrate() for how progress maps to samples.
 // - Visualiser: the board's own music effect fed 16 bands (streamBands); no Mural.
 #pragma once
@@ -137,12 +138,16 @@ public:
     std::vector<AdvancedKey> clearAdvanced(std::uint16_t key) override;
     std::vector<AdvancedKey> clearAdvanced(std::span<const std::uint16_t> keys) override;
 
-    // Slot i = macro i, trailing empty slots left out. No names (Macro::name stays empty).
+    // Slot i = macro i, up to the last slot in use: not erased, and a repeat count or steps (a
+    // macro with no steps is written with repeat 1, an emptied slot with repeat 0).
+    // Names come from the names file, for slots that still hold the steps they were saved with.
     std::vector<Macro> readMacros() override;
     // At most 16 macros of key steps, each ≤ 256 bytes encoded; only the slots that change are
     // written (0b, last page commits), emptied slots included. Slot repeat counts are kept.
     std::vector<Macro> writeMacros(std::span<const Macro> macros) override;
     MacroDeletion deleteMacro(int index) override;
+    // One line per named macro, "slot steps name"; written whole (temp file, then rename).
+    void setMacroNamesFile(std::string file) override { namesFile_ = std::move(file); }
 
     // There is no stored calibration to read on this board: values are in progress units, rest
     // = ry::kCalibrated and bottom = 0, or 1 for keys pressed to the bottom during this object's
@@ -190,6 +195,9 @@ private:
     std::optional<ry::RyMacro> readSlot(int slot);  // nullopt: erased or empty
     std::vector<std::optional<ry::RyMacro>> readSlots();
     void writeSlot(int slot, const ry::RyMacro &m);
+    void applyNames(std::vector<Macro> &macros) const;
+    void storeNames(const std::vector<Macro> &macros) const;  // throws if the file can't be written
+    std::string namesFile_;
 
     std::vector<std::uint8_t> readUserpic();
 

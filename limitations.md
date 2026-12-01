@@ -472,9 +472,16 @@ backend sends").
   check it in the background; a lighter connect read.
 - `84` on profile 1 and `83` at 8000 Hz answer byte for byte as the request, so each such read
   waits 50 ms before it is believed (~0.3 s of a connect: every layer read asks `84`).
-- v1 macros (board results): an empty macro can't be saved; the list shows action counts, no names;
-  Save pressed again before the app greys it out saves twice; saving and deleting take very long;
-  once, deleting a macro brought the "keyboard state differs from last known" dialog.
+- v1 macros: an empty macro is stored as repeat 1 and no steps, a removed one as repeat 0 (the
+  firmware has no "in use" flag; a slot the vendor app empties some other way may read as an empty
+  macro). Names live in Magnetar's state folder (`tac75he-v1-macro-names.txt`), per slot and steps:
+  lost with that file, not seen by the vendor app, and dropped for a slot whose steps changed
+  elsewhere. A macro read without a name shows its step count until it is named and saved. Saving
+  an empty macro and deleting it was checked on the board with `core/` (2026-12-01, ~2 s and ~4 s);
+  not yet in the app. Board results still open: saving and deleting take very long; once, deleting
+  a macro brought the "keyboard state differs from last known" dialog. While a v1 macro has no name,
+  macro saves on the app's offline copy (`MemoryBoard`) and restores that change macros are
+  refused (`macrosProblem` wants names); saving on the board works.
 - Write timing is unmeasured: 30 ms after a write, 250 ms after one that commits (`07`, `03`,
   `0a`/`10` batches, macros, colours, travel). Only `04` is measured (50 ms). A write the board
   gets while busy is lost if a request follows before it is done: true for `04` (measured), assumed

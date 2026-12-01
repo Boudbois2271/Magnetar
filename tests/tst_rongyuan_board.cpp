@@ -1009,6 +1009,73 @@ private slots:
         QVERIFY_THROWS_EXCEPTION(Error, r.kb.deleteMacro(1));
     }
 
+    void emptyMacroKeepsItsSlot()
+    {
+        Rig r;
+        auto macros = r.kb.readMacros();
+        macros.push_back(Macro{"Empty", {}});
+        const auto back = r.kb.writeMacros(macros);
+        QCOMPARE(back.size(), std::size_t(2));
+        QVERIFY(back[1].steps.empty());
+        const auto w = r.sent(0x0b);
+        QCOMPARE(w.size(), std::size_t(1));
+        QCOMPARE_FRAME(w[0], "0b 01 00 38 01 00 00 ba 01 00 00 00");  // repeat 1, end marker
+        QCOMPARE(r.kb.readMacros().size(), std::size_t(2));
+
+        // Between two macros, then removed: the last slot goes back to repeat 0.
+        macros.push_back(macros[0]);
+        QCOMPARE(r.kb.writeMacros(macros).size(), std::size_t(3));
+        QCOMPARE(r.kb.deleteMacro(0).macros.size(), std::size_t(2));
+        QVERIFY(r.kb.readMacros()[0].steps.empty());
+        QCOMPARE(r.kb.deleteMacro(0).macros.size(), std::size_t(1));
+        QCOMPARE(r.fake.macros[256], std::uint8_t(0));  // slot 1: repeat 0, no steps
+        r.kb.writeMacros(std::vector<Macro>{});
+        QCOMPARE(r.kb.readMacros().size(), std::size_t(0));
+    }
+
+    void macroNamesLiveInTheNamesFile()
+    {
+        Rig r;
+        QVERIFY(r.kb.readMacros()[0].name.empty());  // no file: no names
+        QTemporaryDir dir;
+        const std::string file = dir.filePath("state/tac75he-v1-macro-names.txt").toStdString();
+        r.kb.setMacroNamesFile(file);
+        auto macros = r.kb.readMacros();
+        QVERIFY(macros[0].name.empty());  // no name saved yet
+        macros[0].name = "Our macro";
+        macros.push_back(Macro{"Empty", {}});
+        macros.push_back(Macro{"Hi", {{true, 10, 0x0b, kMacroKey}, {false, 10, 0x0b, kMacroKey}}});
+        auto back = r.kb.writeMacros(macros);
+        QCOMPARE(back[0].name, std::string("Our macro"));
+        QCOMPARE(back[2].name, std::string("Hi"));
+        QCOMPARE(r.kb.readMacros(), back);
+        {
+            RongYuanBoard again(r.t, kFast);
+            again.setMacroNamesFile(file);
+            QCOMPARE(again.readMacros(), back);  // kept for the next session
+        }
+
+        // Delete: the names move down with their slots.
+        const auto d = r.kb.deleteMacro(1);
+        QCOMPARE(d.macros.size(), std::size_t(2));
+        QCOMPARE(d.macros[1].name, std::string("Hi"));
+        QCOMPARE(r.kb.readMacros()[1].name, std::string("Hi"));
+
+        // Steps changed elsewhere (the vendor app): the slot's name no longer applies.
+        r.fake.macros[256 + 2] = 0x0c;
+        QVERIFY(r.kb.readMacros()[1].name.empty());
+        QCOMPARE(r.kb.readMacros()[0].name, std::string("Our macro"));
+
+        // A "Times n" binding changes the repeat count only: the name stays.
+        r.kb.setKey(0, id("S"), macroAction({0, MacroLoop::Times, 3}));
+        QCOMPARE(r.kb.readMacros()[0].name, std::string("Our macro"));
+
+        // Unwritable file: the macros are on the board, the error says the names aren't.
+        std::ofstream(dir.filePath("plain").toStdString()) << "a file, not a folder";
+        r.kb.setMacroNamesFile(dir.filePath("plain/names.txt").toStdString());
+        QVERIFY_THROWS_EXCEPTION(Error, r.kb.writeMacros(r.kb.readMacros()));
+    }
+
     // ---- Calibration ----
 
     void calibrate()
