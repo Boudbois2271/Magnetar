@@ -6,13 +6,14 @@ same, but speak unrelated configuration protocols:
 | Variant | USB ID | Firmware / chip | Vendor configurator | Magnetar |
 |---|---|---|---|---|
 | Newer units | `38ee:0016` | BY Tech | "TAC75 HE Driver (Web)", `demo.hubx.pro`, WebHID | supported (`akko-protocol.md`) |
-| Older units | `3151:502d` | RongYuan (RY5088 family, as used by MonsGeek/Akko "Akko Cloud" boards) | Akko Cloud Driver v4 (Windows/macOS), `web.akkogear.com` | **not supported** |
+| Older units | `3151:502d` | RongYuan (RY5088 family, as used by MonsGeek/Akko "Akko Cloud" boards) | Akko Cloud Driver v4 (Windows/macOS), `web.akkogear.com` | supported (`RongYuanBoard`, this file) |
 
 Akko's download centre (akkogear.eu, "TAC75 HE Driver(Web)" entry) gives the rule: serial number's
 last five digits ≤ 32000 → V4 (Akko Cloud) driver; > 32000 → the web driver. The serial is on the
 label under the board; the USB descriptor carries none (`iSerial 0`).
 
-Status labels as in `akko-protocol.md`. Nothing below has been sent to the board.
+Status labels as in `akko-protocol.md`. Writes sent to our board so far are marked KNOWN or "on our
+board" in "What the backend sends"; every other write is unsent.
 
 ## Identification (DECODED, read from sysfs on a white unit, 2026-11-30)
 
@@ -48,13 +49,16 @@ Sources, by label:
 Third-party work: `echtzeit-solutions/monsgeek-akko-linux` (above; one of its issues shows a TAC75
 HE at `3151:502D`, firmware v502, device ID 2782, working with it) and
 `YaBulochka/akko-tac75-he-openrgb` (OpenRGB plugin, needs a patched firmware; not used). Both say
-their protocol came from the vendor's Windows driver and firmware; we never read those ourselves. Facts we
+their protocol came from the vendor's Windows driver and firmware; we never read those ourselves.
+Interface facts aren't protected by copyright in the EU (CJEU C-406/10, SAS Institute) and
+decompiling for interoperability is allowed (2009/24/EC, art. 6); we write our own code and credit
+them (not legal advice). Facts we
 take stay DOCUMENTED until our code has used them on the board (then KNOWN), and every write gets a
 fake-device test and my yes before its first send.
 
 Code: `core/rongyuan_protocol.*` (frames, `akko::ry`), `core/rongyuan_map.*` (to Magnetar's types),
 `core/rongyuan_board.*` (`RongYuanBoard`, the backend: what it sends below), tests in
-`tests/tst_rongyuan.cpp` and `tests/tst_rongyuan_board.cpp`. Nothing has been sent to the board yet.
+`tests/tst_rongyuan.cpp` and `tests/tst_rongyuan_board.cpp`.
 
 ### What the backend sends (all DOCUMENTED until checked on our board)
 
@@ -70,9 +74,9 @@ Code: `core/rongyuan_protocol.*` (frames, `akko::ry`), `core/rongyuan_map.*` (to
 | DKS | `65 00`, `65 01` (only if the actuation point moves), `65 07` mode 2, `65 04`, `65 08`, then `0a` layers 0-3 | order of monsgeek-akko-linux's `set_dks_config` |
 | Snap Tap (SOCD) | `65 09` both keys; clearing writes `ff` | |
 | clear DKS | `65 07` back to mode 0 (Rapid Trigger bit kept), `0a` layer 1 emptied | layer 0 left as it is |
-| macros | `0b` pages per slot that changes; slot 0-15, ≤ 256 bytes (the firmware's 9 chunks / 514 bytes never reached) | then `8b` |
+| macros | `0b` pages per slot that changes; slot 0-15, ≤ 256 bytes (the firmware's 9 chunks / 514 bytes never reached) | then `8b`; one page KNOWN (`0b` row below); the app saved, named and deleted macros on our board 2026-12-01 |
 | `calibrate` | `1c 01`, ~2 s, `1c 00`; `1e 01`, `e5 fe` polled, `1e 00` (also on errors) | |
-| `streamBands` | `07` Music bars (unless 20/22 is on), `0d` every 20 ms, `07` back as it was | the app keeps Music bars on between its ~1 s sessions: `07` back only when the stream ends |
+| `streamBands` | `07` Music bars (unless 20/22 is on), `0d` every 20 ms, `07` back as it was | the app keeps Music bars on between its ~1 s sessions: `07` back only when the stream ends; used by the app on our board (no flash between sessions) |
 
 Never sent: `01` (factory reset), `06`, `09`, `11`, `17`, `08` (side LEDs).
 
@@ -115,6 +119,12 @@ profile 1 by each layer read, `83`). `RongYuanBoard` now asks `84` once per Boar
 session, lock held) and after each `04`, and addresses the tables with that profile: 0.78 s.
 What's left is ~300 requests at ~1 ms each and the four `04` switches (50 ms, plus a 50 ms `84`
 read back on profile 1).
+
+Read-only re-check after that change (2026-12-01, 5 runs each, both boards plugged): lock + open
+51 ms; `profile()` + `baseFunctions()` + `readProfile` of the active profile 1 at 8000 Hz 0.21-0.22 s
+(the `84` and `83` answers equal their requests: two 50 ms waits); `magctl --keyboard v1 status`
+0.11 s. A connect read (four of these and the `04` switches) holds the lock ~1 s, well under the
+5 s other tools wait for it.
 
 ### Frames
 
