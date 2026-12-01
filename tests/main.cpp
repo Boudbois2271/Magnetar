@@ -6,6 +6,7 @@ int runCoreTests(int argc, char **argv);
 int runCliTests(int argc, char **argv);
 int runAppTests(int argc, char **argv);
 int runRongyuanTests(int argc, char **argv);
+int runRongyuanBoardTests(int argc, char **argv);
 
 int main(int argc, char **argv)
 {
@@ -18,5 +19,6 @@ int main(int argc, char **argv)
     failed += runCliTests(argc, argv) != 0;
     failed += runAppTests(argc, argv) != 0;
     failed += runRongyuanTests(argc, argv) != 0;
+    failed += runRongyuanBoardTests(argc, argv) != 0;
     return failed;
 }

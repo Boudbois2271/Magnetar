@@ -1,0 +1,914 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The older TAC75 HE backend (core/rongyuan_board.*): every Board method against a pretend
+// RongYuan board that starts as our white board read (fixtures/rongyuan-reads.txt), the writes it
+// gets checked byte for byte.
+#include "fake_transport.h"
+#include "models.h"
+#include "rongyuan_board.h"
+
+#include <QtTest>
+
+#include <fstream>
+#include <map>
+#include <set>
+#include <sstream>
+#include <string>
+
+namespace akko {
+
+namespace {
+
+using test::Bytes;
+using test::FakeFeatureTransport;
+using ry::Config;
+namespace mag = ry::mag;
+
+// No waiting in tests; the read and retry counts stay as on the board.
+const RongYuanTiming kFast{0, 5, 3, 3, 0, 0, 0, 0, 0};
+
+ry::Frame hex(const std::string &text)
+{
+    ry::Frame f{};
+    std::istringstream in(text);
+    std::string byte;
+    std::size_t i = 0;
+    while (in >> byte && i < f.size())
+        f[i++] = static_cast<std::uint8_t>(std::stoul(byte, nullptr, 16));
+    return f;
+}
+
+struct Exchange {
+    ry::Frame request{}, answer{};
+};
+
+// "## label", then "> request" and "< answer" (the codec suite reads the same file).
+const std::map<std::string, Exchange> &reads()
+{
+    static const std::map<std::string, Exchange> all = [] {
+        std::map<std::string, Exchange> out;
+        std::ifstream in(FIXTURES_DIR "/rongyuan-reads.txt");
+        std::string line, label;
+        while (std::getline(in, line)) {
+            if (line.rfind("## ", 0) == 0)
+                label = line.substr(3);
+            else if (line.rfind("> ", 0) == 0)
+                out[label].request = hex(line.substr(2));
+            else if (line.rfind("< ", 0) == 0)
+                out[label].answer = hex(line.substr(2));
+        }
+        return out;
+    }();
+    return all;
+}
+
+const Exchange &fixture(const std::string &label)
+{
+    const auto it = reads().find(label);
+    if (it == reads().end())
+        throw std::runtime_error("no fixture " + label);
+    return it->second;
+}
+
+Bytes joined(const std::string &prefix, int pages)
+{
+    Bytes out;
+    for (int p = 0; p < pages; ++p) {
+        const auto &a = fixture(prefix + " p" + std::to_string(p)).answer;
+        out.insert(out.end(), a.begin(), a.end());
+    }
+    return out;
+}
+
+std::uint16_t id(const char *name)
+{
+    for (const auto &k : ry::keyPositions())
+        if (std::string(k.name) == name)
+            return k.id;
+    throw std::runtime_error(std::string("no key ") + name);
+}
+
+int indexOf(const char *name)
+{
+    return *ry::matrixIndex(id(name));
+}
+
+using Table = std::array<Config, ry::kMatrixSize>;
+
+// A RongYuan board as the backend sees it: writes change its state and get no answer; reads are
+// answered in the buffer they came in, as on our board.
+struct FakeRy {
+    int profile = 0;
+    std::array<std::uint8_t, 7> led{};  // 07 / 87 bytes 1-7, as on the wire
+    std::uint8_t pollCode = 0;
+    std::array<std::array<Table, ry::kKeymatrixLayers>, ry::kProfileCount> keymatrix{};
+    std::array<std::array<Table, ry::kProfileCount>, ry::kFnSystems> fn{};
+    Bytes macros = Bytes(ry::kMacroSlots * ry::kMacroBytes, 0xff);
+    Bytes staging;
+    std::array<Bytes, ry::kUserpicSlots> userpic;
+    std::map<std::uint8_t, Bytes> tables;  // magnetism sub → raw table
+    std::function<void()> onProgressRead;  // e5 fe
+    bool ignoreWrites = false;
+    bool echoWrites = false;  // a write's buffer reads back until the next request
+    std::set<std::uint8_t> silent;  // commands it never answers
+    bool answerPagedWithRequest = false;
+    std::vector<ry::Frame> writes;
+
+    FakeRy()
+    {
+        const auto &l = fixture("GET 87").answer;
+        std::copy(l.begin() + 1, l.begin() + 8, led.begin());
+        const Bytes l0 = joined("GET_KEYMATRIX l0", 8), f0 = joined("GET_FN sys0", 8);
+        for (int i = 0; i < ry::kMatrixSize; ++i) {
+            std::copy_n(l0.begin() + 4 * i, 4, keymatrix[0][0][std::size_t(i)].begin());
+            std::copy_n(f0.begin() + 4 * i, 4, fn[0][0][std::size_t(i)].begin());
+        }
+        const auto &m0 = fixture("GET_MACRO m0 p0").answer;
+        std::copy(m0.begin(), m0.end(), macros.begin());
+        for (auto &u : userpic)
+            u.assign(ry::kUserpicBytes, 0);
+        for (std::uint8_t sub : {mag::kPress, mag::kLift, mag::kBottomDead})
+            tables[sub] = joined("GET_MULTI_MAG s" + hexByte(sub), 4);
+        for (std::uint8_t sub : {mag::kKeyMode, mag::kSnapTap})
+            tables[sub] = joined("GET_MULTI_MAG s" + hexByte(sub), 2);
+        for (std::uint8_t sub : {mag::kRtPress, mag::kRtLift, mag::kTopDead, mag::kDksTravel, mag::kCalibration})
+            tables[sub] = Bytes(256, 0);
+        tables[mag::kDksRowsGet] = Bytes(512, 0);
+    }
+
+    static std::string hexByte(std::uint8_t b)
+    {
+        char s[3];
+        std::snprintf(s, sizeof s, "%02x", b);
+        return s;
+    }
+
+    std::uint16_t u16(std::uint8_t sub, int index) const
+    {
+        const Bytes &t = tables.at(sub);
+        return std::uint16_t(t[2 * std::size_t(index)] | t[2 * std::size_t(index) + 1] << 8);
+    }
+    void setU16(std::uint8_t sub, int index, std::uint16_t v)
+    {
+        tables[sub][2 * std::size_t(index)] = std::uint8_t(v & 0xff);
+        tables[sub][2 * std::size_t(index) + 1] = std::uint8_t(v >> 8);
+    }
+
+    static Bytes page(const Bytes &data, std::size_t offset)
+    {
+        Bytes out(ry::kFrameLen, 0);
+        for (std::size_t i = 0; i < out.size() && offset + i < data.size(); ++i)
+            out[i] = data[offset + i];
+        return out;
+    }
+    static Bytes configPage(const Table &t, int page)
+    {
+        Bytes out;
+        for (int k = 0; k < ry::kKeysPerPage; ++k) {
+            const int i = page * ry::kKeysPerPage + k;
+            const Config c = i < ry::kMatrixSize ? t[std::size_t(i)] : Config{};
+            out.insert(out.end(), c.begin(), c.end());
+        }
+        return out;
+    }
+
+    void apply(const ry::Frame &f)
+    {
+        switch (f[0]) {
+        case 0x04: profile = f[1]; break;
+        case 0x07: std::copy(f.begin() + 1, f.begin() + 8, led.begin()); break;
+        case 0x03: pollCode = f[2]; break;
+        case 0x0a: std::copy_n(f.begin() + 8, 4, keymatrix[f[1]][f[6]][f[2]].begin()); break;
+        case 0x10: std::copy_n(f.begin() + 8, 4, fn[f[1]][f[2]][f[3]].begin()); break;
+        case 0x0b: {
+            const std::size_t at = std::size_t(f[2]) * 56;
+            if (staging.size() < at + f[3])
+                staging.resize(at + f[3], 0);
+            std::copy_n(f.begin() + 8, f[3], staging.begin() + std::ptrdiff_t(at));
+            if (f[4]) {
+                std::fill_n(macros.begin() + std::ptrdiff_t(f[1]) * 256, 256, 0);
+                std::copy(staging.begin(), staging.end(), macros.begin() + std::ptrdiff_t(f[1]) * 256);
+                staging.clear();
+            }
+            break;
+        }
+        case 0x0c:
+            std::copy_n(f.begin() + 8, f[4], userpic[f[1]].begin() + std::ptrdiff_t(f[3]) * 56);
+            break;
+        case 0x65: {
+            const std::uint8_t sub = f[1];
+            QVERIFY(f[2] == 0);  // the backend sends per-key writes only
+            if (sub == mag::kDksRowsSet) {
+                for (int r = 0; r < 4; ++r)
+                    tables[mag::kDksRowsGet][std::size_t(r) * 128 + f[3]] = f[8 + std::size_t(r)];
+            } else {
+                const int size = ry::magnetismValueSize(sub);
+                std::copy_n(f.begin() + 8, size, tables[sub].begin() + std::ptrdiff_t(f[3]) * size);
+            }
+            break;
+        }
+        default: break;
+        }
+    }
+
+    std::vector<Bytes> operator()(std::uint8_t reportId, const Bytes &d)
+    {
+        if (reportId != 0)
+            return {};
+        ry::Frame f{};
+        std::copy_n(d.begin(), std::min(d.size(), f.size()), f.begin());
+        if (f[0] < 0x80) {
+            writes.push_back(f);
+            if (!ignoreWrites)
+                apply(f);
+            return echoWrites ? std::vector<Bytes>{d} : std::vector<Bytes>{};
+        }
+        if (silent.count(f[0]))
+            return {};
+        Bytes a(f.begin(), f.end());
+        auto paged = [&](Bytes p) { return answerPagedWithRequest ? a : p; };
+        switch (f[0]) {
+        case 0x84: a[1] = std::uint8_t(profile); break;
+        case 0x87: std::copy(led.begin(), led.end(), a.begin() + 1); break;
+        case 0x8f: a.assign(fixture("GET 8f").answer.begin(), fixture("GET 8f").answer.end()); break;
+        case 0x83: a[2] = pollCode; break;
+        case 0x8a: a = paged(configPage(keymatrix[f[1]][f[4]], f[3])); break;
+        case 0x90: a = paged(configPage(fn[f[1]][f[2]], f[4])); break;
+        case 0x8b: a = paged(page(macros, std::size_t(f[1]) * 512 + std::size_t(f[2]) * 64)); break;
+        case 0x8c: a = paged(page(userpic[f[1]], std::size_t(f[3]) * 64)); break;
+        case 0xe5:
+            if (f[1] == mag::kCalibration && onProgressRead && f[3] == 0)
+                onProgressRead();
+            a = paged(page(tables.at(f[1]), std::size_t(f[3]) * 64));
+            break;
+        default: break;
+        }
+        return {a};
+    }
+};
+
+struct Rig {
+    FakeRy fake;
+    FakeFeatureTransport t;
+    RongYuanBoard kb{t, kFast};
+    Rig() { t.respond = std::ref(fake); }
+
+    // Every write sent from now on.
+    std::size_t mark() const { return fake.writes.size(); }
+    std::vector<ry::Frame> since(std::size_t m) const
+    {
+        return {fake.writes.begin() + std::ptrdiff_t(m), fake.writes.end()};
+    }
+    // Writes of one command since m.
+    std::vector<ry::Frame> sent(std::uint8_t command, std::size_t m = 0) const
+    {
+        std::vector<ry::Frame> out;
+        for (auto i = m; i < fake.writes.size(); ++i)
+            if (fake.writes[i][0] == command)
+                out.push_back(fake.writes[i]);
+        return out;
+    }
+};
+
+#define QCOMPARE_FRAME(actual, expected) QCOMPARE(QByteArray(reinterpret_cast<const char *>((actual).data()), 64).toHex(' '), QByteArray(reinterpret_cast<const char *>(hex(expected).data()), 64).toHex(' '))
+
+}  // namespace
+
+class RongyuanBoardTests : public QObject {
+    Q_OBJECT
+
+private slots:
+    // ---- The model and opening it ----
+
+    void openBoardV1()
+    {
+        FakeFeatureTransport ft;
+        const auto board = openBoard(*findModel(kModelTac75heV1), ft);
+        QVERIFY(dynamic_cast<RongYuanBoard *>(board.get()));
+        QCOMPARE(QString::fromStdString(board->model().id), QString("tac75he-v1"));
+        QVERIFY(ft.sent.empty());  // opening sends nothing
+    }
+
+    void modelFlags()
+    {
+        const Model &m = *findModel(kModelTac75heV1);
+        QCOMPARE(int(m.effects.size()), 26);
+        QCOMPARE(m.customEffect, 13);
+        QCOMPARE(QString::fromStdString(m.effect(13)->name), QString("User picture"));
+        QCOMPARE(m.layerCount(), 2);
+        QCOMPARE(m.maxProfiles, 4);
+        QCOMPARE(m.maxBrightness, 4);
+        QCOMPARE(m.maxSpeed, 4);
+        QCOMPARE(m.pollingRateHz(0), 8000);
+        QCOMPARE(m.pollingRateHz(6), 125);
+        QCOMPARE(m.visualiserBands, 16);
+        QVERIFY(m.has(BaseSetting::PollingRate) && !m.has(BaseSetting::WinKeyLock));
+        QVERIFY(m.has(AdvancedType::Dks) && m.has(AdvancedType::Socd));
+        QVERIFY(!m.has(AdvancedType::ModTap) && !m.has(AdvancedType::Toggle) && !m.has(AdvancedType::MultiPoint));
+        QVERIFY(m.has(ActionKind::Lighting) && m.has(ActionKind::Layer) && !m.has(ActionKind::System));
+        QVERIFY(m.travel && m.perKeyColors && m.calibration && m.layerReset && m.macros);
+        QVERIFY(!m.mural && m.provisional && m.open);
+    }
+
+    // ---- Requests and answers ----
+
+    void queriesAsOnOurBoard()
+    {
+        Rig r;
+        QCOMPARE(r.kb.profile(), 0);
+        QCOMPARE(r.t.sent.size(), std::size_t(1));
+        QCOMPARE(r.t.sent[0].first, std::uint8_t(0));
+        QCOMPARE(r.t.sent[0].second, Bytes(fixture("GET 84").request.begin(), fixture("GET 84").request.end()));
+        r.kb.lighting();
+        QCOMPARE(r.t.sent[1].second, Bytes(fixture("GET 87").request.begin(), fixture("GET 87").request.end()));
+        r.kb.readKey(0, id("Esc"));
+        QCOMPARE(r.t.sent.back().second,
+                 Bytes(fixture("GET_KEYMATRIX l0 p0").request.begin(), fixture("GET_KEYMATRIX l0 p0").request.end()));
+    }
+
+    void staleReadsAreReadAgain()
+    {
+        Rig r;
+        r.t.staleReads = 1;  // every first read returns the previous report
+        QCOMPARE(r.kb.lighting()[Lighting::Effect], std::uint8_t(1));
+        QCOMPARE(r.kb.profile(), 0);
+        QCOMPARE(r.kb.firmwareVersion(), std::uint16_t(0x0502));
+        // Paged reads: the previous page is never taken for the next one.
+        const auto layer = r.kb.readLayer(0);
+        QCOMPARE(layer.size(), std::size_t(kKeyCount));
+        for (const auto &[key, action] : layer)
+            if (key == id("Esc"))
+                QCOMPARE(action, keyAction(0x29));
+        QCOMPARE(r.t.sent.size(), std::size_t(1 + 1 + 1 + 1 + 8));  // one request each, no resend
+    }
+
+    void writeStillInTheBufferIsNotAnAnswer()
+    {
+        Rig r;
+        r.fake.echoWrites = true;
+        r.kb.setProfile(1);  // 04 echoed back, then 84
+        QCOMPARE(r.fake.profile, 1);
+    }
+
+    void noAnswerThrows()
+    {
+        Rig r;
+        r.fake.silent = {0x84};
+        try {
+            r.kb.profile();
+            QFAIL("expected an error");
+        } catch (const Error &e) {
+            QCOMPARE(QString(e.what()), QString("no response to command 84"));
+        }
+        QCOMPARE(r.t.sent.size(), std::size_t(1 + kFast.retries));
+        QCOMPARE(r.t.gets, (1 + kFast.retries) * kFast.reads);
+    }
+
+    void pagedRequestReadBackIsNotAnAnswer()
+    {
+        Rig r;
+        r.fake.answerPagedWithRequest = true;
+        QVERIFY_THROWS_EXCEPTION(Error, r.kb.readKey(0, id("Esc")));
+    }
+
+    // ---- Profiles ----
+
+    void profiles()
+    {
+        Rig r;
+        QCOMPARE(r.kb.profileCount(), 4);
+        QVERIFY(r.t.sent.empty());
+        r.kb.setProfile(2);
+        QCOMPARE(r.fake.writes.size(), std::size_t(1));
+        QCOMPARE_FRAME(r.fake.writes[0], "04 02 00 00 00 00 00 f9");
+        QCOMPARE(r.kb.profile(), 2);
+        QVERIFY_THROWS_EXCEPTION(Error, r.kb.setProfile(4));
+        QVERIFY(!r.kb.profileName(0));
+        QVERIFY_THROWS_EXCEPTION(Error, r.kb.setProfileName(0, "Game"));
+        QCOMPARE(r.fake.writes.size(), std::size_t(1));
+
+        r.fake.ignoreWrites = true;
+        QVERIFY_THROWS_EXCEPTION(Error, r.kb.setProfile(0));
+    }
+
+    // ---- Lighting ----
+
+    void lightingReadsOurBoard()
+    {
+        Rig r;
+        const Lighting l = r.kb.lighting();  // 87 01 02 04 07 ff ff ff
+        QCOMPARE(l[Lighting::Effect], std::uint8_t(1));
+        QCOMPARE(l[Lighting::ColorMode], std::uint8_t(7));  // nibble 7 = rainbow (their code)
+        QCOMPARE(l[Lighting::Red], std::uint8_t(0xff));
+        QCOMPARE(l[Lighting::Brightness], std::uint8_t(4));
+        QCOMPARE(l[Lighting::Speed], std::uint8_t(2));  // wire 2, inverted 4 - 2
+    }
+
+    void setLighting()
+    {
+        Rig r;
+        Lighting l;
+        l.bytes = {4, 0, 0xff, 0x00, 0x00, 3, 1};  // Wave, red, brightness 3, speed 1
+        r.kb.setLighting(l);
+        QCOMPARE(r.fake.writes.size(), std::size_t(1));
+        // speed 1 = wire 3; option = direction 0, colour mode 8 (one colour); Bit8 checksum
+        QCOMPARE_FRAME(r.fake.writes[0], "07 04 03 03 08 ff 00 00 e7");
+        QCOMPARE(r.kb.lighting(), l);
+
+        l[Lighting::ColorMode] = 7;
+        r.kb.setLighting(l);
+        QCOMPARE(r.fake.led[3], std::uint8_t(0x07));
+
+        const auto before = r.fake.writes.size();
+        l[Lighting::Brightness] = 5;
+        QVERIFY_THROWS_EXCEPTION(Error, r.kb.setLighting(l));
+        l[Lighting::Brightness] = 4;
+        l[Lighting::Effect] = 26;
+        QVERIFY_THROWS_EXCEPTION(Error, r.kb.setLighting(l));
+        QCOMPARE(r.fake.writes.size(), before);
+
+        r.fake.ignoreWrites = true;
+        l[Lighting::Effect] = 2;
+        QVERIFY_THROWS_EXCEPTION(Error, r.kb.setLighting(l));
+    }
+
+    void setEffect()
+    {
+        Rig r;
+        r.fake.led = {0x01, 0x02, 0x04, 0x37, 0xff, 0xff, 0xff};  // direction 3, rainbow
+        r.kb.setEffect(13);  // User picture: slot 0 in the high nibble
+        QCOMPARE_FRAME(r.fake.writes[0], "07 0d 02 04 07 ff ff ff e1");
+        r.kb.setEffect(22);  // Music bars: rainbow is 8 there
+        QCOMPARE(r.fake.led[0], std::uint8_t(22));
+        QCOMPARE(r.fake.led[3], std::uint8_t(0x08));
+        QCOMPARE(r.kb.lighting()[Lighting::ColorMode], std::uint8_t(7));
+        r.fake.led[3] = 0x04;  // bars in the RGB colour
+        QCOMPARE(r.kb.lighting()[Lighting::ColorMode], std::uint8_t(0));
+        QVERIFY_THROWS_EXCEPTION(Error, r.kb.setEffect(26));
+    }
+
+    // ---- Device and settings ----
+
+    void firmwareAndPollingRate()
+    {
+        Rig r;
+        QCOMPARE(r.kb.firmwareVersion(), std::uint16_t(0x0502));
+        QCOMPARE(QString::fromStdString(formatFirmware(r.kb.firmwareVersion())), QString("v5.02"));
+        QCOMPARE(r.kb.baseFunctions().pollingRate, std::uint8_t(0));  // 8000 Hz, as read
+        QCOMPARE(r.kb.setBaseSetting(BaseSetting::PollingRate, 3), std::uint8_t(3));
+        QCOMPARE_FRAME(r.fake.writes[0], "03 00 03 00 00 00 00 f9");
+        QCOMPARE(r.kb.model().pollingRateHz(r.kb.baseFunctions().pollingRate), 1000);
+        QVERIFY_THROWS_EXCEPTION(Error, r.kb.setBaseSetting(BaseSetting::PollingRate, 7));
+        QVERIFY_THROWS_EXCEPTION(Error, r.kb.setBaseSetting(BaseSetting::WinKeyLock, 1));
+        QCOMPARE(r.fake.writes.size(), std::size_t(1));
+    }
+
+    // ---- Keymap ----
+
+    void readLayersOfOurBoard()
+    {
+        Rig r;
+        for (const auto &[key, action] : r.kb.readLayer(0)) {
+            QCOMPARE(action, factoryAction(0, key));  // the BY Tech board's factory keymap
+        }
+        std::map<std::uint16_t, Action> fn;
+        for (const auto &[key, action] : r.kb.readLayer(1))
+            fn[key] = action;
+        QCOMPARE(fn[id("F1")], consumerAction(0x194));
+        QCOMPARE(fn[id("G")], (Action{0x09, 0x00, 0x00, 0x00}));  // profile 1
+        QCOMPARE(fn[id("Up")], lightingAction(LightingTarget::Brightness, LightingStep::Increase));
+        QCOMPARE(fn[id("`")], (Action{0xea, 0x02, 0x00, 0x00}));  // 0a 02 kept raw
+        QCOMPARE(fn[id("Q")], kUnbound);                          // falls through
+        QCOMPARE(r.kb.readKey(1, id("F1")), consumerAction(0x194));
+        QCOMPARE_FRAME(r.t.sent.back().second, "90 00 00 ff 00 00 00 70");
+        QVERIFY_THROWS_EXCEPTION(Error, r.kb.readLayer(2));
+    }
+
+    void rawActions()
+    {
+        const Config c{0x0e, 0x01, 0x02, 0x03};
+        QCOMPARE(RongYuanBoard::rawAction(c), (Action{0xee, 0x01, 0x02, 0x03}));
+        QCOMPARE(*RongYuanBoard::rawConfig(RongYuanBoard::rawAction(c)), c);
+        QCOMPARE(actionKind(RongYuanBoard::rawAction(c)), ActionKind::Unknown);
+        QVERIFY(!RongYuanBoard::rawConfig(kUnbound));
+        QVERIFY(!RongYuanBoard::rawConfig(keyAction(0x04)));
+    }
+
+    void setKey()
+    {
+        Rig r;
+        QCOMPARE(r.kb.setKey(0, id("A"), keyAction(0x05)), keyAction(0x05));
+        QCOMPARE(r.fake.writes.size(), std::size_t(1));
+        QCOMPARE_FRAME(r.fake.writes[0], "0a 00 09 00 00 01 00 eb 00 00 05 00");  // profile 0, A = 9, commit, layer 0
+
+        // A config Magnetar can't name goes back as it was.
+        const Action raw = r.kb.readKey(1, id("`"));
+        r.kb.setKey(1, id("Esc"), raw);
+        QCOMPARE_FRAME(r.fake.writes[1], "10 00 00 00 00 00 00 ef 0a 02 00 00");
+
+        // A macro bound "Times 3": the count goes into slot 0 (repeat 5 on our board) first.
+        const Action times3 = macroAction({0, MacroLoop::Times, 3});
+        QCOMPARE(r.kb.setKey(0, id("S"), times3), times3);
+        QCOMPARE(r.sent(0x0b).size(), std::size_t(1));
+        QCOMPARE(r.fake.macros[0], std::uint8_t(3));
+        QCOMPARE(r.fake.keymatrix[0][0][std::size_t(indexOf("S"))], (Config{0x09, 0x00, 0x00, 0x00}));
+        QCOMPARE(r.kb.readKey(0, id("S")), times3);
+
+        const auto before = r.fake.writes.size();
+        QVERIFY_THROWS_EXCEPTION(Error, r.kb.setKey(0, id("A"), layerAction(1)));  // no Fn1 here
+        QVERIFY_THROWS_EXCEPTION(Error, r.kb.setKey(2, id("A"), keyAction(0x04)));
+        QCOMPARE(r.fake.writes.size(), before);
+
+        r.fake.ignoreWrites = true;
+        QVERIFY_THROWS_EXCEPTION(Error, r.kb.setKey(0, id("A"), keyAction(0x06)));
+    }
+
+    void factoryTablesAreOurBoardsRead()
+    {
+        const Bytes l0 = joined("GET_KEYMATRIX l0", 8), f0 = joined("GET_FN sys0", 8);
+        for (int i = 0; i < ry::kMatrixSize; ++i) {
+            QCOMPARE(RongYuanBoard::factoryConfig(0, i), (Config{l0[4 * i], l0[4 * i + 1], l0[4 * i + 2], l0[4 * i + 3]}));
+            QCOMPARE(RongYuanBoard::factoryConfig(1, i), (Config{f0[4 * i], f0[4 * i + 1], f0[4 * i + 2], f0[4 * i + 3]}));
+        }
+    }
+
+    void resetLayer()
+    {
+        Rig r;
+        r.fake.keymatrix[0][0][std::size_t(indexOf("A"))] = {0x00, 0x00, 0x05, 0x00};
+        r.fake.keymatrix[0][0][std::size_t(indexOf("B"))] = {0x00, 0x00, 0x04, 0x00};
+        const auto layer = r.kb.resetLayer(0);
+        QCOMPARE(r.fake.writes.size(), std::size_t(2));  // only what differs
+        QCOMPARE(r.fake.writes[0][5], std::uint8_t(0));  // no commit…
+        QCOMPARE(r.fake.writes[1][5], std::uint8_t(1));  // …until the last one
+        for (const auto &[key, action] : layer)
+            if (key == id("A"))
+                QCOMPARE(action, keyAction(0x04));
+
+        r.fake.fn[0][0][std::size_t(indexOf("F1"))] = {};
+        r.kb.resetLayer(1);
+        QCOMPARE(r.sent(0x10).size(), std::size_t(1));
+        QCOMPARE(r.fake.fn[0][0][std::size_t(indexOf("F1"))], (Config{0x03, 0x00, 0x94, 0x01}));
+        QVERIFY_THROWS_EXCEPTION(Error, r.kb.resetLayer(2));
+    }
+
+    // ---- Travel ----
+
+    void readTravelOfOurBoard()
+    {
+        Rig r;
+        const auto all = r.kb.readTravel();
+        QCOMPARE(all.size(), std::size_t(kKeyCount));
+        for (const auto &t : all) {
+            QCOMPARE(t.actuation, std::uint16_t(360));  // 1.8 mm
+            QVERIFY(!t.rapidTrigger);
+            QVERIFY(t.deadZones);  // bottom dead zone 60 (0.3 mm)
+            QCOMPARE(t.deadBottom, std::uint16_t(60));
+            QCOMPARE(t.deadTop, std::uint16_t(0));
+        }
+    }
+
+    void setTravel()
+    {
+        Rig r;
+        KeyTravel a = r.kb.readTravel(std::vector<std::uint16_t>{id("A")})[0];
+        a.actuation = 400;
+        auto m = r.mark();
+        auto back = r.kb.setTravel(TravelPart::Actuation, std::span(&a, 1));
+        QCOMPARE(back[0].actuation, std::uint16_t(400));
+        auto w = r.since(m);
+        QCOMPARE(w.size(), std::size_t(2));
+        QCOMPARE_FRAME(w[0], "65 00 00 09 00 00 00 91 90 01");  // press, A = 9
+        QCOMPARE_FRAME(w[1], "65 01 00 09 01 00 00 8f 90 01");  // release follows, commits
+        QCOMPARE(r.fake.u16(mag::kLift, 9), std::uint16_t(400));
+
+        a.rapidTrigger = true;
+        a.press = 20;
+        a.release = 30;
+        m = r.mark();
+        back = r.kb.setTravel(TravelPart::RapidTrigger, std::span(&a, 1));
+        QVERIFY(back[0].rapidTrigger);
+        w = r.since(m);
+        QCOMPARE(w.size(), std::size_t(3));
+        QCOMPARE(w[0][1], mag::kRtPress);
+        QCOMPARE(w[1][1], mag::kRtLift);
+        QCOMPARE_FRAME(w[2], "65 07 00 09 01 00 00 89 80");  // mode | Rapid Trigger, commits
+        QCOMPARE(back[0].actuation, std::uint16_t(400));     // other parts untouched
+
+        a.deadZones = false;
+        m = r.mark();
+        back = r.kb.setTravel(TravelPart::DeadZones, std::span(&a, 1));
+        QVERIFY(!back[0].deadZones);
+        QCOMPARE(r.since(m).size(), std::size_t(1));  // bottom 60 → 0; top already 0
+
+        KeyTravel bad = a;
+        bad.actuation = 10;
+        m = r.mark();
+        QVERIFY_THROWS_EXCEPTION(Error, r.kb.setTravel(TravelPart::Actuation, std::span(&bad, 1)));
+        QCOMPARE(r.since(m).size(), std::size_t(0));
+
+        r.fake.ignoreWrites = true;
+        a.actuation = 500;
+        QVERIFY_THROWS_EXCEPTION(Error, r.kb.setTravel(TravelPart::Actuation, std::span(&a, 1)));
+    }
+
+    // ---- Per-key colours ----
+
+    void colors()
+    {
+        Rig r;
+        const std::uint16_t keys[] = {id("Esc"), id("Enter")};
+        for (const auto &c : r.kb.readColors(keys))
+            QCOMPARE(c.rgb, (std::array<std::uint8_t, 3>{0, 0, 0}));
+        const KeyColor want[] = {{id("Esc"), {0xff, 0x00, 0x00}}, {id("Enter"), {0x00, 0xff, 0x00}}};
+        const auto back = r.kb.setColors(want);
+        QCOMPARE(back[0], want[0]);
+        QCOMPARE(back[1], want[1]);
+        const auto w = r.sent(0x0c);
+        QCOMPARE(w.size(), std::size_t(7));
+        QCOMPARE_FRAME(w[0], "0c 00 ff 00 38 00 00 bc ff 00 00");  // slot 0, page 0, 56 bytes: Esc = index 0
+        QCOMPARE(w[6][3], std::uint8_t(6));
+        QCOMPARE(w[6][4], std::uint8_t(42));
+        QCOMPARE(w[6][5], std::uint8_t(1));  // last page
+        const auto enter = std::size_t(indexOf("Enter")) * 3;
+        QCOMPARE(r.fake.userpic[0][enter + 1], std::uint8_t(0xff));
+
+        r.fake.ignoreWrites = true;
+        const KeyColor blue{id("Esc"), {0x00, 0x00, 0xff}};
+        QVERIFY_THROWS_EXCEPTION(Error, r.kb.setColors(std::span(&blue, 1)));
+    }
+
+    // ---- Advanced keys ----
+
+    void noAdvancedKeysOnOurBoard()
+    {
+        Rig r;  // Snap Tap page 0 reads 00 00 0b: no key names its partner back
+        QVERIFY(r.kb.advancedKeyList().empty());
+        QVERIFY(r.kb.readAdvancedKeys().empty());
+        QCOMPARE(r.kb.readAdvanced(id("Esc")).type, AdvancedType::None);
+    }
+
+    void snapTap()
+    {
+        Rig r;
+        AdvancedKey s = makeAdvanced(AdvancedType::Socd, id("A"));
+        s.key2 = id("D");
+        s.mode = SocdMode::Neutral;
+        QVERIFY_THROWS_EXCEPTION(Error, r.kb.setAdvanced(s));  // last input only
+        QVERIFY(r.fake.writes.empty());
+
+        s.mode = SocdMode::LastInput;
+        const auto after = r.kb.setAdvanced(s);
+        QCOMPARE(after.size(), std::size_t(1));
+        QCOMPARE(after[0].type, AdvancedType::Socd);
+        QCOMPARE(after[0].mode, SocdMode::LastInput);
+        QCOMPARE(r.fake.writes.size(), std::size_t(2));
+        QCOMPARE_FRAME(r.fake.writes[0], "65 09 00 09 00 00 00 88 15");  // A (9) ↔ D (21)
+        QCOMPARE_FRAME(r.fake.writes[1], "65 09 00 15 01 00 00 7b 09");
+        const auto list = r.kb.advancedKeyList();
+        QCOMPARE(list.size(), std::size_t(2));
+        QCOMPARE(r.kb.readAdvanced(id("D")).type, AdvancedType::Socd);
+
+        const auto m = r.mark();
+        QVERIFY(r.kb.clearAdvanced(id("D")).empty());
+        QCOMPARE(r.since(m).size(), std::size_t(2));
+        QCOMPARE(r.fake.tables[mag::kSnapTap][9], ry::kSnapTapNone);
+        QCOMPARE(r.fake.tables[mag::kSnapTap][21], ry::kSnapTapNone);
+    }
+
+    void dks()
+    {
+        Rig r;
+        AdvancedKey d = makeAdvanced(AdvancedType::Dks, id("W"));
+        d.depths = {100, 300, 300, 100};
+        d.rows[0] = {keyAction(0x2c), dksStages({0, 3})};
+        d.rows[1] = {keyAction(0x05), dksStages({1, 1})};
+        const auto after = r.kb.setAdvanced(d);
+        QCOMPARE(after.size(), std::size_t(1));
+        QCOMPARE(after[0], d);
+
+        const int w = indexOf("W");  // 14 = 0e
+        const auto mags = r.sent(0x65);
+        QCOMPARE(mags.size(), std::size_t(5));
+        QCOMPARE_FRAME(mags[0], "65 00 00 0e 00 00 00 8c 2c 01");  // actuation 300 (shared with Travel)
+        QCOMPARE_FRAME(mags[1], "65 01 00 0e 00 00 00 8b 2c 01");  // the release point followed it
+        QCOMPARE_FRAME(mags[2], "65 07 00 0e 01 00 00 84 02");     // mode DKS, commits
+        QCOMPARE_FRAME(mags[3], "65 04 00 0e 00 00 00 88 64 00");  // trigger point 100
+        QCOMPARE(mags[4][1], mag::kDksRowsSet);
+        QCOMPARE(mags[4][4], std::uint8_t(1));
+        const auto keys = r.sent(0x0a);
+        QCOMPARE(keys.size(), std::size_t(4));
+        for (int l = 0; l < 4; ++l) {
+            QCOMPARE(keys[std::size_t(l)][6], std::uint8_t(l));
+            QCOMPARE(keys[std::size_t(l)][5], std::uint8_t(l == 3));
+        }
+        QCOMPARE(r.fake.keymatrix[0][1][std::size_t(w)], (Config{0x00, 0x00, 0x05, 0x00}));
+        QCOMPARE(r.kb.readAdvanced(id("W")), d);
+        QCOMPARE(r.kb.readTravel(std::vector<std::uint16_t>{id("W")})[0].actuation, std::uint16_t(300));
+
+        // Clearing: mode back to Normal, layer 1 emptied; layer 0 keeps the first row's action.
+        const auto m = r.mark();
+        QVERIFY(r.kb.clearAdvanced(id("W")).empty());
+        const auto cleared = r.since(m);
+        QCOMPARE(cleared.size(), std::size_t(2));
+        QCOMPARE_FRAME(cleared[0], "65 07 00 0e 01 00 00 84 00");
+        QCOMPARE_FRAME(cleared[1], "0a 00 0e 00 00 01 01 e5 00 00 00 00");
+        QCOMPARE(r.kb.readKey(0, id("W")), keyAction(0x2c));
+
+        // An empty first row keeps the key's own action on layer 0.
+        AdvancedKey e = d;
+        e.key = id("E");
+        e.rows[0] = {kNoAction, {}};
+        const auto withOwn = r.kb.setAdvanced(e);
+        QCOMPARE(withOwn[0].rows[0].action, keyAction(0x08));
+    }
+
+    void advancedKeysRefused()
+    {
+        Rig r;
+        AdvancedKey mp = makeAdvanced(AdvancedType::ModTap, id("A"));
+        mp.action = keyAction(0xe1);
+        mp.tap = keyAction(0x04);
+        QVERIFY_THROWS_EXCEPTION(Error, r.kb.setAdvanced(mp));
+        AdvancedKey d = makeAdvanced(AdvancedType::Dks, id("W"));
+        d.depths = {100, 200, 300, 400};  // four points: the board has two
+        d.rows[0] = {keyAction(0x2c), dksStages({0, 0})};
+        QVERIFY_THROWS_EXCEPTION(Error, r.kb.setAdvanced(d));
+        d.depths = {100, 300, 300, 100};
+        AdvancedKey s = makeAdvanced(AdvancedType::Socd, id("W"));
+        s.key2 = id("S");
+        s.mode = SocdMode::LastInput;
+        const AdvancedKey both[] = {d, s};
+        QVERIFY_THROWS_EXCEPTION(Error, r.kb.setAdvanced(both));  // W twice
+        QVERIFY(r.fake.writes.empty());
+    }
+
+    // ---- Macros ----
+
+    void readMacrosOfOurBoard()
+    {
+        Rig r;
+        const auto macros = r.kb.readMacros();
+        QCOMPARE(macros.size(), std::size_t(1));  // slot 0; the rest erased
+        QVERIFY(macros[0].name.empty());
+        QCOMPARE(macros[0].steps.size(), std::size_t(8));
+        QCOMPARE(macros[0].steps[0], (MacroStep{true, 30, 0x04, kMacroKey}));
+        QCOMPARE(macros[0].steps[7], (MacroStep{false, 30, 0x2c, kMacroKey}));
+        // Slot 0 is complete in its first page: one read each for 16 slots.
+        int macroReads = 0;
+        for (const auto &s : r.t.sent)
+            macroReads += s.second[0] == 0x8b;
+        QCOMPARE(macroReads, 16);
+    }
+
+    void writeMacros()
+    {
+        Rig r;
+        auto macros = r.kb.readMacros();
+        Macro hi;
+        hi.name = "Hi";  // not stored
+        hi.steps = {{true, 10, 0x0b, kMacroKey}, {false, 200, 0x0b, kMacroKey}};
+        macros.push_back(hi);
+        const auto back = r.kb.writeMacros(macros);
+        QCOMPARE(back.size(), std::size_t(2));
+        QCOMPARE(back[1].steps, hi.steps);
+        const auto w = r.sent(0x0b);
+        QCOMPARE(w.size(), std::size_t(1));  // slot 0 unchanged, not rewritten
+        QCOMPARE_FRAME(w[0], "0b 01 00 38 01 00 00 ba 01 00 0b 8a 0b 00 c8 00 00 00");
+        QCOMPARE(r.fake.macros[0], std::uint8_t(5));  // slot 0 kept its repeat count
+
+        // Fewer macros: the slot left over is emptied.
+        r.kb.writeMacros(std::span(macros.data(), 1));
+        QCOMPARE(r.kb.readMacros().size(), std::size_t(1));
+
+        const auto before = r.fake.writes.size();
+        Macro mouse = hi;
+        mouse.steps[0].kind = kMacroMouse;
+        QVERIFY_THROWS_EXCEPTION(Error, r.kb.writeMacros(std::span(&mouse, 1)));
+        Macro tooLong;
+        for (int i = 0; i < 70; ++i)
+            tooLong.steps.push_back({i % 2 == 0, 1000, 0x04, kMacroKey});  // 4 bytes each
+        QVERIFY_THROWS_EXCEPTION(Error, r.kb.writeMacros(std::span(&tooLong, 1)));
+        const std::vector<Macro> seventeen(17, hi);
+        QVERIFY_THROWS_EXCEPTION(Error, r.kb.writeMacros(seventeen));
+        QCOMPARE(r.fake.writes.size(), before);
+    }
+
+    void deleteMacro()
+    {
+        Rig r;
+        Macro hi;
+        hi.steps = {{true, 10, 0x0b, kMacroKey}, {false, 10, 0x0b, kMacroKey}};
+        std::vector<Macro> macros = r.kb.readMacros();
+        macros.push_back(hi);
+        r.kb.writeMacros(macros);
+        r.kb.setKey(0, id("S"), macroAction({0, MacroLoop::WhileHeld, 0}));
+        r.kb.setKey(1, id("A"), macroAction({1, MacroLoop::Times, 2}));
+
+        const auto d = r.kb.deleteMacro(0);
+        QCOMPARE(d.macros.size(), std::size_t(1));
+        QCOMPARE(d.macros[0].steps, hi.steps);
+        QCOMPARE(d.keys.size(), std::size_t(2));
+        QCOMPARE(d.keys[0].layer, 0);
+        QCOMPARE(d.keys[0].action, kUnbound);
+        QCOMPARE(d.keys[1].layer, 1);
+        QCOMPARE(d.keys[1].action, macroAction({0, MacroLoop::Times, 2}));  // moved down with its count
+        QVERIFY(r.fake.macros[256] == 0x00 && r.fake.macros[258] == 0x00);  // slot 1 emptied
+        QVERIFY_THROWS_EXCEPTION(Error, r.kb.deleteMacro(1));
+    }
+
+    // ---- Calibration ----
+
+    void calibrate()
+    {
+        Rig r;
+        int polls = 0;
+        r.fake.onProgressRead = [&] {
+            ++polls;
+            r.fake.setU16(mag::kCalibration, indexOf("Esc"), polls == 1 ? 150 : 320);
+            r.fake.setU16(mag::kCalibration, indexOf("A"), 100);
+        };
+        std::vector<CalibrationSample> seen;
+        int checks = 0;
+        r.kb.calibrate([&] { return ++checks < 6 && polls < 2; },
+                       [&](std::span<const CalibrationSample> s) { seen.insert(seen.end(), s.begin(), s.end()); });
+        const auto w = r.since(0);
+        QCOMPARE(w.size(), std::size_t(4));
+        QCOMPARE_FRAME(w[0], "1c 01 00 00 00 00 00 e2");
+        QCOMPARE_FRAME(w[1], "1c 00 00 00 00 00 00 e3");
+        QCOMPARE_FRAME(w[2], "1e 01 00 00 00 00 00 e0");
+        QCOMPARE_FRAME(w[3], "1e 00 00 00 00 00 00 e1");
+        QCOMPARE(seen.size(), std::size_t(3));
+        QCOMPARE(seen[0], (CalibrationSample{id("Esc"), 150, 150, false}));
+        QCOMPARE(seen[1].key, id("A"));
+        QCOMPARE(seen[2], (CalibrationSample{id("Esc"), 0, 0, false}));  // at the bottom
+        const std::uint16_t keys[] = {id("Esc"), id("A")};
+        const auto cal = r.kb.readCalibration(keys);
+        QCOMPARE(cal[0], (KeyCalibration{id("Esc"), 300, 1}));
+        QCOMPARE(cal[1], (KeyCalibration{id("A"), 300, 0}));
+    }
+
+    void calibrationAlwaysStops()
+    {
+        Rig r;
+        r.fake.answerPagedWithRequest = true;  // the progress read never answers
+        QVERIFY_THROWS_EXCEPTION(Error, r.kb.calibrate([] { return true; }, [](std::span<const CalibrationSample>) {}));
+        QCOMPARE_FRAME(r.fake.writes.back(), "1e 00 00 00 00 00 00 e1");
+    }
+
+    // ---- Live lighting ----
+
+    void streamBands()
+    {
+        Rig r;
+        int ticks = 0;
+        r.kb.streamBands([&] { return ticks < 3; },
+                         [&](std::array<std::uint8_t, 16> &b) {
+                             ++ticks;
+                             if (ticks == 2)
+                                 return false;  // nothing new: the last bands again
+                             b.fill(std::uint8_t(ticks + 6));  // 7, then 9: clamped to 6
+                             b[0] = std::uint8_t(ticks);
+                             return true;
+                         });
+        const auto w = r.since(0);
+        QCOMPARE(w.size(), std::size_t(5));
+        QCOMPARE_FRAME(w[0], "07 16 00 04 08 00 00 00 d6");  // Music bars, rainbow, brightness 4
+        QCOMPARE_FRAME(w[1], "0d 00 00 00 00 00 00 f2 01 06 06 06 06 06 06 06 06 06 06 06 06 06 06 06");
+        QCOMPARE(w[2], w[1]);
+        QCOMPARE(w[3][8], std::uint8_t(3));
+        QCOMPARE_FRAME(w[4], "07 01 02 04 07 ff ff ff ed");  // our board's lighting back
+        QCOMPARE(r.fake.led[0], std::uint8_t(1));
+
+        r.fake.led[0] = 20;  // a music effect already on: kept, nothing to put back
+        const auto m = r.mark();
+        ticks = 0;
+        r.kb.streamBands([&] { return ticks < 1; }, [&](std::array<std::uint8_t, 16> &) { ++ticks; return true; });
+        QCOMPARE(r.since(m).size(), std::size_t(1));
+        QCOMPARE(r.since(m)[0][0], std::uint8_t(0x0d));
+    }
+
+    void noMuralNoVisualiser()
+    {
+        Rig r;
+        QVERIFY_THROWS_EXCEPTION(Error, r.kb.streamMural([] { return true; }, [](std::vector<KeyColor> &) { return false; }));
+        test::FakeTransport t;
+        ByTechBoard v2(t);
+        try {
+            v2.streamBands([] { return true; }, [](std::array<std::uint8_t, 16> &) { return false; });
+            QFAIL("expected an error");
+        } catch (const Error &e) {
+            QCOMPARE(QString(e.what()), QString("Akko TAC75 HE v2 has no music visualiser"));
+        }
+        QVERIFY(t.written.empty());
+    }
+};
+
+}  // namespace akko
+
+int runRongyuanBoardTests(int argc, char **argv)
+{
+    akko::RongyuanBoardTests t;
+    return QTest::qExec(&t, argc, argv);
+}
+
+#include "tst_rongyuan_board.moc"

@@ -2041,12 +2041,7 @@ private slots:
         QCOMPARE(board->profile(), 1);
 
         FakeFeatureTransport ft;
-        try {
-            openBoard(*findModel(kModelTac75heV1), ft);
-            QFAIL("expected an error");
-        } catch (const Error &e) {
-            QCOMPARE(QString(e.what()), QString("Akko TAC75 HE v1 is not supported yet"));
-        }
+        QCOMPARE(QString::fromStdString(openBoard(*findModel(kModelTac75heV1), ft)->model().id), QString("tac75he-v1"));
         QVERIFY(ft.sent.empty());
     }
 

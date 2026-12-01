@@ -1,0 +1,190 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The older TAC75 HE (RongYuan RY5088, USB 3151:502d) as a Board: the codec of rongyuan_protocol.h
+// and rongyuan_map.h on top of feature reports, mapped to Magnetar's canonical types (board.h) so
+// the app and the CLI treat it like the BY Tech board. Every write is DOCUMENTED only
+// (akko-protocol-3151.md): none has been sent to a board by this code yet.
+//
+// What maps how (details per method below):
+// - Profiles 0-3, no names. Lighting: Effect = LED mode 0-25, ColorMode 7 = the board's colour
+//   mode 7 (rainbow, per monsgeek-akko-linux's code), anything else = 0 (one colour).
+// - Layers: 0 Default = keymatrix layer 0, 1 Fn = the Windows Fn table, of the active profile.
+//   Configs Magnetar has no action for are kept as rawAction() and written back unchanged.
+// - Travel in Magnetar's 0.005 mm units; dead zones = the top (fb) and bottom (06) tables.
+// - Per-key colours = user picture slot kUserpicSlot, shown by effect 13 (User picture).
+// - Advanced keys: DKS (two points) and Snap Tap pairs as SOCD "last input wins".
+// - Macros = the 16 slots, no names, key steps only; the repeat count lives in the macro.
+// - Calibration: rest, then bottom; see calibrate() for how progress maps to samples.
+// - Visualiser: the board's own music effect fed 16 bands (streamBands); no Mural.
+#pragma once
+
+#include "board.h"
+#include "rongyuan_map.h"
+#include "rongyuan_protocol.h"
+#include "transport.h"
+
+#include <array>
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <span>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace akko {
+
+// How long the backend waits, in ms. None of it is measured on our board: the defaults are a
+// conservative margin over monsgeek-akko-linux's wired timings (10 ms read gap, 5 retries, 30 ms
+// between magnetism writes, 250 ms after a flash commit). Tests pass zeros.
+struct RongYuanTiming {
+    int readDelayMs = 20;     // before each GET_FEATURE
+    int reads = 5;            // GET_FEATURE calls per request
+    int confirmReads = 3;     // an answer equal to the previous one counts after this many reads
+    int retries = 3;          // requests sent again when no answer came
+    int writeDelayMs = 30;    // after a write that doesn't commit
+    int commitDelayMs = 250;  // after a write that saves to flash, a profile or a polling-rate change
+    int bandsGapMs = 20;      // between music band frames (~50 Hz)
+    int restCalibrationMs = 2000;  // keys up, rest calibration running
+    int calibrationPollMs = 200;   // between progress reads while calibrating the bottom
+};
+
+class RongYuanBoard : public Board {
+public:
+    explicit RongYuanBoard(Transport &transport, RongYuanTiming timing = RongYuanTiming());
+
+    // The slot used for per-key colours, and how a config Magnetar has no action for is carried
+    // through the Board API: {0xe0 | type, b1, b2, b3} for types below 0x20 (no Magnetar action
+    // starts with e0-ff except kUnbound), setKey() writing it back as it was.
+    static constexpr int kUserpicSlot = 0;
+    static Action rawAction(const ry::Config &c);
+    static std::optional<ry::Config> rawConfig(const Action &a);
+
+    const Model &model() const override;
+
+    // One request and its answer: setFeature, then getFeature until an answer comes. An answer
+    // must echo the command (echo) or differ from the request (paged reads, which answer raw
+    // data); one equal to the last write or the last answer is a stale read (hidraw returns the
+    // previous report when read too early) and is read again; one equal to the last answer is
+    // taken after confirmReads reads (two pages can hold the same bytes).
+    ry::Frame query(const ry::Frame &request, bool echo, const std::string &what);
+    // One write; the board sends nothing back for it. Waits commitDelayMs when it commits.
+    void send(const ry::Frame &frame, bool commit);
+
+    int profile() override;       // 84
+    int profileCount() override;  // 4, no I/O
+    void setProfile(int index) override;  // 04, then 84 read back
+    std::optional<std::string> profileName(int index) override;  // always nullopt: no names
+    std::optional<std::string> setProfileName(int index, std::string_view name) override;  // throws
+
+    Lighting lighting() override;  // 87
+    // 07 from the current 87 (direction nibble kept; effect 13 gets kUserpicSlot), then 87 read
+    // back. Throws before sending for an unknown effect, brightness or speed above 4.
+    void setLighting(const Lighting &l) override;
+    void setEffect(int effect) override;
+
+    std::uint16_t firmwareVersion() override;  // 8f, e.g. 0x0502
+
+    // Polling rate only (83 / 03): code = index into Model::pollingRates (8000 … 125 Hz).
+    BaseFunctions baseFunctions() override;
+    std::uint8_t setBaseSetting(BaseSetting setting, std::uint8_t value) override;
+
+    // Default = keymatrix layer 0 (8 pages), Fn = Windows Fn table (8 pages), active profile.
+    std::vector<std::pair<std::uint16_t, Action>> readLayer(int layer) override;
+    Action readKey(int layer, std::uint16_t key) override;  // the page holding the key
+    // 0a (commit) or 10, then the key read back. A macro bound "Times n" writes n into the
+    // macro's repeat count first (the board keeps it there, shared by every key bound to it).
+    Action setKey(int layer, std::uint16_t key, const Action &action) override;
+    // No reset command exists: writes back the layer as read on our board (factoryConfig()),
+    // only the keys that differ, then reads the layer again.
+    std::vector<std::pair<std::uint16_t, Action>> resetLayer(int layer) override;
+    static ry::Config factoryConfig(int layer, int index);
+
+    // e5 tables 00 01 02 03 06 fb 07, all keys at once.
+    std::vector<KeyTravel> readTravel(std::span<const std::uint16_t> keys = keyReadOrder()) override;
+    // Per-key 65 writes of what changes (as the vendor app writes them, the last one commits),
+    // then read back. Actuation moves the release point with it while they were equal.
+    std::vector<KeyTravel> setTravel(TravelPart part, std::span<const KeyTravel> keys) override;
+
+    // User picture kUserpicSlot: 8c × 6 to read, 0c × 7 to write the whole picture.
+    std::vector<KeyColor> readColors(std::span<const std::uint16_t> keys = keyReadOrder()) override;
+    std::vector<KeyColor> setColors(std::span<const KeyColor> keys) override;
+
+    // Key mode table (07) and Snap Tap partners (09): a key in mode 2 is a DKS key, two keys
+    // naming each other are a Snap Tap pair. DKS keys are read from 04, 00, 0a and keymatrix
+    // layers 0-3. A DKS Magnetar can't show throws, like an unreadable record on the BY Tech board.
+    std::vector<std::uint16_t> advancedKeyList() override;
+    AdvancedKey readAdvanced(std::uint16_t key) override;
+    std::vector<AdvancedKey> readAdvancedKeys() override;
+    // DKS: trigger point (04), rows (08), actuation (00, shared with Travel), mode 2 (07), then
+    // the four row actions on keymatrix layers 0-3 (an empty first row keeps the key's own
+    // layer-0 action, which a DKS key also sends). SOCD: "last input wins" only, both partners
+    // (09). Clearing: DKS keys back to mode 0 (Rapid Trigger kept) and layer 1 emptied; Snap Tap
+    // partners set to none. Layer 0 is left as it is.
+    std::vector<AdvancedKey> setAdvanced(const AdvancedKey &a) override;
+    std::vector<AdvancedKey> setAdvanced(std::span<const AdvancedKey> records) override;
+    std::vector<AdvancedKey> clearAdvanced(std::uint16_t key) override;
+    std::vector<AdvancedKey> clearAdvanced(std::span<const std::uint16_t> keys) override;
+
+    // Slot i = macro i, trailing empty slots left out. No names (Macro::name stays empty).
+    std::vector<Macro> readMacros() override;
+    // At most 16 macros of key steps, each ≤ 256 bytes encoded; only the slots that change are
+    // written (0b, last page commits), emptied slots included. Slot repeat counts are kept.
+    std::vector<Macro> writeMacros(std::span<const Macro> macros) override;
+    MacroDeletion deleteMacro(int index) override;
+
+    // There is no stored calibration to read on this board: values are in progress units, rest
+    // = ry::kCalibrated and bottom = 0, or 1 for keys pressed to the bottom during this object's
+    // last calibrate() (so a before/after comparison counts them).
+    std::vector<KeyCalibration> readCalibration(std::span<const std::uint16_t> keys = keyReadOrder()) override;
+    // 1c 01, restCalibrationMs with keys up, 1c 00; then 1e 01 and the e5 fe progress (0 to
+    // kCalibrated per key) read every calibrationPollMs, handed over as samples with
+    // lowest = kCalibrated - progress, until keepGoing() returns false; then 1e 00. 1c 00 / 1e 00
+    // are sent on errors too.
+    void calibrate(const std::function<bool()> &keepGoing,
+                   const std::function<void(std::span<const CalibrationSample>)> &onSamples) override;
+
+    void streamMural(const std::function<bool()> &keepGoing,
+                     const std::function<bool(std::vector<KeyColor> &)> &nextColors) override;  // throws
+    // Music bars (effect 22) in the board's rainbow at the current brightness, unless a music
+    // effect (20, 22) is already on; then 0d frames every bandsGapMs while keepGoing(), the last
+    // bands again when nextBands() has nothing new. The lighting is put back afterwards.
+    void streamBands(const std::function<bool()> &keepGoing,
+                     const std::function<bool(std::array<std::uint8_t, 16> &)> &nextBands) override;
+
+private:
+    struct Magnetism {
+        std::vector<std::uint16_t> press, lift, rtPress, rtLift, bottomDead, topDead;
+        std::vector<std::uint8_t> mode;
+    };
+    std::vector<ry::Frame> readPages(const std::function<ry::Frame(int)> &request, int pages, const std::string &what);
+    std::vector<std::uint16_t> readU16(std::uint8_t sub);
+    std::vector<std::uint8_t> readU8(std::uint8_t sub);
+    Magnetism readMagnetism();
+    std::uint16_t unitsFromBoard(std::uint16_t raw);
+    std::uint16_t unitsToBoard(std::uint16_t units);
+    void writeMagnetism(const std::vector<std::pair<std::uint8_t, std::pair<int, std::vector<std::uint8_t>>>> &writes);
+
+    ry::Led readLed();
+    std::array<ry::Config, ry::kKeymatrixPages * ry::kKeysPerPage> readConfigs(int layer, int profile);
+    ry::Config readConfig(int layer, int profile, int index);
+    void writeConfig(int layer, int profile, int index, const ry::Config &c, bool commit);
+    Action toBoardAction(const ry::Config &c, int layer);
+
+    std::optional<ry::RyMacro> readSlot(int slot);  // nullopt: erased or empty
+    std::vector<std::optional<ry::RyMacro>> readSlots();
+    void writeSlot(int slot, const ry::RyMacro &m);
+
+    std::vector<std::uint8_t> readUserpic();
+
+    std::vector<AdvancedKey> advancedFrom(const std::vector<std::uint8_t> &modes, const std::vector<std::uint8_t> &partners,
+                                          std::span<const std::uint16_t> only);
+    void clearKeys(std::span<const std::uint16_t> keys, const std::vector<AdvancedKey> &current);
+
+    Transport &t_;
+    RongYuanTiming timing_;
+    std::vector<std::uint8_t> lastAnswer_, lastWrite_;
+    std::optional<std::uint16_t> firmware_;
+    std::vector<std::uint16_t> calibrated_;  // keys that reached the bottom in the last calibrate()
+};
+
+}  // namespace akko

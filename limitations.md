@@ -318,9 +318,11 @@ reflected in `akko-protocol.md`.
 ## Several keyboards (`core/board.h`, `core/models.h`)
 - The `tac75he-v1` model entry (RongYuan `3151:502d`) is provisional: USB ID and report descriptors
   are read from our board's sysfs, the rest (effects 0–25, brightness and speed 0–4, polling rates,
-  4 profiles, 2 layers, no profile names, 16 visualiser bands, advanced types, 83 keys) is taken from
-  monsgeek-akko-linux's docs and unchecked. It has no backend yet: opening it throws
-  "Akko TAC75 HE v1 is not supported yet".
+  4 profiles, 2 layers, no profile names, 16 visualiser bands, 83 keys) is taken from
+  monsgeek-akko-linux's docs and unchecked. Its backend (`RongYuanBoard`) is tested against a fake
+  only: no v1 write has been sent to a board. What it hides on v1: profile names, Win lock, combo
+  optimisation, adaptive calibration, Fn1, System actions, Mod-Tap, Toggle, Multi-Point, Release,
+  SOCD modes other than "last input", Mural; macros have no names and no mouse steps.
 - The feature-report path (`HidrawTransport::setFeature/getFeature`, `featureTransact`) is tested
   against a fake and against a non-HID node only, never a board. Its read delay and retry counts
   are left to the backend: none are measured.
@@ -378,7 +380,28 @@ reflected in `akko-protocol.md`.
 
 ## RongYuan codec (`3151:502d`, `core/rongyuan_*`)
 Written from monsgeek-akko-linux's docs and code plus our read-only dump (`akko-capture-3151-reads1.txt`).
-No backend uses it and nothing has been sent to the board: every write is DOCUMENTED at best.
+`RongYuanBoard` uses it; nothing has been sent to the board: every write is DOCUMENTED at best.
+Every v1 write needs Ilan's yes before its first send (list in `akko-protocol-3151.md`, "What the
+backend sends").
+- Transport timing (20 ms read delay, 5 reads, 3 resends, 30 / 250 ms after writes) is unmeasured.
+  A paged read that keeps returning the previous answer is taken as a repeated page after 3 reads:
+  a board that silently ignores a paged GET would be read as the page before.
+- Whether v502 needs a delay after `07`, `04`, `03` or `10` like after a commit: assumed (250 ms).
+- Colour mode: the backend follows their code (nibble 7 = rainbow, 8 = one colour; music effects
+  8 = rainbow, 4 = one colour). If our board shows white in Constant now, it's the other way round.
+- `resetLayer` writes back the Default and Fn tables read on our board, taken as factory (GUESS for
+  the Fn table: the vendor app had been used on this board).
+- DKS: the second point is the key's actuation point (`65 00`, shared with Travel); a DKS key's
+  layer 0 is its normal output too, so a DKS with an empty first row keeps the key's action there,
+  and clearing a DKS leaves layer 0 as the first row's action. Rows read on keymatrix layers 2-3.
+  Whether mode 2 must be set before or after the rows: their order kept.
+- Snap Tap: only the partner table (`09`) is written, as their code does; whether key mode 7 is also
+  needed is unknown.
+- Calibration: no stored values to read; `readCalibration` reports progress units (rest 300,
+  bottom 0, or 1 for keys pressed to the bottom in the last session of that Board object).
+- `streamBands` switches to Music bars (rainbow) unless a music effect is on, and puts the lighting
+  back with `07` afterwards; whether `07` saves to flash each time is unknown.
+- Fn table writes (`10`) have no commit flag: assumed to save.
 - Echoed GETs (`80 83 84 85 86 89 97 e6`): "not handled" and "all fields 0" look the same. Change a
   value by Fn shortcut, then read again, before trusting profile 0, 8000 Hz, debounce 0 or the options.
 - What v502 answers to a write (echo or not) is unknown.
@@ -388,8 +411,8 @@ No backend uses it and nothing has been sent to the board: every write is DOCUME
 - Magnetism `fb` (top dead zone) pages read odd in their reports; `09` (Snap Tap) page 0 starts
   `00 00 0b` on ours where `ff` is expected. Unexplained.
 - `04` DKS travel: their docs say 4 bytes per key, their code a u16. The codec uses u16.
-- Mod-Tap and Toggle key modes (3, 4, 5): where their actions and hold time live is not documented
-  well enough to map; not converted.
+- Mod-Tap and Toggle key modes (3, 4, 5): where their actions live is not documented well enough to
+  map (only the Mod-Tap time, `05`); not converted, not offered on v1.
 - Mouse button numbering (`01 00 bb 00`) assumed 1-5 like Magnetar's: GUESS.
 - Fn function codes `0a 02`, `0a 0b`, `0a 0c`, `0a 17` (on our `` ` ``, RAlt, L, RCtrl): meaning not
   confirmed (`0c` is "Fn lock" in their code, the event table calls a Fn+L report "backlight").
