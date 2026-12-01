@@ -112,9 +112,11 @@ reflected in `akko-protocol.md`.
 
 ## Magnetar (desktop app)
 
-- Settings → Backup (board result): the Save… / Restore… buttons touch, no gap between them. Fix:
-  wrap the second button to its own line only as far as needed, small gap between buttons, rows
-  not spread far apart.
+- Settings → Backup: the Save… / Restore… buttons touched on my desktop. Now 8 units apart, and
+  Restore… goes under Save… when the name and both buttons don't fit. Checked offscreen only
+  (EN/FR, dark/light, default and 640 px wide, text at 140 %); not yet checked on my desktop. The
+  two rows still sit at the page's even row pitch, so the buttons of one row touch those of the
+  next, top to bottom.
 - Keyboard to use: the last choice is remembered (correct). On Automatic with both boards plugged
   in, the v2 wins over the v1 (`chooseBoard` picks by registry order, unit-tested; `magctl boards`
   selects the v2 with both plugged in); not checked in the app on the board yet.
@@ -413,6 +415,11 @@ reflected in `akko-protocol.md`.
 - Board identity is `HID_PHYS` without `/inputN` (the USB port path): the same board moved to
   another port is a new identity. A board without `HID_PHYS` is known by its config node only, and
   its consumer node isn't matched to it.
+- Idea, not designed yet (not to build until I work on it): tell two boards of the same model
+  apart by a unique ID, if the board has one (serial or similar, unchecked). A second v2 that isn't
+  mine would get the choice, the first time it's plugged in, between its own saved state (a
+  separate profile set) and sharing the one of its model. A replacement board (same model, old
+  one broken, no backup file) must still be able to take the model's last known state.
 
 - `magctl` on a v1 (checked against a v2 fake behind the v1 model only): layers, settings and
   polling rates follow the model, but key IDs (`key`, `keymap`) and factory actions are still the
