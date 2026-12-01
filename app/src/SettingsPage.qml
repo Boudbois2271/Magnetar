@@ -36,7 +36,14 @@ Item {
         Layout.preferredHeight: page.rowHeight
         spacing: 16 * ui.unit
         readonly property real nameWidth: nameLabel.implicitWidth
-        Label { id: nameLabel; Layout.fillWidth: true; text: option.name; elide: Text.ElideRight }
+        property bool fullName: false  // the name never elides: the control beside it shrinks
+        Label {
+            id: nameLabel
+            Layout.fillWidth: true
+            Layout.minimumWidth: option.fullName ? implicitWidth : 0
+            text: option.name
+            elide: Text.ElideRight
+        }
     }
     // A backup row: Save… and Restore… side by side, the second under the first when the name
     // and both don't fit on one line.
@@ -245,10 +252,13 @@ Item {
                             // a new keyboard needs nothing here.
                             OptionRow {
                                 name: qsTr("Keyboard to use")
+                                fullName: true
                                 AppComboBox {
                                     id: keyboardBox
                                     objectName: "keyboardChoiceBox"
+                                    Layout.fillWidth: true
                                     Layout.preferredWidth: 300 * ui.unit
+                                    Layout.maximumWidth: 300 * ui.unit
                                     readonly property var choices: [{ id: "", name: qsTr("Automatic"), plugged: false }]
                                                                    .concat(backend.keyboards)
                                     function choiceIndex() {
