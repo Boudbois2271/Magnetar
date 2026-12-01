@@ -341,6 +341,12 @@ private slots:
         QVERIFY(r.out.contains("\"pollingRate\": 500,"));
         QVERIFY(r.out.endsWith("\"restarting\": true}\n"));
 
+        // The v1's own settings: the v2 has none of them, refused after the reads.
+        r = runOn(fake, {"settings", "debounce", "5"});
+        QVERIFY(r.failed);
+        QVERIFY(r.out.contains("Akko TAC75 HE v2 has no debounce setting"));
+        QCOMPARE(r.sent.size(), 4);
+
         fake.ignoreBaseWrites = true;
         r = runOn(fake, {"settings", "polling-rate", "8000"});
         QVERIFY(r.failed);

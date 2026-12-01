@@ -318,7 +318,7 @@ v1 = this RongYuan board (`3151:502d`), v2 = the BY Tech board (`38ee:0016`) Mag
 | Multi-Point, Release | yes | no | — |
 | Calibration | yes | yes, progress only (no stored values) | rest then bottom; progress as samples |
 | Polling rate | yes | yes (to 8000 Hz) | yes |
-| Debounce, sleep times, anti-mistouch, RT stability, WASD swap | no | yes | `BaseSetting` |
+| Debounce, sleep times, anti-mistouch, RT stability, WASD swap | no | yes | `BaseSetting` (`magctl settings`) |
 | OS mode, alternate layer (`09` os, fnLayer) | no | yes | kept as read |
 | Factory reset | | `01` | documented only |
 | Board events | `fe 0b`, `fe 09` | report `05` | `parseEvent` |

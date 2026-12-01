@@ -865,6 +865,43 @@ private slots:
         QCOMPARE(r.fake.fn[0][0][std::size_t(indexOf("1"))], Config{});
     }
 
+    // magctl settings on the v1: its settings after the four every model prints, set by name.
+    void cliSettingsOnV1()
+    {
+        Rig r;
+        QTemporaryDir dir;
+        const std::string state = (dir.path() + "/state.json").toStdString();
+        auto run = [&](std::vector<std::string> args) {
+            const auto p = cli::parseArgs(args);
+            return QString::fromStdString(cli::execute(r.kb, *p.command, state));
+        };
+        QCOMPARE(run({"settings"}),
+                 QString("{\"connected\": true, \"winKeyLock\": false, \"pollingRate\": 8000, \"comboOptimization\": true, "
+                         "\"adaptiveCalibration\": true, \"debounce\": 0, \"wasdSwap\": false, \"antiMistouch\": false, "
+                         "\"rtStability\": 0, \"idleSleepBt\": 120, \"idleSleep24g\": 120, \"deepSleepBt\": 900, "
+                         "\"deepSleep24g\": 600, \"restarting\": false}\n"));
+        QVERIFY(r.fake.writes.empty());
+        QVERIFY(run({"settings", "debounce", "12"}).contains("\"debounce\": 12,"));
+        QCOMPARE(r.fake.debounce, std::uint8_t(12));
+        QVERIFY(run({"settings", "Wasd-Swap", "on"}).contains("\"wasdSwap\": true,"));
+        QVERIFY(run({"settings", "anti-mistouch", "on"}).contains("\"antiMistouch\": true,"));
+        QVERIFY(run({"settings", "rt-stability", "3"}).contains("\"rtStability\": 3,"));
+        QCOMPARE(r.fake.options, (std::array<std::uint8_t, 5>{0, 0, 1, 3, 1}));
+        const QString slept = run({"settings", "idle-sleep-24g", "300"});
+        QVERIFY(slept.contains("\"idleSleepBt\": 120, \"idleSleep24g\": 300,"));
+        QVERIFY(slept.endsWith("\"restarting\": false}\n"));
+        const auto m = r.mark();
+        run({"settings", "debounce", "12"});  // unchanged: not written
+        QVERIFY(r.since(m).empty());
+        QVERIFY_THROWS_EXCEPTION(Error, run({"settings", "debounce", "51"}));
+        QVERIFY_THROWS_EXCEPTION(Error, run({"settings", "rt-stability", "6"}));
+        QVERIFY_THROWS_EXCEPTION(Error, run({"settings", "deep-sleep-bt", "65536"}));
+        QVERIFY(r.since(m).empty());
+        for (std::vector<std::string> bad : {std::vector<std::string>{"settings", "debounce", "-1"},
+                                             {"settings", "debounce", "fast"}, {"settings", "wasd-swap", "1"}})
+            QCOMPARE(cli::parseArgs(bad).exitCode, 2);
+    }
+
     void rawActions()
     {
         const Config c{0x0e, 0x01, 0x02, 0x03};

@@ -110,6 +110,9 @@ magctl key default 2a factory        # also: unbound (the key does nothing)
 magctl settings             # Base Functions: Win key lock, polling rate, combo optimization, adaptive calibration
 magctl settings win-key-lock on      # also: combo-optimization, adaptive-calibration (on/off)
 magctl settings polling-rate 1000    # 125-8000 Hz; the keyboard restarts after a change
+magctl settings debounce 5           # v1 only: debounce (0-50 ms), rt-stability (0-5, 25 ms each),
+                                     # wasd-swap, anti-mistouch (on/off), idle-sleep-bt, idle-sleep-24g,
+                                     # deep-sleep-bt, deep-sleep-24g (seconds, 0 = never)
 magctl boards               # the supported keyboards plugged in, and which one magctl uses
 magctl --keyboard v1 status # with both plugged in: pick one (v1, v2, tac75he-v1, tac75he-v2, or an identity from `boards`)
 ```

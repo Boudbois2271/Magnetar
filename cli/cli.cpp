@@ -66,7 +66,10 @@ std::string help()
     "                ACTION = 4 hex bytes ('00 00 00 29'), 'factory' or 'unbound'\n"
     "  settings [NAME VALUE]\n"
     "                print or set Base Functions: win-key-lock, combo-optimization,\n"
-    "                adaptive-calibration (on/off), polling-rate (Hz; the keyboard restarts)\n"
+    "                adaptive-calibration (on/off), polling-rate (Hz; the keyboard restarts);\n"
+    "                v1: debounce (ms), wasd-swap, anti-mistouch (on/off), rt-stability\n"
+    "                (0 off to 5, 25 ms each), idle-sleep-bt, idle-sleep-24g, deep-sleep-bt,\n"
+    "                deep-sleep-24g (seconds, 0 = never)\n"
     "  boards        list the supported keyboards plugged in\n"
     "\n"
     "Every command prints the keyboard state as one line of JSON.\n";
@@ -344,7 +347,32 @@ constexpr SettingName kSettings[] = {
     {"combo-optimization", BaseSetting::ComboOptimization},
     {"adaptive-calibration", BaseSetting::AdaptiveCalibration},
     {"polling-rate", BaseSetting::PollingRate},
+    {"debounce", BaseSetting::Debounce},
+    {"wasd-swap", BaseSetting::WasdSwap},
+    {"anti-mistouch", BaseSetting::AntiMistouch},
+    {"rt-stability", BaseSetting::RtStability},
+    {"idle-sleep-bt", BaseSetting::IdleSleepBt},
+    {"idle-sleep-24g", BaseSetting::IdleSleep24g},
+    {"deep-sleep-bt", BaseSetting::DeepSleepBt},
+    {"deep-sleep-24g", BaseSetting::DeepSleep24g},
 };
+
+bool isFlag(BaseSetting s)
+{
+    return s == BaseSetting::WinKeyLock || s == BaseSetting::ComboOptimization || s == BaseSetting::AdaptiveCalibration
+           || s == BaseSetting::WasdSwap || s == BaseSetting::AntiMistouch;
+}
+
+
+
+// "idle-sleep-24g" → "idleSleep24g".
+std::string jsonName(const std::string &name)
+{
+    std::string out;
+    for (std::size_t i = 0; i < name.size(); ++i)
+        out += name[i] == '-' && i + 1 < name.size() ? char(std::toupper(static_cast<unsigned char>(name[++i]))) : name[i];
+    return out;
+}
 
 Parsed parseSettings(Command cmd, const std::vector<std::string> &args)
 {
@@ -359,7 +387,9 @@ Parsed parseSettings(Command cmd, const std::vector<std::string> &args)
                                  [&](const SettingName &s) { return name == s.name; });
     if (it == std::end(kSettings))
         return usageError("argument name: invalid choice: '" + args[1] +
-                          "' (choose from win-key-lock, combo-optimization, adaptive-calibration, polling-rate)");
+                          "' (choose from win-key-lock, combo-optimization, adaptive-calibration, polling-rate, "
+                          "debounce, wasd-swap, anti-mistouch, rt-stability, idle-sleep-bt, idle-sleep-24g, "
+                          "deep-sleep-bt, deep-sleep-24g)");
     cmd.value = it->name;
     const std::string value = lower(args[2]);
     if (it->setting == BaseSetting::PollingRate) {
@@ -369,6 +399,11 @@ Parsed parseSettings(Command cmd, const std::vector<std::string> &args)
             return usageError("argument value: invalid polling rate: '" + args[2] + "' (choose from " +
                               joinRates(rates) + ")");
         cmd.number = *hz;
+    } else if (!isFlag(it->setting)) {
+        const auto n = parseInt(args[2]);
+        if (!n || *n < 0)
+            return usageError("argument value: invalid number: '" + args[2] + "'");
+        cmd.number = *n;  // its range is the board's
     } else if (value == "on" || value == "off") {
         cmd.number = value == "on";
     } else {
@@ -396,6 +431,8 @@ std::string runSettings(Board &kb, const Command &cmd)
                         joinRates(rates) + ")");
         }
         const int want = s == BaseSetting::PollingRate ? kb.model().pollingRateCode(cmd.number) : cmd.number;
+        if (want > model.baseSettingMax(s))
+            throw Error(model.name + " takes " + it->name + " 0-" + std::to_string(model.baseSettingMax(s)));
         if (want != baseValue(b, s)) {
             // The read-back of the one setting stands for the others: after a polling-rate change
             // the keyboard re-enumerates and can't be read again in this session.
@@ -410,7 +447,20 @@ std::string runSettings(Board &kb, const Command &cmd)
                   "\"adaptiveCalibration\": %s, \"restarting\": %s}\n",
                   flag(b.winKeyLock), kb.model().pollingRateHz(b.pollingRate), flag(b.comboOptimization),
                   flag(b.adaptiveCalibration), flag(restarting));
-    return buf;
+    // The settings only some models have (the v1's) go before "restarting", in the model's
+    // order; the four above stay for every model, as they always were.
+    std::string extra;
+    for (const auto &[name, s] : kSettings) {
+        if (s == BaseSetting::WinKeyLock || s == BaseSetting::PollingRate || s == BaseSetting::ComboOptimization
+            || s == BaseSetting::AdaptiveCalibration || !kb.model().has(s))
+            continue;
+        const int v = baseValue(b, s);
+        extra += ", \"" + jsonName(name) + "\": " + (isFlag(s) ? flag(v != 0) : std::to_string(v));
+    }
+    std::string out = buf;
+    if (!extra.empty())
+        out.insert(out.rfind(", \"restarting\""), extra);
+    return out;
 }
 
 }  // namespace
