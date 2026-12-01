@@ -141,8 +141,10 @@ The keyboard under test is a daily-use keyboard. Rules:
   `pagesFitTheDefaultWindow` (tests) checks every page fits, with no overlapping controls and
   no buttons closer than the rules' gap.
 - App UI rules: `docs/ui-rules.md`; every UI correction from Ilan becomes a rule there.
-- A board or desktop result Ilan reports goes into `limitations.md` (and `akko-protocol.md` labels)
-  in the same turn, so no later session asks him to test it again.
+- A board or desktop result Ilan reports is recorded in the same turn, so no later session asks
+  him to test it again: a protocol fact goes in `akko-protocol.md` / `akko-protocol-3151.md`
+  (with its label), and its `limitations.md` item is removed or narrowed to what is still open.
+  `limitations.md` holds open gaps only, never "checked on the board" lines.
 - Nothing personal in tracked files: no home paths, usernames, machine names. That goes in
   `CLAUDE.local.md`.
 
