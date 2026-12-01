@@ -78,10 +78,14 @@ ApplicationWindow {
                         font.pixelSize: ui.title
                         font.weight: Font.DemiBold
                     }
+                    // The keyboard Magnetar talks to (a product name: not translated).
                     Label {
-                        text: "Akko TAC75 HE"
+                        objectName: "boardName"
+                        Layout.fillWidth: true
+                        text: backend.boardName
                         color: theme.secondary
                         font.pixelSize: ui.small
+                        elide: Text.ElideRight
                     }
                     // Whether the keyboard answers; the banner over the page says why not.
                     RowLayout {
@@ -120,6 +124,7 @@ ApplicationWindow {
 
                     // The active profile's name as stored on the board, renamed in place: the pencil
                     // (or a double click) opens a field, Enter or the tick stores it, Esc cancels.
+                    // Not there on a board without profile names.
                     Item {
                         id: profileName
                         property bool editing: false
@@ -136,7 +141,7 @@ ApplicationWindow {
 
                         Layout.fillWidth: true
                         implicitHeight: nameColumn.implicitHeight
-                        visible: backend.ready
+                        visible: backend.ready && backend.features.profileNames
 
                         function edit() {
                             nameField.text = shown
@@ -223,11 +228,12 @@ ApplicationWindow {
                     Item { implicitHeight: 18 * ui.unit }
 
                     Repeater {
+                        // Pages the board has (its model): Macros only with macros.
                         model: [
-                            { label: qsTr("Keys"), icon: "keyboard" },
-                            { label: qsTr("Lighting"), icon: "lightbulb" },
-                            { label: qsTr("Macros"), icon: "clapperboard" },
-                            { label: qsTr("Settings"), icon: "settings" }
+                            { label: qsTr("Keys"), icon: "keyboard", shown: true },
+                            { label: qsTr("Lighting"), icon: "lightbulb", shown: true },
+                            { label: qsTr("Macros"), icon: "clapperboard", shown: backend.features.macros },
+                            { label: qsTr("Settings"), icon: "settings", shown: true }
                         ]
                         delegate: AbstractButton {
                             id: navItem
@@ -237,6 +243,8 @@ ApplicationWindow {
                             readonly property color tint: current ? theme.accent : theme.foreground
 
                             objectName: "nav_" + index
+                            visible: modelData.shown
+                            onVisibleChanged: if (!visible && current) win.page = 0
                             Layout.fillWidth: true
                             implicitHeight: 34 * ui.unit
                             text: modelData.label

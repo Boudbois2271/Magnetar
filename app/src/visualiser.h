@@ -62,3 +62,6 @@ private:
     double brightness_ = 1;
     double peakDb_;  // automatic gain: the loudest band lately, slowly forgotten
 };
+
+// Bar heights (levels(), 0…1) as an on-board visualiser takes them: 0–6 rows per band, rounded.
+std::array<std::uint8_t, Visualiser::kBands> bandLevels(std::span<const double> levels);

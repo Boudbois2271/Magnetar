@@ -41,7 +41,10 @@ int main(int argc, char *argv[])
 
     Theme theme;
     DesktopSize ui;
-    Backend backend;
+    // ~/.config/magnetar/settings.ini: app preferences, such as the keyboard to use, the saved
+    // colours and the Mural.
+    const QString settings = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation) + "/settings.ini";
+    Backend backend(hidrawSessions(), {}, settings);
     // Plugging the keyboard in or out is noticed through udev; the retry timer stays as a fallback.
     HotplugWatch hotplug;
     backend.setHotplugWatched(hotplug.active());
@@ -51,8 +54,6 @@ int main(int argc, char *argv[])
     // after every read of the board.
     ReportListener reports;
     backend.setReportListener(&reports);
-    // ~/.config/magnetar/settings.ini: app preferences, such as the saved colours and the Mural.
-    const QString settings = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation) + "/settings.ini";
     ColorPalette colorPalette(settings);
     // ~/.config/magnetar/key-colors.ini: the last good key colours of each profile, to restore.
     backend.setColorBackupFile(QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation)

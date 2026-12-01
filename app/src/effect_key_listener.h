@@ -4,6 +4,8 @@
 // and doesn't touch the vendor node. The desktop gets the same report and ignores the usage.
 #pragma once
 
+#include "device.h"
+
 #include <QObject>
 
 #include <cstdint>
@@ -20,9 +22,10 @@ public:
 
     bool listening() const { return m_fd >= 0; }
 
-    // Opens the consumer node if not open yet; quietly does nothing when it isn't there. Cheap
-    // when already listening: the Backend calls it after every read of the board.
-    void open();
+    // Opens the board's consumer node (FoundBoard::consumerNode, reports with its model's
+    // consumerReportId) if not open yet, another board's closed first; quietly does nothing when
+    // it isn't there. Cheap when already listening: the Backend calls it after every read.
+    void open(const akko::FoundBoard &board);
     // Listens on an already open descriptor (taken over); tests use a pipe.
     void listen(int fd);
     // What open() opens: a read-only descriptor, or -1. Default: the consumer hidraw node.
@@ -37,6 +40,7 @@ private:
     void close();
 
     int m_fd = -1;
+    akko::FoundBoard m_board;  // what is open
     std::uint16_t m_held = 0;  // the usage of the last report, 0 once released
     QSocketNotifier *m_notifier = nullptr;
     std::function<int()> m_opener;

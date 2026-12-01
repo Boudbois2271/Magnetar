@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Settings: base functions (Win Key Lock, Combo Optimization, Adaptive Calibration), the way into
-// key calibration, polling rate, profile backup to a file and back, what the app knows about the
-// keyboard, and About (the not-affiliated notice and the licence).
-// Controls show what the keyboard reported; after a change they go back to that read-back.
+// Settings: which keyboard to use, base functions (Win Key Lock, Combo Optimization, Adaptive
+// Calibration), the way into key calibration, polling rate, profile backup to a file and back,
+// what the app knows about the keyboard, and About (the not-affiliated notice and the licence).
+// Only what the keyboard's model has is shown. Controls show what the keyboard reported; after a
+// change they go back to that read-back. The keyboard choice and About show without a keyboard.
 // Calibration opens as its own screen pushed over Settings; leaving Settings closes it.
 import QtCore
 import QtQuick
@@ -13,8 +14,36 @@ import QtQuick.Layouts
 Item {
     id: page
 
-    // Coming back to Settings shows Settings, not a calibration screen left open.
-    onVisibleChanged: if (!visible && stack.depth > 1) stack.pop(null, StackView.Immediate)
+    // Coming back to Settings shows Settings, not a calibration screen left open; showing it looks
+    // again at which keyboards are plugged in.
+    onVisibleChanged: {
+        if (!visible && stack.depth > 1)
+            stack.pop(null, StackView.Immediate)
+        if (visible)
+            backend.findKeyboards()
+    }
+    function has(setting) {
+        return backend.features.baseSettings.indexOf(setting) >= 0
+    }
+    // The profile backup's contents, as this keyboard stores them.
+    function backupParts() {
+        const f = backend.features
+        const parts = [qsTr("keymap")]
+        if (f.travel)
+            parts.push(qsTr("travel"))
+        if (f.advancedTypes.length > 0)
+            parts.push(qsTr("advanced keys"))
+        if (f.macros)
+            parts.push(qsTr("macros"))
+        if (f.perKeyColors)
+            parts.push(qsTr("key colours"))
+        parts.push(qsTr("lighting"))
+        if (f.profileNames)
+            parts.push(qsTr("name"))
+        if (page.has("winKeyLock"))
+            parts.push(qsTr("the Win Key Lock setting"))
+        return qsTr("%1 and %2").arg(parts.slice(0, -1).join(", ")).arg(parts[parts.length - 1])
+    }
 
     // Every row in the page is this tall, so rows sit at an even pitch whatever their control.
     readonly property real rowHeight: 34 * ui.unit
@@ -142,9 +171,10 @@ Item {
         PageLayout {
             id: frame
             title: qsTr("Settings")
-            // Nothing to show until the keyboard has been read once: no made-up values.
-            visible: backend.ready
-            enabled: backend.connected && !backend.restarting
+            // What the keyboard reported shows once it has been read (no made-up values), and can
+            // be changed while it answers.
+            readonly property bool shown: backend.ready
+            readonly property bool live: backend.connected && !backend.restarting
 
             GridLayout {
                 id: columns
@@ -169,20 +199,76 @@ Item {
                     Card {
                         title: qsTr("Keyboard")
                         Rows {
+                            // Which keyboard Magnetar talks to: the first plugged in, or one model
+                            // (with two plugged in, the one to use). One entry per known model, so
+                            // a new keyboard needs nothing here.
+                            OptionRow {
+                                name: qsTr("Keyboard to use")
+                                AppComboBox {
+                                    id: keyboardBox
+                                    objectName: "keyboardChoiceBox"
+                                    Layout.preferredWidth: 300 * ui.unit
+                                    readonly property var choices: [{ id: "", name: qsTr("Automatic"), plugged: false }]
+                                                                   .concat(backend.keyboards)
+                                    function choiceIndex() {
+                                        return Math.max(0, keyboardBox.choices.findIndex(c => c.id === backend.keyboardChoice))
+                                    }
+                                    model: keyboardBox.choices
+                                    textRole: "name"
+                                    currentIndex: keyboardBox.choiceIndex()
+                                    // Automatic says which one it found.
+                                    displayText: backend.keyboardChoice === "" && backend.connected
+                                                 ? qsTr("Automatic (%1)").arg(backend.boardName) : currentText
+                                    popup.width: Math.max(width, 300 * ui.unit)
+                                    delegate: ItemDelegate {
+                                        id: choice
+                                        required property int index
+                                        required property var modelData
+                                        objectName: "keyboardChoice_" + index
+                                        width: ListView.view ? ListView.view.width : implicitWidth
+                                        highlighted: keyboardBox.highlightedIndex === index
+                                        contentItem: RowLayout {
+                                            spacing: 12 * ui.unit
+                                            Label {
+                                                Layout.fillWidth: true
+                                                text: choice.modelData.name
+                                                elide: Text.ElideRight
+                                            }
+                                            Label {
+                                                objectName: "pluggedIn"
+                                                visible: choice.modelData.plugged
+                                                text: qsTr("Plugged in")
+                                                color: theme.secondary
+                                                font.pixelSize: ui.small
+                                            }
+                                        }
+                                    }
+                                    onActivated: (index) => {
+                                        backend.keyboardChoice = keyboardBox.choices[index].id
+                                        currentIndex = Qt.binding(() => keyboardBox.choiceIndex())
+                                    }
+                                }
+                            }
                             SettingRow {
                                 objectName: "winKeyLock"
+                                visible: frame.shown && page.has("winKeyLock")
+                                enabled: frame.live
                                 name: qsTr("Win Key Lock")
                                 value: backend.winKeyLock
                                 onToggled: (on) => backend.setWinKeyLock(on)
                             }
                             SettingRow {
                                 objectName: "comboOptimization"
+                                visible: frame.shown && page.has("comboOptimization")
+                                enabled: frame.live
                                 name: qsTr("Combo Optimization")
                                 value: backend.comboOptimization
                                 onToggled: (on) => backend.setComboOptimization(on)
                             }
                             SettingRow {
                                 objectName: "adaptiveCalibration"
+                                visible: frame.shown && page.has("adaptiveCalibration")
+                                enabled: frame.live
                                 name: qsTr("Adaptive Calibration")
                                 value: backend.adaptiveCalibration
                                 onToggled: (on) => backend.setAdaptiveCalibration(on)
@@ -191,6 +277,9 @@ Item {
                     }
 
                     Card {
+                        objectName: "calibrationSection"
+                        visible: frame.shown && backend.features.calibration
+                        enabled: frame.live
                         title: qsTr("Calibration")
                         Rows {
                             OptionRow {
@@ -206,6 +295,9 @@ Item {
                     }
 
                     Card {
+                        objectName: "connectionSection"
+                        visible: frame.shown && page.has("pollingRate")
+                        enabled: frame.live
                         title: qsTr("Connection")
                         Rows {
                             OptionRow {
@@ -248,14 +340,18 @@ Item {
                     // profile stores; a restore keeps the profile as it was in an automatic backup.
                     Card {
                         objectName: "profileBackupSection"
+                        visible: frame.shown
+                        enabled: frame.live
                         title: qsTr("Profile backup")
                         Label {
+                            objectName: "profileBackupContents"
                             Layout.fillWidth: true
                             wrapMode: Text.WordWrap
                             color: theme.secondary
                             font.pixelSize: ui.small
-                            text: qsTr("Everything %1 stores: keymap, travel, advanced keys, macros, key colours, lighting, name and Win Key Lock.")
+                            text: qsTr("Everything %1 stores: %2.")
                                   .arg(backend.profileNames[backend.profile - 1] || qsTr("Profile %1").arg(backend.profile))
+                                  .arg(page.backupParts())
                         }
                         // Wraps when the labels are long (French) rather than running past the column.
                         Flow {
@@ -306,9 +402,12 @@ Item {
                     spacing: 8 * ui.unit
 
                     Card {
+                        objectName: "deviceSection"
+                        visible: frame.shown
+                        enabled: frame.live
                         title: qsTr("Device")
                         Rows {
-                            InfoRow { name: qsTr("Model"); value: "Akko TAC75 HE (38ee:0016)" }
+                            InfoRow { name: qsTr("Model"); value: backend.modelName + " (" + backend.usbId + ")"; valueName: "modelLabel" }
                             InfoRow { name: qsTr("Firmware"); value: backend.firmware || "—"; valueName: "firmwareLabel" }
                             InfoRow { name: qsTr("Onboard profiles"); value: backend.profileCount }
                             InfoRow { name: qsTr("Device node"); value: backend.devicePath || "—"; mono: true }

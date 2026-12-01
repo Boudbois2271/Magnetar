@@ -168,3 +168,11 @@ std::vector<akko::KeyColor> Visualiser::colors() const
     }
     return out;
 }
+
+std::array<std::uint8_t, Visualiser::kBands> bandLevels(std::span<const double> levels)
+{
+    std::array<std::uint8_t, Visualiser::kBands> out{};
+    for (std::size_t b = 0; b < out.size() && b < levels.size(); ++b)
+        out[b] = std::uint8_t(std::clamp(std::lround(levels[b] * Visualiser::kRows), 0L, long(Visualiser::kRows)));
+    return out;
+}

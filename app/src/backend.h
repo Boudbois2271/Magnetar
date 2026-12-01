@@ -4,7 +4,6 @@
 // from the board.
 #pragma once
 
-#include "bytech_board.h"  // the v2 limits the app still uses as constants
 #include "device_worker.h"
 #include "lights.h"
 
@@ -18,6 +17,7 @@
 #include <QVariantMap>
 
 #include <atomic>
+#include <functional>
 #include <map>
 #include <memory>
 
@@ -34,12 +34,13 @@ class Backend : public QObject {
     Q_PROPERTY(int profileCount READ profileCount NOTIFY stateChanged)
     // Name stored for each profile, "" for the stock name (QML shows "Profile N" then).
     Q_PROPERTY(QStringList profileNames READ profileNames NOTIFY stateChanged)
-    Q_PROPERTY(int maxProfileName READ maxProfileName CONSTANT)
+    Q_PROPERTY(int maxProfileName READ maxProfileName NOTIFY modelChanged)
     Q_PROPERTY(int effect READ effect NOTIFY stateChanged)
     Q_PROPERTY(bool rainbow READ rainbow NOTIFY stateChanged)
     Q_PROPERTY(QString color READ color NOTIFY stateChanged)
     Q_PROPERTY(int brightness READ brightness NOTIFY stateChanged)
-    Q_PROPERTY(int maxBrightness READ maxBrightness CONSTANT)
+    Q_PROPERTY(int maxBrightness READ maxBrightness NOTIFY modelChanged)
+    Q_PROPERTY(int maxSpeed READ maxSpeed NOTIFY modelChanged)
     Q_PROPERTY(int speed READ speed NOTIFY stateChanged)
     Q_PROPERTY(bool lightsOn READ lightsOn NOTIFY stateChanged)
     Q_PROPERTY(QString firmware READ firmware NOTIFY stateChanged)
@@ -50,7 +51,7 @@ class Backend : public QObject {
     Q_PROPERTY(bool comboOptimization READ comboOptimization NOTIFY stateChanged)
     Q_PROPERTY(bool adaptiveCalibration READ adaptiveCalibration NOTIFY stateChanged)
     Q_PROPERTY(int pollingRate READ pollingRate NOTIFY stateChanged)
-    Q_PROPERTY(QVariantList pollingRates READ pollingRates CONSTANT)
+    Q_PROPERTY(QVariantList pollingRates READ pollingRates NOTIFY modelChanged)
     Q_PROPERTY(bool restarting READ restarting NOTIFY connectionChanged)
     // Keys page. layout: [{id, x, y, w}] in quarter key widths. keymap: one object per layer,
     // key ID (as a string) → action info (see actionInfo).
@@ -75,7 +76,7 @@ class Backend : public QObject {
     Q_PROPERTY(bool canRedoColors READ canRedoColors NOTIFY stateChanged)
     // The board's key colours differ from the copy saved for this profile (see setColorBackupFile).
     Q_PROPERTY(bool savedColorsDiffer READ savedColorsDiffer NOTIFY stateChanged)
-    Q_PROPERTY(int customEffect READ customEffect CONSTANT)
+    Q_PROPERTY(int customEffect READ customEffect NOTIFY modelChanged)
     // Macros page: the active profile's macros, in blob order (see macros()), and the storage.
     Q_PROPERTY(bool macrosReady READ macrosReady NOTIFY stateChanged)
     Q_PROPERTY(QVariantList macros READ macros NOTIFY stateChanged)
@@ -95,10 +96,33 @@ class Backend : public QObject {
     Q_PROPERTY(bool profileFileBusy READ profileFileBusy NOTIFY profileFileChanged)
     Q_PROPERTY(QVariantMap profileFileResult READ profileFileResult NOTIFY profileFileChanged)
     Q_PROPERTY(bool canUndoRestore READ canUndoRestore NOTIFY profileFileChanged)
+    // The keyboard's model (akko::Model): what the pages offer follows it. Before the first read,
+    // the chosen model, else the first one Magnetar knows. boardName: the connected board's name,
+    // else the chosen model's, else "Akko TAC75 HE" (product names: never translated).
+    Q_PROPERTY(QString boardName READ boardName NOTIFY modelChanged)
+    Q_PROPERTY(QString modelId READ modelId NOTIFY modelChanged)
+    Q_PROPERTY(QString modelName READ modelName NOTIFY modelChanged)  // the model's, connected or not
+    Q_PROPERTY(QString usbId READ usbId NOTIFY modelChanged)  // "38ee:0016"
+    // The board's effects, [{id, name}], name in English (KeyNames.effectName translates it).
+    Q_PROPERTY(QVariantList effects READ effects NOTIFY modelChanged)
+    Q_PROPERTY(QStringList layerNames READ layerNames NOTIFY modelChanged)  // English
+    // What the board has: profileNames, travel, perKeyColors, mural, visualiser (Mural or
+    // bands), visualiserBands, calibration, layerReset, macros (bools), and the lists
+    // advancedTypes ("toggle", … as in advancedKeys), actionKinds ("key", … as in actionInfo),
+    // baseSettings ("winKeyLock", "pollingRate", "comboOptimization", "adaptiveCalibration").
+    Q_PROPERTY(QVariantMap features READ features NOTIFY modelChanged)
+    // The effect key that switches to the Visualiser (effectKeyCode); the board's effects below it.
+    Q_PROPERTY(int visualiserEffectKey READ visualiserEffectKey CONSTANT)
+    // Which keyboard to talk to: "" = automatic (the first plugged in), else a model id. Kept
+    // in the settings file; a change reconnects at once.
+    Q_PROPERTY(QString keyboardChoice READ keyboardChoice WRITE setKeyboardChoice NOTIFY keyboardChoiceChanged)
+    // Every model Magnetar knows, [{id, name, plugged}], plugged = one is plugged in now.
+    Q_PROPERTY(QVariantList keyboards READ keyboards NOTIFY keyboardsChanged)
 
 public:
+    // settingsFile: the app's QSettings (INI), where the keyboard choice is kept; empty = none.
     explicit Backend(SessionFactory sessions = hidrawSessions(), const QString &stateFile = {},
-                     QObject *parent = nullptr);
+                     const QString &settingsFile = {}, QObject *parent = nullptr);
     ~Backend() override;
 
     bool connected() const { return m_connected; }
@@ -110,12 +134,13 @@ public:
     int profile() const { return m_state.profile + 1; }
     int profileCount() const { return m_state.profileCount; }
     QStringList profileNames() const;
-    int maxProfileName() const { return int(akko::kMaxProfileName); }
+    int maxProfileName() const { return int(model().maxProfileName); }
     int effect() const { return m_state.lighting[akko::Lighting::Effect]; }
     bool rainbow() const { return m_state.lighting.rainbow(); }
     QString color() const;
     int brightness() const { return m_state.lighting[akko::Lighting::Brightness]; }
-    int maxBrightness() const { return akko::kMaxBrightness; }
+    int maxBrightness() const { return model().maxBrightness; }
+    int maxSpeed() const { return model().maxSpeed; }
     int speed() const { return m_state.lighting[akko::Lighting::Speed]; }
     bool lightsOn() const { return brightness() > 0; }
     QString firmware() const;
@@ -124,7 +149,7 @@ public:
     bool winKeyLock() const { return m_state.base.winKeyLock; }
     bool comboOptimization() const { return m_state.base.comboOptimization; }
     bool adaptiveCalibration() const { return m_state.base.adaptiveCalibration; }
-    int pollingRate() const { return akko::pollingRateHz(m_state.base.pollingRate); }
+    int pollingRate() const { return model().pollingRateHz(m_state.base.pollingRate); }
     QVariantList pollingRates() const;  // Hz, ascending
     bool restarting() const { return m_restarting; }
 
@@ -156,7 +181,7 @@ public:
     bool canUndoColors() const { return !m_state.colorUndo.empty(); }
     bool canRedoColors() const { return !m_state.colorRedo.empty(); }
     bool savedColorsDiffer() const;
-    int customEffect() const { return akko::kEffectCustom; }
+    int customEffect() const { return model().customEffect; }
     QVariantMap advancedLimits() const;  // holdMs and depth ranges, step, the vendor app's defaults, DKS row patterns
 
     // Macros of the active profile, as read from the board. Each record: {name, size (bytes in
@@ -167,6 +192,25 @@ public:
     QVariantList macros() const { return m_macros; }
     QVariantMap macroStorage() const;  // {used, max} in bytes
     QVariantMap macroLimits() const;   // name length, standard delay, max delay, max repeat, step kinds
+
+    // The model the pages follow (see boardName).
+    const akko::Model &model() const;
+    QString boardName() const;
+    QString modelId() const { return QString::fromStdString(model().id); }
+    QString modelName() const { return QString::fromStdString(model().name); }
+    int visualiserEffectKey() const;
+    QString usbId() const;
+    QVariantList effects() const;
+    QStringList layerNames() const;
+    QVariantMap features() const;
+    QString keyboardChoice() const { return m_keyboardChoice; }
+    // An id from keyboards, or "" for automatic; anything else is ignored.
+    void setKeyboardChoice(const QString &id);
+    QVariantList keyboards() const;
+    // Looks again at what is plugged in (keyboards); the Settings page calls it when shown.
+    Q_INVOKABLE void findKeyboards();
+    // What findKeyboards() looks at: akko::findBoards() by default. Tests pass their own.
+    void setBoardFinder(std::function<std::vector<akko::FoundBoard>()> finder);
 
     Q_INVOKABLE void refresh();
     // A udev watch is running (HotplugWatch): "not found" is then retried only every 10 s, as a
@@ -324,8 +368,12 @@ public:
 
     static QString classifyError(const QString &message);
 
-    // Streams Mural colours between actions while set (see DeviceWorker::setMural); empty stops.
-    void setMural(DeviceWorker::MuralSource source) { m_worker->setMural(std::move(source)); }
+    // Streams Mural colours, or visualiser bands on a board without Mural, between actions while
+    // set (see DeviceWorker::setMural); both empty stops.
+    void setMural(DeviceWorker::MuralSource source, DeviceWorker::BandSource bands = {})
+    {
+        m_worker->setMural(std::move(source), std::move(bands));
+    }
 
     // Profile backup. saveProfileFile reads the whole active profile again and writes it to the
     // file (JSON, see docs/profile-file.md). restoreProfileFile checks the file, reads the
@@ -353,6 +401,9 @@ signals:
     void connectionChanged();
     void stateChanged();
     void calibrationChanged();
+    void modelChanged();
+    void keyboardChoiceChanged();
+    void keyboardsChanged();
 
 private:
     void post(const std::string &key, DeviceWorker::Action action);
@@ -398,5 +449,9 @@ private:
     QVariantMap m_profileFileResult;
     QVariantMap m_profileFilePending;  // the running one, reported as failed if its batch fails
     QString m_undoBackup;
+    QString m_settingsFile;
+    QString m_keyboardChoice;
+    std::function<std::vector<akko::FoundBoard>()> m_findBoards;
+    std::vector<akko::FoundBoard> m_plugged;
     std::unique_ptr<DeviceWorker> m_worker;  // destroyed first, in ~Backend
 };

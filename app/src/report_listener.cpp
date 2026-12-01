@@ -3,6 +3,8 @@
 
 #include "device.h"
 #include "lights.h"
+#include "models.h"
+#include "rongyuan_protocol.h"
 
 #include <QSocketNotifier>
 
@@ -19,18 +21,21 @@ ReportListener::~ReportListener()
     close();
 }
 
-void ReportListener::open()
+bool ReportListener::rongYuan() const
 {
-    if (listening())
+    return m_board.model && m_board.model->id == akko::kModelTac75heV1;
+}
+
+void ReportListener::open(const akko::FoundBoard &board)
+{
+    if (listening() && board == m_board)
         return;
-    const int fd = m_opener ? m_opener() : [] {
-        try {
-            const std::string path = akko::findHidraw();
-            return ::open(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
-        } catch (const akko::Error &) {
-            return -1;  // not plugged in: the next read of the board tries again
-        }
-    }();
+    close();
+    m_board = board;
+    const std::string node = rongYuan() ? board.consumerNode : board.configNode;
+    const int fd = m_opener ? m_opener()
+                 : node.empty() ? -1  // not plugged in: the next read of the board tries again
+                                : ::open(node.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
     if (fd >= 0)
         listen(fd);
 }
@@ -67,7 +72,27 @@ void ReportListener::readReports()
             emit lost();
             return;
         }
-        const auto r = akko::boardReport(std::span(buf.data(), std::size_t(n)));
+        const std::span report(buf.data(), std::size_t(n));
+        if (rongYuan()) {
+            const auto e = akko::ry::parseEvent(report);
+            if (!e)
+                continue;
+            using K = akko::ry::Event::Kind;
+            using R = akko::BoardReport::Kind;
+            switch (e->kind) {
+            case K::Brightness: last = e->value; break;
+            case K::Effect: emit boardReported({R::Effect, e->value, {}}); break;
+            case K::Profile: emit boardReported({R::Profile, e->value, {}}); break;
+            case K::Speed:
+            case K::Colour:
+            case K::LightsToggle:
+            case K::WinLock:
+            case K::Reset: emit changed(); break;
+            default: break;
+            }
+            continue;
+        }
+        const auto r = akko::boardReport(report);
         if (!r)
             continue;
         if (r->kind == akko::BoardReport::Kind::Brightness)

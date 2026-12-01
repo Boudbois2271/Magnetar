@@ -6,6 +6,9 @@
 // included, so the visualiser comes back with the app. The board shows Mural frames as sent, so
 // the bars follow its brightness (Lighting): dimmer with it, dark with the lights off. The
 // background has its own brightness, but goes dark with the lights off too.
+// A board without Mural frames but with an on-board music visualiser (the TAC75 HE v1) gets the
+// bars as band levels instead (bandLevels(), Board::streamBands) and draws them itself, in its
+// own rainbow: colour and background don't apply there.
 #pragma once
 
 #include "audio_capture.h"
@@ -103,6 +106,9 @@ private:
     void tick();
     void updateLevels();  // the visualiser's levels into m_levels
     void followBoard();  // the board's brightness into the colours
+    int maxLevel() const;  // the board's brightness scale, at least 1
+    // m_settings as the board shows them (an on-board visualiser has its own colours).
+    VisualiserSettings shownSettings() const;
 
     Backend &m_backend;
     AudioCaptureFactory m_audio;

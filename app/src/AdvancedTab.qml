@@ -21,7 +21,9 @@ ColumnLayout {
 
     KeyNames { id: names }
 
+    // The functions the board has (its model), in this order.
     readonly property var types: ["modTap", "toggle", "release", "multiPoint", "dks", "socd"]
+        .filter(t => backend.features.advancedTypes.indexOf(t) >= 0)
 
     function typeName(t) {
         switch (t) {

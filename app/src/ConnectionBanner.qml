@@ -15,7 +15,8 @@ Rectangle {
     readonly property string message: {
         switch (backend.errorKind) {
         case "":           return qsTr("Connecting to the keyboard…")
-        case "notFound":   return qsTr("Keyboard not found. Is it plugged in?")
+        case "notFound":   return backend.keyboardChoice === "" ? qsTr("Keyboard not found. Is it plugged in?")
+                                  : qsTr("%1 not found. Is it plugged in? Settings → Keyboard to use picks another.").arg(backend.boardName)
         case "permission": return qsTr("No permission to use the keyboard. Install the udev rule from the README.")
         case "busy":       return qsTr("Another program is using the keyboard. Close the vendor web app, or wait a moment.")
         case "noResponse": return qsTr("The keyboard didn't answer.")

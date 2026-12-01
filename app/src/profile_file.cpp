@@ -12,7 +12,16 @@ namespace {
 
 using akko::AdvancedType;
 
-constexpr const char *kLayerKeys[akko::kLayerCount] = {"default", "fn", "fn1"};
+// The keymap's keys: the model's layer names in lower case ("default", "fn", "fn1").
+QString layerKey(const akko::Model &model, int layer)
+{
+    return QString::fromStdString(model.layerNames[std::size_t(layer)]).toLower();
+}
+
+int layers(const akko::Model &model)
+{
+    return std::min(model.layerCount(), akko::kLayerCount);
+}
 
 struct TypeName {
     AdvancedType type;
@@ -130,7 +139,7 @@ void inReadOrder(std::vector<T> &entries, KeyOf keyOf)
                      [&](const T &a, const T &b) { return readPosition(keyOf(a)) < readPosition(keyOf(b)); });
 }
 
-akko::ProfileData readData(const QJsonObject &root)
+akko::ProfileData readData(const QJsonObject &root, const akko::Model &model)
 {
     akko::ProfileData d;
 
@@ -153,9 +162,10 @@ akko::ProfileData readData(const QJsonObject &root)
     d.winKeyLock = boolean(root, "winKeyLock", "settings");
 
     const auto keymap = object(root, "keymap");
-    for (int layer = 0; layer < akko::kLayerCount; ++layer) {
-        const QString where = QStringLiteral("keymap %1").arg(kLayerKeys[layer]);
-        const auto keys = object(keymap, kLayerKeys[layer]);
+    for (int layer = 0; layer < layers(model); ++layer) {
+        const QString key = layerKey(model, layer);
+        const QString where = QStringLiteral("keymap %1").arg(key);
+        const auto keys = object(keymap, key.toLatin1().constData());
         for (auto it = keys.begin(); it != keys.end(); ++it) {
             const auto action = akko::parseAction(it.value().toString().toStdString());
             if (!action)
@@ -230,12 +240,18 @@ akko::ProfileData readData(const QJsonObject &root)
 
 }  // namespace
 
-QByteArray profileFileJson(const akko::ProfileData &d, int profile, std::uint16_t firmware)
+QString profileFileDevice(const akko::Model &model)
+{
+    return QString::asprintf("%04x:%04x", model.vendorId, model.productId);
+}
+
+QByteArray profileFileJson(const akko::ProfileData &d, int profile, std::uint16_t firmware, const akko::Model &model)
 {
     QJsonObject root;
     root["format"] = kProfileFileFormat;
     root["version"] = kProfileFileVersion;
-    root["device"] = kProfileFileDevice;
+    root["device"] = profileFileDevice(model);
+    root["model"] = QString::fromStdString(model.id);
     root["firmware"] = firmware ? QString::fromStdString(akko::formatFirmware(firmware)) : QString();
     root["profile"] = profile + 1;
     root["saved"] = QDateTime::currentDateTime().toString(Qt::ISODate);
@@ -252,11 +268,11 @@ QByteArray profileFileJson(const akko::ProfileData &d, int profile, std::uint16_
     root["winKeyLock"] = d.winKeyLock;
 
     QJsonObject keymap;
-    for (int layer = 0; layer < akko::kLayerCount; ++layer) {
+    for (int layer = 0; layer < layers(model); ++layer) {
         QJsonObject keys;
         for (const auto &[key, action] : d.keymap[layer])
             keys[keyName(key)] = QString::fromStdString(akko::actionHex(action));
-        keymap[kLayerKeys[layer]] = keys;
+        keymap[layerKey(model, layer)] = keys;
     }
     root["keymap"] = keymap;
 
@@ -296,22 +312,26 @@ QByteArray profileFileJson(const akko::ProfileData &d, int profile, std::uint16_
     return QJsonDocument(root).toJson(QJsonDocument::Indented);
 }
 
-ProfileFileRead parseProfileFile(const QByteArray &bytes)
+ProfileFileRead parseProfileFile(const QByteArray &bytes, const akko::Model &model)
 {
     QJsonParseError error;
     const auto doc = QJsonDocument::fromJson(bytes, &error);
     if (!doc.isObject() || doc.object().value("format").toString() != QLatin1String(kProfileFileFormat))
         return {std::nullopt, "notProfile", error.error ? error.errorString() : QString()};
     const auto root = doc.object();
-    if (root.value("device").toString() != QLatin1String(kProfileFileDevice))
-        return {std::nullopt, "otherDevice", root.value("device").toString()};
+    if (root.value("device").toString() != profileFileDevice(model)) {
+        const QString from = root.value("model").toString();
+        const akko::Model *other = akko::findModel(from.toStdString());
+        return {std::nullopt, "otherDevice",
+                other ? QString::fromStdString(other->name) : root.value("device").toString()};
+    }
     const auto version = root.value("version");
     if (!version.isDouble() || version.toDouble() < 1 || version.toDouble() != double(version.toInt()))
         return {std::nullopt, "notProfile", "no format version"};
     if (version.toInt() > kProfileFileVersion)
         return {std::nullopt, "newerVersion", QString::number(version.toInt())};
     try {
-        return {readData(root), {}, {}};
+        return {readData(root, model), {}, {}};
     } catch (const Refused &r) {
         return {std::nullopt, r.refusal, r.detail};
     }

@@ -21,9 +21,10 @@ public:
     // its retry timer alone.
     bool active() const { return m_notifier != nullptr; }
 
-    // The USB vendor and product ids (sysfs text, "38ee" / "0016") are the keyboard's.
+    // The USB vendor and product ids (sysfs text, "38ee" / "0016") are a known keyboard's
+    // (akko::findModel).
     static bool isKeyboard(const char *vendor, const char *product);
-    // A hidraw devpath (".../0003:38EE:0016.0007/hidraw/hidraw2") is one of the keyboard's. Used
+    // A hidraw devpath (".../0003:38EE:0016.0007/hidraw/hidraw2") is a known keyboard's. Used
     // for removals: by then the parent USB device's attributes can't be read any more.
     static bool isKeyboardDevpath(const char *devpath);
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "backend.h"
 
+#include "device.h"
 #include "keymap.h"
 #include "lights.h"
 #include "macro.h"
@@ -22,10 +23,18 @@
 #include <optional>
 #include <utility>
 
-Backend::Backend(SessionFactory sessions, const QString &stateFile, QObject *parent)
+Backend::Backend(SessionFactory sessions, const QString &stateFile, const QString &settingsFile, QObject *parent)
     : QObject(parent),
-      m_stateFile(stateFile.isEmpty() ? akko::defaultStateFile() : stateFile.toStdString())
+      m_stateFile(stateFile.isEmpty() ? akko::defaultStateFile() : stateFile.toStdString()),
+      m_settingsFile(settingsFile),
+      m_findBoards([] { return akko::findBoards(); })
 {
+    if (!m_settingsFile.isEmpty()) {
+        const QString id = QSettings(m_settingsFile, QSettings::IniFormat).value("keyboard/choice").toString();
+        if (akko::findModel(id.toStdString()))
+            m_keyboardChoice = id;
+    }
+    findKeyboards();
     // While the keyboard is unreachable, try again every few seconds, so plugging it in or
     // closing the vendor web app is enough (the interval is set in applyError()).
     connect(&m_retry, &QTimer::timeout, this, &Backend::refresh);
@@ -46,6 +55,7 @@ Backend::Backend(SessionFactory sessions, const QString &stateFile, QObject *par
             const QString message = QString::fromStdString(e);
             QMetaObject::invokeMethod(this, [this, message] { applyError(message); }, Qt::QueuedConnection);
         });
+    m_worker->setWanted(m_keyboardChoice.toStdString());
     refresh();
 }
 
@@ -66,6 +76,147 @@ QString Backend::color() const
 QString Backend::firmware() const
 {
     return m_state.firmware ? QString::fromStdString(akko::formatFirmware(m_state.firmware)) : QString();
+}
+
+// ---- the keyboard's model, and which keyboard -------------------------------
+
+namespace {
+
+const char *const kActionKindNames[] = {"key",    "mouse",   "consumer", "macro",   "system",
+                                        "lighting", "profile", "layer",    "special", "unbound", "unknown"};
+
+const std::pair<akko::AdvancedType, const char *> kAdvancedTypeNames[] = {
+    {akko::AdvancedType::Toggle, "toggle"}, {akko::AdvancedType::ModTap, "modTap"},
+    {akko::AdvancedType::Dks, "dks"},       {akko::AdvancedType::Socd, "socd"},
+    {akko::AdvancedType::MultiPoint, "multiPoint"}, {akko::AdvancedType::Release, "release"},
+};
+
+const std::pair<akko::BaseSetting, const char *> kBaseSettingNames[] = {
+    {akko::BaseSetting::WinKeyLock, "winKeyLock"},
+    {akko::BaseSetting::PollingRate, "pollingRate"},
+    {akko::BaseSetting::ComboOptimization, "comboOptimization"},
+    {akko::BaseSetting::AdaptiveCalibration, "adaptiveCalibration"},
+};
+
+}  // namespace
+
+const akko::Model &Backend::model() const
+{
+    if (m_state.model)
+        return *m_state.model;
+    if (const akko::Model *chosen = akko::findModel(m_keyboardChoice.toStdString()))
+        return *chosen;
+    return akko::models().front();
+}
+
+QString Backend::boardName() const
+{
+    if (m_connected && m_state.model)
+        return QString::fromStdString(m_state.model->name);
+    if (const akko::Model *chosen = akko::findModel(m_keyboardChoice.toStdString()))
+        return QString::fromStdString(chosen->name);
+    return QStringLiteral("Akko TAC75 HE");
+}
+
+int Backend::visualiserEffectKey() const
+{
+    return akko::kEffectKeyCount - 1;
+}
+
+QString Backend::usbId() const
+{
+    return QString::asprintf("%04x:%04x", model().vendorId, model().productId);
+}
+
+QVariantList Backend::effects() const
+{
+    QVariantList list;
+    for (const auto &e : model().effects)
+        list.append(QVariantMap{{"id", e.id}, {"name", QString::fromStdString(e.name)}});
+    return list;
+}
+
+QStringList Backend::layerNames() const
+{
+    QStringList names;
+    for (const auto &n : model().layerNames)
+        names.append(QString::fromStdString(n));
+    return names;
+}
+
+QVariantMap Backend::features() const
+{
+    const akko::Model &m = model();
+    QVariantList advanced, actions, base;
+    for (const auto &[type, name] : kAdvancedTypeNames)
+        if (m.has(type))
+            advanced.append(QString::fromLatin1(name));
+    for (auto kind : m.actionKinds)
+        actions.append(QString::fromLatin1(kActionKindNames[int(kind)]));
+    for (const auto &[setting, name] : kBaseSettingNames)
+        if (m.has(setting))
+            base.append(QString::fromLatin1(name));
+    return {
+        {"profileNames", m.profileNames()},
+        {"travel", m.travel},
+        {"perKeyColors", m.perKeyColors},
+        {"mural", m.mural},
+        {"visualiser", m.mural || m.visualiserBands > 0},
+        {"visualiserBands", m.visualiserBands},
+        {"calibration", m.calibration},
+        {"layerReset", m.layerReset},
+        {"macros", m.macros},
+        {"advancedTypes", advanced},
+        {"actionKinds", actions},
+        {"baseSettings", base},
+    };
+}
+
+void Backend::setKeyboardChoice(const QString &id)
+{
+    if (id == m_keyboardChoice || (!id.isEmpty() && !akko::findModel(id.toStdString())))
+        return;
+    m_keyboardChoice = id;
+    if (!m_settingsFile.isEmpty())
+        QSettings(m_settingsFile, QSettings::IniFormat).setValue("keyboard/choice", id);
+    emit keyboardChoiceChanged();
+    emit modelChanged();  // the name shown without a board follows the choice
+    // The next session opens the chosen board: whatever comes back is read whole.
+    m_worker->setWanted(id.toStdString());
+    refresh();
+}
+
+QVariantList Backend::keyboards() const
+{
+    QVariantList list;
+    for (const auto &m : akko::models()) {
+        const bool plugged = std::any_of(m_plugged.begin(), m_plugged.end(),
+                                         [&](const akko::FoundBoard &b) { return b.model && b.model->id == m.id; });
+        list.append(QVariantMap{{"id", QString::fromStdString(m.id)},
+                                {"name", QString::fromStdString(m.name)},
+                                {"plugged", plugged}});
+    }
+    return list;
+}
+
+void Backend::findKeyboards()
+{
+    std::vector<akko::FoundBoard> found;
+    try {
+        found = m_findBoards();
+    } catch (const std::exception &) {
+        // sysfs unreadable: nothing plugged as far as we can tell
+    }
+    if (found == m_plugged)
+        return;
+    m_plugged = std::move(found);
+    emit keyboardsChanged();
+}
+
+void Backend::setBoardFinder(std::function<std::vector<akko::FoundBoard>()> finder)
+{
+    m_findBoards = std::move(finder);
+    findKeyboards();
 }
 
 void Backend::post(const std::string &key, DeviceWorker::Action action)
@@ -107,9 +258,7 @@ const std::pair<akko::MacroLoop, const char *> kLoopNames[] = {
 
 QVariantMap info(const akko::Action &a)
 {
-    static const char *const kinds[] = {"key",    "mouse",   "consumer", "macro",   "system",
-                                        "lighting", "profile", "layer",    "special", "unbound", "unknown"};
-    QVariantMap m{{"code", code(a)}, {"kind", kinds[int(akko::actionKind(a))]}, {"modifiers", 0}, {"value", 0}};
+    QVariantMap m{{"code", code(a)}, {"kind", kActionKindNames[int(akko::actionKind(a))]}, {"modifiers", 0}, {"value", 0}};
     switch (akko::actionKind(a)) {
     case akko::ActionKind::Key: {
         const auto c = *akko::keyCombo(a);
@@ -146,6 +295,12 @@ QVariantMap info(const akko::Action &a)
     return m;
 }
 
+// The layers the app shows: the model's, as many as the snapshot holds.
+int layerCount(const akko::Model &m)
+{
+    return std::min(m.layerCount(), akko::kLayerCount);
+}
+
 bool knownKey(int key)
 {
     const auto l = akko::layout();
@@ -162,7 +317,7 @@ QVariantMap Backend::actionInfo(const QString &c) const
 
 QVariantMap Backend::factoryAction(int layer, int key) const
 {
-    if (layer < 0 || layer >= akko::kLayerCount || !knownKey(key))
+    if (layer < 0 || layer >= layerCount(model()) || !knownKey(key))
         return {};
     return info(akko::factoryAction(layer, static_cast<std::uint16_t>(key)));
 }
@@ -230,7 +385,7 @@ QString Backend::effectKeyCode(int effect) const
 bool Backend::setKeyAction(int layer, int key, const QString &c)
 {
     const auto a = akko::parseAction(c.toStdString());
-    if (!a || layer < 0 || layer >= akko::kLayerCount || !knownKey(key))
+    if (!a || layer < 0 || layer >= layerCount(model()) || !knownKey(key))
         return false;
     const auto id = static_cast<std::uint16_t>(key);
     const akko::Action action = *a;
@@ -246,7 +401,7 @@ bool Backend::setKeyAction(int layer, int key, const QString &c)
 
 bool Backend::setKeyActions(int layer, const QVariantList &keys, const QString &c)
 {
-    if (!akko::parseAction(c.toStdString()) || layer < 0 || layer >= akko::kLayerCount || keys.isEmpty())
+    if (!akko::parseAction(c.toStdString()) || layer < 0 || layer >= layerCount(model()) || keys.isEmpty())
         return false;
     for (const auto &k : keys)
         if (!knownKey(k.toInt()))
@@ -258,14 +413,14 @@ bool Backend::setKeyActions(int layer, const QVariantList &keys, const QString &
 
 bool Backend::restoreKeyDefault(int layer, int key)
 {
-    if (layer < 0 || layer >= akko::kLayerCount || !knownKey(key))
+    if (layer < 0 || layer >= layerCount(model()) || !knownKey(key))
         return false;
     return setKeyAction(layer, key, code(akko::factoryAction(layer, static_cast<std::uint16_t>(key))));
 }
 
 bool Backend::resetLayer(int layer)
 {
-    if (layer < 0 || layer > 2)
+    if (!model().layerReset || layer < 0 || layer >= layerCount(model()))
         return false;
     post("reset layer " + std::to_string(layer), [layer](akko::Board &kb, Snapshot &s) {
         s.keymap[layer] = kb.resetLayer(layer);
@@ -939,7 +1094,8 @@ QStringList Backend::profileNames() const
 bool Backend::renameProfile(int profile, const QString &name)
 {
     const std::string n = name.toStdString();
-    if (profile < 1 || profile > int(m_state.profileNames.size()) || !akko::profileNameProblem(n, akko::kMaxProfileName).empty())
+    if (!model().profileNames() || profile < 1 || profile > int(m_state.profileNames.size())
+        || !akko::profileNameProblem(n, model().maxProfileName).empty())
         return false;
     post({}, [profile, n](akko::Board &kb, Snapshot &s) {
         const auto back = kb.setProfileName(profile - 1, n);
@@ -951,7 +1107,7 @@ bool Backend::renameProfile(int profile, const QString &name)
 
 void Backend::setEffect(int effect)
 {
-    if (effect < 0 || effect > 0x13)
+    if (!model().effect(effect))
         return;
     post("effect", [effect](akko::Board &kb, Snapshot &) { kb.setEffect(effect); });
 }
@@ -1232,8 +1388,9 @@ void Backend::toggleLights()
 QVariantList Backend::pollingRates() const
 {
     QVariantList rates;
-    for (int code = 0; akko::pollingRateHz(code); ++code)
-        rates.append(akko::pollingRateHz(code));
+    if (model().has(akko::BaseSetting::PollingRate))
+        for (int hz : model().pollingRates)
+            rates.append(hz);
     std::sort(rates.begin(), rates.end(), [](const QVariant &a, const QVariant &b) { return a.toInt() < b.toInt(); });
     return rates;
 }
@@ -1257,7 +1414,7 @@ void Backend::setAdaptiveCalibration(bool on)
 
 bool Backend::setPollingRate(int hz)
 {
-    const int code = akko::pollingRateCode(hz);
+    const int code = model().has(akko::BaseSetting::PollingRate) ? model().pollingRateCode(hz) : -1;
     if (code < 0)
         return false;
     post("pollingRate", [code](akko::Board &kb, Snapshot &s) {
@@ -1293,6 +1450,8 @@ void Backend::applyState(const Snapshot &s)
         return;
     }
     const bool wasRestarting = std::exchange(m_restarting, false);
+    const akko::Model *modelBefore = m_state.model;
+    const bool wasConnected = m_connected;
     m_state = s;
     m_keymap.clear();
     if (s.keymapProfile >= 0)
@@ -1327,26 +1486,32 @@ void Backend::applyState(const Snapshot &s)
     m_ready = true;
     m_retry.stop();
     if (m_reports)
-        m_reports->open();
+        m_reports->open(s.found);
     if (m_effectKeys)
-        m_effectKeys->open();
+        m_effectKeys->open(s.found);
     if (wasRestarting || !m_connected || !m_errorKind.isEmpty()) {
         m_connected = true;
         m_errorKind.clear();
         m_errorDetail.clear();
         emit connectionChanged();
     }
+    if (!wasConnected)
+        findKeyboards();
+    if (modelBefore != m_state.model || !wasConnected)
+        emit modelChanged();
     emit stateChanged();
 }
 
 void Backend::keyboardAdded()
 {
+    findKeyboards();
     if (!m_connected || m_restarting)
         refresh();
 }
 
 void Backend::keyboardRemoved(const QString &node)
 {
+    findKeyboards();
     // While the board restarts (polling rate) it drops off USB on purpose: that has its own wait.
     if (!m_connected || m_restarting || node != QString::fromStdString(m_state.path))
         return;
@@ -1357,7 +1522,8 @@ void Backend::keyboardRemoved(const QString &node)
 void Backend::setEffectKeyListener(EffectKeyListener *listener)
 {
     m_effectKeys = listener;
-    listener->open();
+    if (m_ready)
+        listener->open(m_state.found);
 }
 
 void Backend::setReportListener(ReportListener *listener)
@@ -1369,7 +1535,13 @@ void Backend::setReportListener(ReportListener *listener)
         if (m_connected && !m_restarting)
             refresh();  // a read: fails if it was unplugged, reopens the listener if it's back
     });
-    listener->open();
+    // A change the board reported without its value: read the board once the burst is over.
+    connect(listener, &ReportListener::changed, this, [this] {
+        if (m_ready)
+            m_reportRead.start();
+    });
+    if (m_ready)
+        listener->open(m_state.found);
 }
 
 void Backend::brightnessReported(int value)
@@ -1494,9 +1666,12 @@ void Backend::applyError(const QString &message)
     }
     if (std::exchange(m_restarting, false))
         emit connectionChanged();
-    m_connected = false;
+    const bool wasConnected = std::exchange(m_connected, false);
     m_errorKind = classifyError(message);
     m_errorDetail = message;
+    findKeyboards();
+    if (wasConnected)
+        emit modelChanged();  // the name shown falls back to the choice
     // Unplugged with a udev watch running: the watch says when it's back; retry rarely, in case
     // an event is missed. Busy, permission and other errors get no udev event: retry often.
     m_retry.start(m_hotplugWatched && m_errorKind == "notFound" ? kHotplugFallbackMs : kRetryMs);
@@ -1540,7 +1715,8 @@ bool writeFile(const QString &path, const QByteArray &bytes, QString *error)
 
 // Keeps the profile as it is now in dir; returns the file, empty if it couldn't be written. Only
 // the newest Backend::kAutoBackups files are kept.
-QString writeAutoBackup(const QString &dir, const akko::ProfileData &d, int profile, std::uint16_t firmware)
+QString writeAutoBackup(const QString &dir, const akko::ProfileData &d, int profile, std::uint16_t firmware,
+                        const akko::Model &model)
 {
     if (!QDir().mkpath(dir))
         return {};
@@ -1548,7 +1724,7 @@ QString writeAutoBackup(const QString &dir, const akko::ProfileData &d, int prof
                                                 .arg(profile + 1)
                                                 .arg(QDateTime::currentDateTime().toString("yyyyMMdd-HHmmss-zzz")));
     QString error;
-    if (!writeFile(path, profileFileJson(d, profile, firmware), &error))
+    if (!writeFile(path, profileFileJson(d, profile, firmware, model), &error))
         return {};
     const auto old = QDir(dir).entryInfoList({"profile-*.json"}, QDir::Files, QDir::Time);
     for (qsizetype i = Backend::kAutoBackups; i < old.size(); ++i)
@@ -1607,7 +1783,7 @@ void Backend::saveProfileFile(const QUrl &file)
         const auto d = akko::readProfile(kb, profile);
         storeProfile(s, d, profile);
         QString error;
-        if (writeFile(path, profileFileJson(d, profile, kb.firmwareVersion()), &error)) {
+        if (writeFile(path, profileFileJson(d, profile, kb.firmwareVersion(), kb.model()), &error)) {
             result["ok"] = true;
         } else {
             result["refusal"] = "unwritable";
@@ -1641,7 +1817,8 @@ void Backend::restoreFrom(const QString &path, const QString &action)
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly))
         return refuse("unreadable", f.errorString());
-    const auto read = parseProfileFile(f.readAll());
+    // Checked against the board read last; the worker checks the board it finds again.
+    const auto read = parseProfileFile(f.readAll(), model());
     if (!read.data)
         return refuse(read.refusal, read.detail);
     if (m_profileBackupDir.isEmpty())
@@ -1652,16 +1829,22 @@ void Backend::restoreFrom(const QString &path, const QString &action)
     emit profileFileChanged();
     const akko::ProfileData want = *read.data;
     const QString dir = m_profileBackupDir;
-    post({}, [this, want, dir, result](akko::Board &kb, Snapshot &s) mutable {
+    const akko::Model *fileModel = &model();
+    post({}, [this, want, dir, result, fileModel](akko::Board &kb, Snapshot &s) mutable {
         auto report = [this](const QVariantMap &r) {
             QMetaObject::invokeMethod(this, [this, r] { profileFileDone(r); }, Qt::QueuedConnection);
         };
+        if (&kb.model() != fileModel) {  // another keyboard since the file was read
+            result["refusal"] = "otherDevice";
+            result["detail"] = QString::fromStdString(kb.model().name);
+            return report(result);
+        }
         const int profile = kb.profile();
         const auto now = akko::readProfile(kb, profile);
         storeProfile(s, now, profile);
         std::vector<akko::RestoreStep> steps;
         try {
-            steps = akko::planRestore(want, now);
+            steps = akko::planRestore(want, now, kb.model());
         } catch (const akko::Error &e) {
             result["refusal"] = "badValue";
             result["detail"] = QString::fromStdString(e.what());
@@ -1672,7 +1855,7 @@ void Backend::restoreFrom(const QString &path, const QString &action)
             result["ok"] = true;
             return report(result);
         }
-        const QString backup = writeAutoBackup(dir, now, profile, kb.firmwareVersion());
+        const QString backup = writeAutoBackup(dir, now, profile, kb.firmwareVersion(), kb.model());
         if (backup.isEmpty()) {
             result["refusal"] = "backupFailed";
             result["detail"] = "couldn't write in " + dir;

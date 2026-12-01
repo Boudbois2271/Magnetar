@@ -143,19 +143,48 @@ QtObject {
         [qsTr("Speed cycle"), qsTr("Speed +"), qsTr("Speed −")]
     ]
 
-    // The Lighting page's effects, indexed by effect number (00 … 13, akko-protocol.md), then the
-    // app's Visualiser: also what effect keys (backend.effectKeyCode) switch to.
-    readonly property var effects: [
-        qsTr("Off"), qsTr("Steady"), qsTr("Breathing"), qsTr("Dream rainbow"),
-        qsTr("Instant trigger"), qsTr("Walking in the rain"), qsTr("Rainbow wheel"), qsTr("Ripple"),
-        qsTr("Starry night"), qsTr("Snow trail"), qsTr("Endless flow"), qsTr("Flowing water"),
-        qsTr("Shadow follow"), qsTr("Sine wave"), qsTr("Left-right scan"), qsTr("Spinning windmill"),
-        qsTr("Colorful waterfall"), qsTr("Blossom prosperity"), qsTr("Spinning storm"),
-        qsTr("Custom (per-key colors)"), qsTr("Visualiser")
-    ]
+    // Every board's effect names (Model::effects, backend.effects: English) in the user's language.
+    readonly property var boardEffects: ({
+        // TAC75 HE v2
+        "Off": qsTr("Off"), "Steady": qsTr("Steady"), "Breathing": qsTr("Breathing"),
+        "Dream rainbow": qsTr("Dream rainbow"), "Instant trigger": qsTr("Instant trigger"),
+        "Walking in the rain": qsTr("Walking in the rain"), "Rainbow wheel": qsTr("Rainbow wheel"),
+        "Ripple": qsTr("Ripple"), "Starry night": qsTr("Starry night"), "Snow trail": qsTr("Snow trail"),
+        "Endless flow": qsTr("Endless flow"), "Flowing water": qsTr("Flowing water"),
+        "Shadow follow": qsTr("Shadow follow"), "Sine wave": qsTr("Sine wave"),
+        "Left-right scan": qsTr("Left-right scan"), "Spinning windmill": qsTr("Spinning windmill"),
+        "Colorful waterfall": qsTr("Colorful waterfall"), "Blossom prosperity": qsTr("Blossom prosperity"),
+        "Spinning storm": qsTr("Spinning storm"), "Custom (per-key colors)": qsTr("Custom (per-key colors)"),
+        // TAC75 HE v1
+        "Constant": qsTr("Constant"), "Neon": qsTr("Neon"), "Wave": qsTr("Wave"), "Raindrop": qsTr("Raindrop"),
+        "Snake": qsTr("Snake"), "Reactive": qsTr("Reactive"), "Converge": qsTr("Converge"),
+        "Kaleidoscope": qsTr("Kaleidoscope"), "Line wave": qsTr("Line wave"), "User picture": qsTr("User picture"),
+        "Laser": qsTr("Laser"), "Circle wave": qsTr("Circle wave"), "Rainbow": qsTr("Rainbow"),
+        "Rain down": qsTr("Rain down"), "Meteor": qsTr("Meteor"), "Reactive off": qsTr("Reactive off"),
+        "Music patterns": qsTr("Music patterns"), "Screen sync": qsTr("Screen sync"), "Music bars": qsTr("Music bars"),
+        "Train": qsTr("Train"), "Fireworks": qsTr("Fireworks"), "Per-key animation": qsTr("Per-key animation")
+    })
+    function effectName(name) {
+        return boardEffects[name] ?? name
+    }
+    // The app's visualiser, after the board's effects on the Lighting page.
+    readonly property string visualiser: qsTr("Visualiser")
 
+    // An effect key's effect (backend.effectKeyCode): one of the board's, or the Visualiser.
     function effectKeyName(effect) {
-        return qsTr("Effect: %1").arg(effects[effect])
+        const e = backend.effects.find(x => x.id === effect)
+        return qsTr("Effect: %1").arg(effect === backend.visualiserEffectKey ? visualiser
+                                      : e ? effectName(e.name) : String(effect))
+    }
+
+    // A keymap layer (backend.layerNames, English).
+    function layerName(name) {
+        switch (name) {
+        case "Default": return qsTr("Default layer")
+        case "Fn": return qsTr("Fn layer")
+        case "Fn1": return qsTr("Fn1 layer")
+        }
+        return name
     }
 
     // 07 00 00 0b, the factory Fn+L.

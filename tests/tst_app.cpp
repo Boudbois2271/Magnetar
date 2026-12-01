@@ -41,6 +41,7 @@
 #include <condition_variable>
 #include <mutex>
 #include <set>
+#include <thread>
 
 using namespace akko;
 using namespace akko::test;
@@ -54,6 +55,10 @@ struct FakeBoard {
     std::vector<Bytes> written;       // every report sent, across sessions
     std::string failWith;             // when set, opening a session throws this
     bool gated = false;               // when set, opening a session waits for release()
+    const Model *model = nullptr;     // what the board says it is; nullptr = the v2 (ByTechBoard)
+    std::string path = "/dev/hidraw-test";
+    std::vector<std::string> wanted;  // what each session was asked for (DeviceWorker::setWanted)
+    std::vector<std::array<std::uint8_t, 16>> bands;  // every band frame streamed (streamBands)
     std::condition_variable gate;
     std::atomic<int> sessions{0};
 
@@ -74,32 +79,77 @@ struct FakeBoard {
     }
 };
 
+// The v2 backend over the fake, saying it is another model: a board with that model's limits
+// and features, for what the app shows and refuses (the v1's backend isn't merged here).
+class ModelBoard : public ByTechBoard {
+public:
+    ModelBoard(Transport &t, const Model *model) : ByTechBoard(t), model_(model) {}
+    const Model &model() const override { return model_ ? *model_ : ByTechBoard::model(); }
+
+    std::function<void(const std::array<std::uint8_t, 16> &)> onBands;  // each frame streamBands sends
+    void streamBands(const std::function<bool()> &keepGoing,
+                     const std::function<bool(std::array<std::uint8_t, 16> &)> &nextBands) override
+    {
+        if (!model().visualiserBands)
+            return Board::streamBands(keepGoing, nextBands);
+        std::array<std::uint8_t, 16> b{};
+        while (keepGoing()) {
+            if (nextBands(b) && onBands)
+                onBands(b);
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+    }
+
+private:
+    const Model *model_;
+};
+
 class FakeSession : public Session {
 public:
-    explicit FakeSession(FakeBoard &board) : board_(board)
+    explicit FakeSession(FakeBoard &board) : board_(board), kb_(transport_, board.model)
     {
         transport_.respond = [this](const Bytes &w) {
             std::lock_guard lock(board_.mutex);
             board_.written.push_back(w);
             return board_.keyboard(w);
         };
+        kb_.onBands = [this](const std::array<std::uint8_t, 16> &b) {
+            std::lock_guard lock(board_.mutex);
+            board_.bands.push_back(b);
+        };
     }
     akko::Board &board() override { return kb_; }
-    std::string path() const override { return "/dev/hidraw-test"; }
+    std::string path() const override { return board_.path; }
 
 private:
     FakeBoard &board_;
     FakeTransport transport_;
-    ByTechBoard kb_{transport_};
+
+public:
+    ModelBoard kb_;
 };
 
 SessionFactory fakeSessions(FakeBoard &board)
 {
-    return [&board]() -> std::unique_ptr<Session> {
+    return [&board](const std::string &wanted) -> std::unique_ptr<Session> {
         std::unique_lock lock(board.mutex);
         board.gate.wait(lock, [&] { return !board.gated; });
+        board.wanted.push_back(wanted);
         if (!board.failWith.empty())
             throw Error(board.failWith);
+        ++board.sessions;
+        return std::make_unique<FakeSession>(board);
+    };
+}
+
+// Two keyboards plugged in at once, as akko::chooseBoard picks: the one `wanted` names (a model
+// id), else the first in the registry's order (the v2).
+SessionFactory twoBoards(FakeBoard &v2, FakeBoard &v1)
+{
+    return [&v2, &v1](const std::string &wanted) -> std::unique_ptr<Session> {
+        FakeBoard &board = wanted == kModelTac75heV1 ? v1 : v2;
+        std::lock_guard lock(board.mutex);
+        board.wanted.push_back(wanted);
         ++board.sessions;
         return std::make_unique<FakeSession>(board);
     };
@@ -669,15 +719,17 @@ private slots:
         ByTechBoard kb(t);
         makeDistinctProfile(kb);
         const ProfileData d = readProfile(kb, 0);
-        const QByteArray json = profileFileJson(d, 0, 0x0108);
+        const Model &v2 = *findModel(kModelTac75heV2);
+        const QByteArray json = profileFileJson(d, 0, 0x0108, v2);
         const auto doc = QJsonDocument::fromJson(json).object();
         QCOMPARE(doc.value("format").toString(), QString("magnetar-profile"));
         QCOMPARE(doc.value("version").toInt(), 1);
         QCOMPARE(doc.value("device").toString(), QString("38ee:0016"));
+        QCOMPARE(doc.value("model").toString(), QString("tac75he-v2"));
         QCOMPARE(doc.value("firmware").toString(), QString("v1.08"));
         QCOMPARE(doc.value("keymap").toObject().value("default").toObject().value("62").toString(),
                  QString("00 00 00 0a"));
-        const auto read = parseProfileFile(json);
+        const auto read = parseProfileFile(json, v2);
         QVERIFY2(read.data, qPrintable(read.detail));
         QVERIFY(*read.data == d);
     }
@@ -1652,7 +1704,7 @@ private slots:
 
     void scanCodesGiveHidUsages()
     {
-        Backend b([]() -> std::unique_ptr<Session> { throw Error("keyboard not found"); });
+        Backend b([](const std::string &) -> std::unique_ptr<Session> { throw Error("keyboard not found"); });
         auto usage = [&](int evdev) { return b.usageForScanCode(evdev + 8); };
         QCOMPARE(usage(30), 0x04);   // A
         QCOMPARE(usage(16), 0x14);   // Q
@@ -4014,18 +4066,25 @@ private slots:
     {
         QTest::addColumn<QString>("language");
         QTest::addColumn<QSize>("size");  // empty: the default window
-        QTest::newRow("en") << "en" << QSize();
-        QTest::newRow("fr") << "fr" << QSize();
+        QTest::addColumn<QString>("model");  // the board's model id
+        const QString v2 = "tac75he-v2", v1 = "tac75he-v1";
+        QTest::newRow("en") << "en" << QSize() << v2;
+        QTest::newRow("fr") << "fr" << QSize() << v2;
         // Half of a 1920×1080 desktop, as a tiling window manager makes it.
-        QTest::newRow("en, half width") << "en" << QSize(960, 1030);
-        QTest::newRow("fr, half width") << "fr" << QSize(960, 1030);
+        QTest::newRow("en, half width") << "en" << QSize(960, 1030) << v2;
+        QTest::newRow("fr, half width") << "fr" << QSize(960, 1030) << v2;
         // A third of it: the narrowest a tiling window manager usually makes a window.
-        QTest::newRow("en, third width") << "en" << QSize(640, 1030);
-        QTest::newRow("fr, third width") << "fr" << QSize(640, 1030);
+        QTest::newRow("en, third width") << "en" << QSize(640, 1030) << v2;
+        QTest::newRow("fr, third width") << "fr" << QSize(640, 1030) << v2;
         // A tiled window on a 1440p screen at 125 %: short, and too narrow for the Advanced
         // picker beside its column.
-        QTest::newRow("en, short") << "en" << QSize(1028, 574);
-        QTest::newRow("fr, short") << "fr" << QSize(1028, 574);
+        QTest::newRow("en, short") << "en" << QSize(1028, 574) << v2;
+        QTest::newRow("fr, short") << "fr" << QSize(1028, 574) << v2;
+        // The v1: other effects, four profiles' worth of chips, its own Lighting rows.
+        QTest::newRow("en, v1") << "en" << QSize() << v1;
+        QTest::newRow("fr, v1") << "fr" << QSize() << v1;
+        QTest::newRow("fr, v1, third width") << "fr" << QSize(640, 1030) << v1;
+        QTest::newRow("fr, v1, short") << "fr" << QSize(1028, 574) << v1;
     }
 
     // At the default window size, and at half a 1080p desktop, with 12 px text (Omarchy's small
@@ -4034,7 +4093,13 @@ private slots:
     {
         QFETCH(QString, language);
         QFETCH(QSize, size);
+        QFETCH(QString, model);
         KeysWindow w;
+        {
+            std::lock_guard lock(w.board.mutex);
+            w.board.model = findModel(model.toStdString());
+        }
+        w.backend.reload();
         QFont small("Sans");
         small.setPixelSize(12);
         w.ui.setBase(small, 1);
@@ -4047,7 +4112,7 @@ private slots:
         qGuiApp->installTranslator(&w.translator);
         auto cleanup = qScopeGuard([&] { qGuiApp->removeTranslator(&w.translator); });
         QVERIFY(w.open());
-        QTRY_VERIFY(w.backend.ready() && w.backend.macrosReady() && w.backend.colorsReady());
+        QTRY_VERIFY(w.backend.modelId() == model && w.backend.ready() && w.backend.macrosReady() && w.backend.colorsReady());
         QCOMPARE(w.window->width(), 1234);
         QCOMPARE(w.window->height(), 789);
         if (size.isValid())
@@ -4082,7 +4147,10 @@ private slots:
         // Advanced: each editor; Mod-Tap and Toggle with the action picker open too.
         auto *advanced = w.item("advancedTab");
         w.page->setProperty("tab", 2);
+        const auto types = w.backend.features().value("advancedTypes").toList();
         for (const char *type : {"modTap", "toggle", "release", "multiPoint", "dks", "socd"}) {
+            if (!types.contains(QString(type)))
+                continue;
             call(advanced, "chooseType", QString(type));
             advanced->setProperty("slot", -1);
             check(QString("advanced %1").arg(type), picker);
@@ -4090,6 +4158,8 @@ private slots:
         // Save stays in reach: beside the picker, or back in the column after Back or a pick.
         auto *save = w.item("saveAdvanced");
         for (const auto &[type, slot] : {std::pair{"modTap", 0}, {"toggle", 0}, {"release", 0}, {"multiPoint", 10}, {"dks", 20}}) {
+            if (!types.contains(QString(type)))
+                continue;
             call(advanced, "chooseType", QString(type));
             advanced->setProperty("slot", slot);
             check(QString("advanced %1, picker").arg(type), picker);
@@ -4298,6 +4368,405 @@ private slots:
         ::close(writeEnd);  // like an unplug: the listener lets go until the next read
         writeEnd = -1;
         QTRY_VERIFY(!listener.listening());
+    }
+
+    // ---- several keyboards ------------------------------------------------------
+    // The keyboard choice: kept in the settings file, read at start, and a change reconnects at
+    // once to the chosen model; anything unknown is ignored.
+    void keyboardChoiceIsKeptAndReconnects()
+    {
+        FakeBoard board;
+        QTemporaryDir dir;
+        const QString settings = dir.filePath("settings.ini");
+        {
+            Backend b(fakeSessions(board), dir.filePath("state.json"), settings);
+            QTRY_VERIFY(b.ready());
+            QCOMPARE(b.keyboardChoice(), QString());
+            QCOMPARE(board.wanted.front(), std::string());
+            QSignalSpy changed(&b, &Backend::keyboardChoiceChanged);
+            b.setKeyboardChoice("no-such-board");
+            QCOMPARE(changed.count(), 0);
+            const int sessions = board.sessions;
+            b.setKeyboardChoice(QString::fromStdString(std::string(kModelTac75heV1)));
+            QCOMPARE(changed.count(), 1);
+            QTRY_VERIFY(board.sessions > sessions);  // at once, no retry wait
+            QTRY_COMPARE(board.wanted.back(), std::string(kModelTac75heV1));
+        }
+        QCOMPARE(QSettings(settings, QSettings::IniFormat).value("keyboard/choice").toString(), QString("tac75he-v1"));
+        board.wanted.clear();
+        Backend again(fakeSessions(board), dir.filePath("state.json"), settings);
+        QCOMPARE(again.keyboardChoice(), QString("tac75he-v1"));
+        QTRY_VERIFY(again.ready());
+        QCOMPARE(board.wanted.front(), std::string(kModelTac75heV1));  // from the very first read
+        again.setKeyboardChoice("");
+        QTRY_COMPARE(board.wanted.back(), std::string());
+        QCOMPARE(QSettings(settings, QSettings::IniFormat).value("keyboard/choice").toString(), QString());
+    }
+
+    // Both keyboards plugged in: automatic talks to the first (v2), the choice picks the other,
+    // and everything shown follows that board: its model, limits, and a fresh read.
+    void bothPluggedInTheChoicePicks()
+    {
+        FakeBoard v2, v1;
+        v1.model = findModel(kModelTac75heV1);
+        v1.path = "/dev/hidraw-v1";
+        QTemporaryDir dir;
+        Backend b(twoBoards(v2, v1), dir.filePath("state.json"), dir.filePath("settings.ini"));
+        b.setBoardFinder([] {
+            return std::vector<FoundBoard>{{findModel(kModelTac75heV2), "/dev/hidraw-v2", {}, "usb-1"},
+                                           {findModel(kModelTac75heV1), "/dev/hidraw-v1", {}, "usb-2"}};
+        });
+        QTRY_VERIFY(b.ready());
+        QCOMPARE(b.modelId(), QString("tac75he-v2"));
+        QCOMPARE(b.boardName(), QString("Akko TAC75 HE v2"));
+        QCOMPARE(b.maxBrightness(), 20);
+        QCOMPARE(b.layerNames(), QStringList({"Default", "Fn", "Fn1"}));
+        const auto keyboards = b.keyboards();
+        QCOMPARE(keyboards.size(), 2);
+        for (const auto &k : keyboards)
+            QVERIFY2(k.toMap().value("plugged").toBool(), qPrintable(k.toMap().value("id").toString()));
+        b.changeTravel({QVariant(0x29)}, {{"actuation", 1.0}});
+        QTRY_VERIFY(b.canUndoTravel());
+
+        QSignalSpy model(&b, &Backend::modelChanged);
+        b.setKeyboardChoice("tac75he-v1");
+        QTRY_COMPARE(b.modelId(), QString("tac75he-v1"));
+        QVERIFY(model.count() > 0);
+        QCOMPARE(b.boardName(), QString("Akko TAC75 HE v1"));
+        QCOMPARE(b.devicePath(), QString("/dev/hidraw-v1"));
+        QCOMPARE(b.usbId(), QString("3151:502d"));
+        QVERIFY(!b.canUndoTravel());  // another board: the history went
+        QTRY_VERIFY(b.keymapReady());
+        QCOMPARE(b.keymap().size(), 3);
+        QVERIFY(b.keymap()[2].toMap().isEmpty());  // no Fn1 on the v1: not read
+        b.setKeyboardChoice("");
+        QTRY_COMPARE(b.modelId(), QString("tac75he-v2"));
+    }
+
+    // The model's limits and what it lacks, in the backend: the v1's values, and refusals
+    // without sending anything.
+    void limitsFollowTheModel()
+    {
+        FakeBoard board;
+        board.model = findModel(kModelTac75heV1);
+        QTemporaryDir dir;
+        Backend b(fakeSessions(board), dir.filePath("state.json"));
+        QTRY_VERIFY(b.ready());
+        QCOMPARE(b.maxBrightness(), 4);
+        QCOMPARE(b.maxSpeed(), 4);
+        QCOMPARE(b.maxProfileName(), 0);
+        QCOMPARE(b.customEffect(), 13);
+        QCOMPARE(b.effects().size(), 26);
+        QCOMPARE(b.effects()[1].toMap().value("name").toString(), QString("Constant"));
+        QCOMPARE(b.pollingRates(), QVariantList({125, 250, 500, 1000, 2000, 4000, 8000}));
+        QCOMPARE(b.layerNames(), QStringList({"Default", "Fn"}));
+        const auto f = b.features();
+        QVERIFY(!f.value("profileNames").toBool());
+        QVERIFY(!f.value("mural").toBool());
+        QVERIFY(f.value("visualiser").toBool());
+        QCOMPARE(f.value("visualiserBands").toInt(), 16);
+        QVERIFY(!f.value("layerReset").toBool());
+        QCOMPARE(f.value("advancedTypes").toList(), QVariantList({"toggle", "modTap", "dks", "socd"}));
+        QCOMPARE(f.value("actionKinds").toList(), QVariantList({"key", "mouse", "consumer", "macro"}));
+        QCOMPARE(f.value("baseSettings").toList(), QVariantList({"pollingRate"}));
+        const auto sent = [&] { std::lock_guard lock(board.mutex); return board.written.size(); }();
+        QVERIFY(!b.renameProfile(1, "Work"));
+        QVERIFY(!b.resetLayer(0));
+        QVERIFY(!b.setKeyAction(2, 0x29, "00 00 00 04"));  // no Fn1 layer
+        QVERIFY(!b.setPollingRate(333));
+        b.setEffect(26);  // no such effect
+        QTest::qWait(100);
+        std::lock_guard lock(board.mutex);
+        QCOMPARE(board.written.size(), sent);
+    }
+
+    // Profile files: they name their model, and a file for another keyboard is refused before
+    // anything is read or sent. A v1 file holds its two layers.
+    void profileFilesKnowTheirKeyboard()
+    {
+        FakeKeyboard board;
+        FakeTransport t;
+        t.respond = std::ref(board);
+        const Model &v1 = *findModel(kModelTac75heV1), &v2 = *findModel(kModelTac75heV2);
+        ByTechBoard kb(t);
+        const ProfileData d = readProfile(kb, 0);
+        const auto refused = parseProfileFile(profileFileJson(d, 0, 0x0108, v2), v1);
+        QVERIFY(!refused.data);
+        QCOMPARE(refused.refusal, QString("otherDevice"));
+        QCOMPARE(refused.detail, QString("Akko TAC75 HE v2"));
+        // A file from before the model field: still the v2's.
+        auto root = QJsonDocument::fromJson(profileFileJson(d, 0, 0x0108, v2)).object();
+        root.remove("model");
+        QVERIFY(parseProfileFile(QJsonDocument(root).toJson(), v2).data);
+
+        ModelBoard one(t, &v1);
+        ProfileData d1 = readProfile(one, 0);
+        QVERIFY(!d1.name);
+        QVERIFY(d1.keymap[2].empty());
+        const auto json = profileFileJson(d1, 0, 0x0502, v1);
+        const auto doc = QJsonDocument::fromJson(json).object();
+        QCOMPARE(doc.value("device").toString(), QString("3151:502d"));
+        QCOMPARE(doc.value("model").toString(), QString("tac75he-v1"));
+        QCOMPARE(doc.value("keymap").toObject().keys(), QStringList({"default", "fn"}));
+        const auto read = parseProfileFile(json, v1);
+        QVERIFY2(read.data, qPrintable(read.detail));
+        QVERIFY(*read.data == d1);
+        QVERIFY(planRestore(d1, d1, v1).empty());
+        ProfileData bright = d1;
+        bright.lighting[Lighting::Brightness] = 5;  // the v1 stops at 4
+        QVERIFY_THROWS_EXCEPTION(Error, planRestore(bright, d1, v1));
+    }
+
+    // The visualiser on a board that draws its own bars: band levels (0-6) are streamed, not
+    // Mural frames; its colour and background aren't offered.
+    void visualiserStreamsBandsToTheV1()
+    {
+        FakeBoard board;
+        board.model = findModel(kModelTac75heV1);
+        FakeAudio audio;
+        QTemporaryDir dir;
+        Backend b(fakeSessions(board), dir.filePath("state.json"));
+        QTRY_VERIFY(b.ready());
+        MuralController m(b, dir.filePath("settings.ini"), audio.factory());
+        m.setOn(true);
+        audio.status(true);
+        audio.play(sineWave(100, 0.3));
+        QTRY_VERIFY(!board.bands.empty());
+        QTRY_VERIFY([&] {
+            std::lock_guard lock(board.mutex);
+            return std::any_of(board.bands.begin(), board.bands.end(),
+                               [](const auto &f) { return std::any_of(f.begin(), f.end(), [](auto v) { return v > 0; }); });
+        }());
+        {
+            std::lock_guard lock(board.mutex);
+            for (const auto &f : board.bands)
+                for (auto v : f)
+                    QVERIFY(v <= 6);
+            QVERIFY(board.keyboard.mural.empty());  // no Mural frames
+        }
+        QCOMPARE(bandLevels(std::vector<double>(16, 1.0))[0], std::uint8_t(6));
+        QCOMPARE(bandLevels(std::vector<double>(16, 0.49))[3], std::uint8_t(3));
+        m.setOn(false);
+    }
+
+    // The v1 reports changes made on the board as report 05 events, and its effect keys as
+    // consumer report 03.
+    void v1ReportsAreHeard()
+    {
+        const Model *v1 = findModel(kModelTac75heV1);
+        const FoundBoard found{v1, "/dev/hidraw2", "/dev/hidraw1", "usb-1"};
+        int writeEnd = -1;
+        auto cleanup = qScopeGuard([&] { if (writeEnd >= 0) ::close(writeEnd); });
+        auto pipeOpener = [&] {
+            int fds[2];
+            if (::pipe2(fds, O_NONBLOCK | O_CLOEXEC) != 0)
+                return -1;
+            writeEnd = fds[1];
+            return fds[0];
+        };
+        auto send = [&](std::initializer_list<std::uint8_t> bytes, std::size_t size) {
+            std::vector<std::uint8_t> r(bytes);
+            r.resize(size);
+            QCOMPARE(::write(writeEnd, r.data(), r.size()), ssize_t(r.size()));
+        };
+        {
+            ReportListener listener;
+            listener.setOpener(pipeOpener);
+            QSignalSpy reported(&listener, &ReportListener::boardReported);
+            QSignalSpy brightness(&listener, &ReportListener::brightnessReported);
+            QSignalSpy changed(&listener, &ReportListener::changed);
+            listener.open(found);
+            QVERIFY(listener.listening());
+            send({0x05, 0x04, 0x07}, 64);  // effect 7
+            QTRY_COMPARE(reported.count(), 1);
+            QCOMPARE(reported[0][0].value<BoardReport>().kind, BoardReport::Kind::Effect);
+            QCOMPARE(reported[0][0].value<BoardReport>().value, std::uint8_t(7));
+            send({0x05, 0x06, 0x03}, 64);  // brightness 3
+            QTRY_COMPARE(brightness.count(), 1);
+            QCOMPARE(brightness[0][0].toInt(), 3);
+            send({0x05, 0x07, 0x02}, 64);  // colour: read again
+            QTRY_COMPARE(changed.count(), 1);
+            send({0x01, 0x00, 0x04}, 64);  // a keystroke on the same node: ignored
+            send({0x05, 0x01, 0x02}, 64);  // profile 2
+            QTRY_COMPARE(reported.count(), 2);
+            QCOMPARE(reported[1][0].value<BoardReport>().kind, BoardReport::Kind::Profile);
+        }
+        {
+            EffectKeyListener listener;
+            listener.setOpener(pipeOpener);
+            QSignalSpy pressed(&listener, &EffectKeyListener::effectKeyPressed);
+            listener.open(found);
+            send({0x04, 0x09, 0x00}, 64);  // the v2's report ID: not the v1's
+            send({0x03, 0x09, 0x00}, 64);  // effect key 2
+            QTRY_COMPARE(pressed.count(), 1);
+            QCOMPARE(pressed[0][0].toInt(), 2);
+        }
+        QVERIFY(HotplugWatch::isKeyboard("3151", "502d"));
+        QVERIFY(!HotplugWatch::isKeyboard("3151", "502a"));  // its bootloader
+        QVERIFY(HotplugWatch::isKeyboardDevpath("/devices/pci0000:00/usb1/1-2/1-2:1.2/0003:3151:502D.0004/hidraw/hidraw2"));
+    }
+
+    // The sidebar names the board talked to, else the chosen model, else the product.
+    void sidebarNamesTheBoard()
+    {
+        KeysWindow w;
+        QVERIFY(w.open());
+        auto *name = w.item("boardName");
+        QTRY_COMPARE(name->property("text").toString(), QString("Akko TAC75 HE v2"));
+        {
+            std::lock_guard lock(w.board.mutex);
+            w.board.model = findModel(kModelTac75heV1);
+        }
+        w.backend.reload();
+        QTRY_COMPARE(name->property("text").toString(), QString("Akko TAC75 HE v1"));
+        {
+            std::lock_guard lock(w.board.mutex);
+            w.board.failWith = "keyboard not found (is it plugged in?)";
+        }
+        w.backend.refresh();
+        QTRY_VERIFY(!w.backend.connected());
+        QCOMPARE(name->property("text").toString(), QString("Akko TAC75 HE"));
+        w.backend.setKeyboardChoice("tac75he-v2");
+        QCOMPARE(name->property("text").toString(), QString("Akko TAC75 HE v2"));
+        // The choice stays in reach without a keyboard: Settings shows it, and About.
+        w.show("settingsPage");
+        QTRY_VERIFY(w.item("keyboardChoiceBox")->isVisible());
+        QVERIFY(w.item("aboutSection")->isVisible());
+        QVERIFY(!w.item("winKeyLock")->isVisible() || w.backend.ready());
+        QVERIFY2(w.warnings.isEmpty(), qPrintable(w.warningText()));
+    }
+
+    // What a board lacks isn't shown: the v1 (no profile names, Win lock, layer reset or Fn1;
+    // its own effects and ranges), then a model with even less.
+    void pagesHideWhatTheModelLacks()
+    {
+        KeysWindow w;
+        QVERIFY(w.open());
+        QTRY_VERIFY(w.backend.ready());
+        for (const char *name : {"renameProfile", "profilePicker", "layerSwitch", "resetLayer", "keysTab_1", "keysTab_2",
+                                 "effectBox", "speedSlider", "lightingAllKeys", "colorPicker", "rainbowSwitch",
+                                 "backgroundRow", "sourceBox", "settingsColumns", "winKeyLock", "comboOptimization",
+                                 "calibrationSection", "connectionSection", "modelLabel", "profileBackupContents",
+                                 "undoColors"})
+            QVERIFY2(w.item(name), name);
+        QVERIFY(w.item("renameProfile")->isVisible());
+        {
+            std::lock_guard lock(w.board.mutex);
+            w.board.model = findModel(kModelTac75heV1);
+        }
+        w.backend.reload();
+        QTRY_COMPARE(w.backend.modelId(), QString("tac75he-v1"));
+        QTRY_VERIFY(w.backend.keymapReady());
+        QVERIFY(!w.item("renameProfile")->isVisible());
+        QCOMPARE(w.item("profilePicker")->property("model").toList().size(), 3);  // the fake says 3
+        QCOMPARE(w.item("layerSwitch")->property("model").toList().size(), 2);
+        QVERIFY(!w.item("resetLayer")->isVisible());
+        QVERIFY(w.item("keysTab_1")->isVisible());
+
+        w.show("lightingPage");
+        auto *effects = w.item("effectBox");
+        QCOMPARE(effects->property("count").toInt(), 26 + 1);  // and the Visualiser
+        QCOMPARE(w.item("speedSlider")->property("to").toInt(), 4);
+        QVERIFY(w.item("lightingAllKeys")->isVisible());
+        w.mural.setOn(true);
+        QTRY_VERIFY(!w.item("colorPicker")->isVisible());  // the board's own rainbow bars
+        QVERIFY(!w.item("rainbowSwitch")->isVisible());
+        QVERIFY(!w.item("backgroundRow")->isVisible());
+        QVERIFY(w.item("sourceBox")->isVisible());
+        w.mural.setOn(false);
+        QTRY_VERIFY(w.item("colorPicker")->isVisible());
+
+        w.show("settingsPage");
+        QTRY_VERIFY(w.item("settingsColumns")->isVisible());
+        QVERIFY(!w.item("winKeyLock")->isVisible());
+        QVERIFY(!w.item("comboOptimization")->isVisible());
+        QVERIFY(w.item("calibrationSection")->isVisible());
+        QVERIFY(w.item("connectionSection")->isVisible());
+        QCOMPARE(w.item("modelLabel")->property("text").toString(), QString("Akko TAC75 HE v1 (3151:502d)"));
+        QVERIFY(!w.item("profileBackupContents")->property("text").toString().contains("Win"));
+
+        // A board with even less.
+        static Model less = *findModel(kModelTac75heV1);
+        less.id = "test-less";
+        less.name = "Test board";
+        less.perKeyColors = false;
+        less.macros = false;
+        less.advancedTypes.clear();
+        less.travel = false;
+        less.calibration = false;
+        less.visualiserBands = 0;
+        less.baseSettings.clear();
+        {
+            std::lock_guard lock(w.board.mutex);
+            w.board.model = &less;
+        }
+        w.backend.reload();
+        QTRY_COMPARE(w.backend.modelId(), QString("test-less"));
+        QVERIFY(!w.item("calibrationSection")->isVisible());
+        QVERIFY(!w.item("connectionSection")->isVisible());
+        QVERIFY(!findItem(w.window->contentItem(), "nav_2")->isVisible());  // Macros
+        w.show("keysPage");
+        QTRY_VERIFY(w.page->isVisible());
+        QVERIFY(!w.item("keysTab_1")->isVisible());
+        QVERIFY(!w.item("keysTab_2")->isVisible());
+        w.show("lightingPage");
+        QVERIFY(!w.item("lightingAllKeys")->isVisible());
+        QVERIFY(!w.item("undoColors")->isVisible());
+        QCOMPARE(w.item("effectBox")->property("count").toInt(), 26);  // no Visualiser
+        QVERIFY2(w.warnings.isEmpty(), qPrintable(w.warningText()));
+    }
+
+    // Offscreen screenshots of Settings (and the sidebar) for each model, English and French,
+    // dark and light Omarchy themes: only when MAGNETAR_SCREENSHOTS names a folder.
+    void screenshots()
+    {
+        const QString out = qEnvironmentVariable("MAGNETAR_SCREENSHOTS");
+        if (out.isEmpty())
+            QSKIP("MAGNETAR_SCREENSHOTS not set");
+        QVERIFY(QDir().mkpath(out));
+        const std::pair<const char *, const char *> themes[] = {
+            {"dark", "/usr/share/omarchy/themes/tokyo-night/colors.toml"},
+            {"light", "/usr/share/omarchy/themes/catppuccin-latte/colors.toml"}};
+        for (const char *language : {"en", "fr"})
+            for (const auto &[themeName, colors] : themes)
+                for (const auto model : {kModelTac75heV2, kModelTac75heV1}) {
+                    KeysWindow w;
+                    QTemporaryDir themeDir;
+                    QVERIFY(QDir().mkpath(themeDir.filePath("theme")));
+                    QVERIFY(QFile::copy(colors, themeDir.filePath("theme/colors.toml")));
+                    Theme theme(themeDir.path(), nullptr, "/nonexistent-hyprctl");
+                    {
+                        QFile file(w.dir.filePath("language"));
+                        QVERIFY(file.open(QIODevice::WriteOnly));
+                        file.write(language);
+                    }
+                    QTRY_COMPARE(w.translator.language(), QString(language));
+                    qGuiApp->installTranslator(&w.translator);
+                    auto cleanup = qScopeGuard([&] { qGuiApp->removeTranslator(&w.translator); });
+                    w.backend.setBoardFinder([] {
+                        return std::vector<FoundBoard>{{findModel(kModelTac75heV1), "/dev/hidraw2", {}, "usb-1"}};
+                    });
+                    {
+                        std::lock_guard lock(w.board.mutex);
+                        w.board.model = findModel(model);
+                    }
+                    w.backend.reload();
+                    QVERIFY(w.open());
+                    w.engine.rootContext()->setContextProperty("theme", &theme);
+                    QTRY_COMPARE(w.backend.modelId(), QString::fromStdString(std::string(model)));
+                    QTRY_VERIFY(w.backend.macrosReady());
+                    w.show("settingsPage");
+                    QTest::qWait(300);
+                    const QString name = QString("%1/settings-%2-%3-%4.png").arg(out, QString::fromStdString(std::string(model)), language, themeName);
+                    QVERIFY(w.window->grabWindow().save(name));
+                    // The chooser open, once per language and theme.
+                    if (model == kModelTac75heV1) {
+                        auto *box = w.item("keyboardChoiceBox");
+                        QMetaObject::invokeMethod(box->property("popup").value<QObject *>(), "open");
+                        QTest::qWait(400);
+                        QVERIFY(w.window->grabWindow().save(QString("%1/chooser-%2-%3.png").arg(out, language, themeName)));
+                    }
+                }
     }
 };
 

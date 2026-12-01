@@ -46,9 +46,9 @@ MuralController::MuralController(Backend &backend, const QString &settingsFile, 
     const QColor back(m_file.value("backgroundColor", "#ffffff").toString());
     if (back.isValid())
         m_settings.backgroundColor = {std::uint8_t(back.red()), std::uint8_t(back.green()), std::uint8_t(back.blue())};
-    m_backgroundBrightness = std::clamp(m_file.value("backgroundBrightness", 10).toInt(), 0, akko::kMaxBrightness);
-    m_settings.backgroundLevel = double(m_backgroundBrightness) / akko::kMaxBrightness;
-    m_shared->visualiser.setSettings(m_settings);
+    m_backgroundBrightness = std::clamp(m_file.value("backgroundBrightness", 10).toInt(), 0, maxLevel());
+    m_settings.backgroundLevel = double(m_backgroundBrightness) / maxLevel();
+    m_shared->visualiser.setSettings(shownSettings());
     m_curve = m_file.value("curve", true).toBool();
     m_target.kind = m_file.value("source", "device").toString() == "app" ? AudioTarget::App : AudioTarget::Device;
     m_device = {m_file.value("device").toString().toStdString(), m_file.value("deviceLabel").toString().toStdString(),
@@ -58,6 +58,20 @@ MuralController::MuralController(Backend &backend, const QString &settingsFile, 
     m_on = m_file.value("on", false).toBool();
 
     connect(&m_backend, &Backend::stateChanged, this, &MuralController::followBoard);
+    // Another keyboard: the background's level on its brightness scale.
+    connect(&m_backend, &Backend::modelChanged, this, [this] {
+        const int level = std::min(m_backgroundBrightness, maxLevel());
+        if (level != m_backgroundBrightness || double(level) / maxLevel() != m_settings.backgroundLevel) {
+            m_backgroundBrightness = level;
+            m_settings.backgroundLevel = double(level) / maxLevel();
+            emit settingsChanged();
+        }
+        // The page's preview follows the board: its own rainbow bars for an on-board visualiser.
+        std::lock_guard lock(m_shared->mutex);
+        m_shared->visualiser.setSettings(shownSettings());
+        m_shared->colors = m_shared->visualiser.colors();
+        ++m_shared->sequence;
+    });
     followBoard();
     m_tick.setInterval(kTickMs);
     connect(&m_tick, &QTimer::timeout, this, &MuralController::tick);
@@ -209,13 +223,29 @@ void MuralController::setBackgroundColor(const QString &color)
     changed();
 }
 
+VisualiserSettings MuralController::shownSettings() const
+{
+    VisualiserSettings shown = m_settings;
+    const akko::Model &m = m_backend.model();
+    if (!m.mural && m.visualiserBands > 0) {
+        shown.rainbow = true;  // the board draws its bars in its rainbow, on black
+        shown.background = false;
+    }
+    return shown;
+}
+
+int MuralController::maxLevel() const
+{
+    return std::max(1, m_backend.maxBrightness());
+}
+
 void MuralController::setBackgroundBrightness(int level)
 {
-    level = std::clamp(level, 0, akko::kMaxBrightness);
+    level = std::clamp(level, 0, maxLevel());
     if (level == m_backgroundBrightness)
         return;
     m_backgroundBrightness = level;
-    m_settings.backgroundLevel = double(level) / akko::kMaxBrightness;
+    m_settings.backgroundLevel = double(level) / maxLevel();
     changed();
 }
 
@@ -228,7 +258,7 @@ void MuralController::changed()
     m_file.setValue("backgroundBrightness", m_backgroundBrightness);
     {
         std::lock_guard lock(m_shared->mutex);
-        m_shared->visualiser.setSettings(m_settings);
+        m_shared->visualiser.setSettings(shownSettings());
         m_shared->colors = m_shared->visualiser.colors();
         ++m_shared->sequence;
     }
@@ -280,11 +310,19 @@ void MuralController::apply()
     }
     startCapture();
     const auto shared = m_shared;
-    m_backend.setMural([shared, last = 0u](std::vector<akko::KeyColor> &colors) mutable {
-        std::lock_guard lock(shared->mutex);
-        colors = shared->colors;
-        return std::exchange(last, shared->sequence) != shared->sequence;
-    });
+    // The worker streams what the board takes: these colours (Mural), or the bars as band
+    // levels for an on-board visualiser, which draws them itself.
+    m_backend.setMural(
+        [shared, last = 0u](std::vector<akko::KeyColor> &colors) mutable {
+            std::lock_guard lock(shared->mutex);
+            colors = shared->colors;
+            return std::exchange(last, shared->sequence) != shared->sequence;
+        },
+        [shared, last = 0u](std::array<std::uint8_t, 16> &bands) mutable {
+            std::lock_guard lock(shared->mutex);
+            bands = bandLevels(shared->visualiser.levels());
+            return std::exchange(last, shared->sequence) != shared->sequence;
+        });
     m_tick.start();
     tick();
 }

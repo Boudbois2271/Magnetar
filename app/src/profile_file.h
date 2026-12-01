@@ -2,6 +2,7 @@
 // Profile backup files: one profile (akko::ProfileData) as JSON. Format in docs/profile-file.md.
 #pragma once
 
+#include "models.h"
 #include "profile.h"
 
 #include <QByteArray>
@@ -11,11 +12,15 @@
 
 constexpr int kProfileFileVersion = 1;
 inline constexpr char kProfileFileFormat[] = "magnetar-profile";
-inline constexpr char kProfileFileDevice[] = "38ee:0016";
+
+// The file's "device": the model's USB ID ("38ee:0016"), what a restore checks. Its "model" (the
+// model id) is for the reader; files from before it are the TAC75 HE v2's.
+QString profileFileDevice(const akko::Model &model);
 
 // `profile` (0-based) and `firmware` are recorded for the reader only; a file restores to any
-// profile.
-QByteArray profileFileJson(const akko::ProfileData &data, int profile, std::uint16_t firmware);
+// profile. The keymap holds the model's layers.
+QByteArray profileFileJson(const akko::ProfileData &data, int profile, std::uint16_t firmware,
+                           const akko::Model &model);
 
 struct ProfileFileRead {
     std::optional<akko::ProfileData> data;
@@ -24,4 +29,5 @@ struct ProfileFileRead {
     QString refusal;
     QString detail;
 };
-ProfileFileRead parseProfileFile(const QByteArray &bytes);
+// Reads a file for `model`'s keyboard: a file from another one is refused ("otherDevice").
+ProfileFileRead parseProfileFile(const QByteArray &bytes, const akko::Model &model);
