@@ -458,6 +458,16 @@ Written from monsgeek-akko-linux's docs and code plus our read-only dump (`akko-
 `RongYuanBoard` uses it; nothing has been sent to the board: every write is DOCUMENTED at best.
 Every v1 write needs my yes before its first send (list in `akko-protocol-3151.md`, "What the
 backend sends").
+- **v1 is slow in the app (board result, not fixed yet).** A profile switch blinks on the board at
+  once but the app shows it ~3 s later; connecting reads for 10+ s (v2: near instant). Cause: every
+  request is serial (SET_FEATURE, sleep 20 ms, GET_FEATURE, again while the answer is stale), and a
+  profile switch re-reads the whole profile (layers, travel pages, colours, DKS rows, macros), so
+  ~100 round trips; connect does it for 4 profiles. The 20 ms / 250 ms waits are guesses, never
+  measured. To try: time real round trips, poll faster with a shorter first wait, show the cached
+  profile at once and check it in the background, skip the 250 ms after `04`.
+- v1 macros (board results): an empty macro can't be saved; the list shows action counts, no names;
+  Save pressed again before the app greys it out saves twice; saving and deleting take very long;
+  once, deleting a macro brought the "keyboard state differs from last known" dialog.
 - Transport timing (20 ms read delay, 5 reads, 3 resends, 30 / 250 ms after writes) is unmeasured.
   A paged read that keeps returning the previous answer is taken as a repeated page after 3 reads:
   a board that silently ignores a paged GET would be read as the page before.
