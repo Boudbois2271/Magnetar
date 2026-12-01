@@ -24,7 +24,7 @@ namespace akko::cli {
 namespace {
 
 const char *const kUsage =
-    "usage: akkoctl [-h] [--keyboard KEYBOARD]\n"
+    "usage: magctl [-h] [--keyboard KEYBOARD]\n"
     "               {status,profile,brightness,color,on,off,toggle,keymap,key,settings,boards} ...\n";
 
 // Every model's brightness range, "0-20 on v2, 0-4 on v1".
@@ -48,7 +48,7 @@ std::string help()
     "  --keyboard KEYBOARD\n"
     "                the keyboard to use when several are plugged in: v1, v2, a model ID\n"
     "                (tac75he-v1, tac75he-v2) or a board's identity from 'boards';\n"
-    "                default $AKKOCTL_KEYBOARD, else the first one found\n"
+    "                default $MAGCTL_KEYBOARD, else the first one found\n"
     "\n"
     "commands:\n"
     "  status        print state as JSON (default)\n"
@@ -78,7 +78,7 @@ Parsed parseCommand(const std::vector<std::string> &args);
 
 Parsed usageError(const std::string &what)
 {
-    return {std::nullopt, std::string(kUsage) + "akkoctl: error: " + what + "\n", 2};
+    return {std::nullopt, std::string(kUsage) + "magctl: error: " + what + "\n", 2};
 }
 
 // Python's int(): surrounding whitespace, an optional sign, digits. Huge values saturate,
@@ -549,7 +549,7 @@ std::string defaultStateFile()
 
 std::string logFileFor(const std::string &stateFile)
 {
-    return (fs::path(stateFile).parent_path() / "akkoctl.log").string();
+    return (fs::path(stateFile).parent_path() / "magctl.log").string();
 }
 
 std::string execute(Board &kb, const Command &cmd, const std::string &stateFile)

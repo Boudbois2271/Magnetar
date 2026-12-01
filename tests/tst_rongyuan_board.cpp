@@ -535,7 +535,7 @@ private slots:
                 QCOMPARE(v2.factoryAction(l, key), factoryAction(l, key));
     }
 
-    // akkoctl on the v1: factory values and 'factory' writes come from the v1's tables.
+    // magctl on the v1: factory values and 'factory' writes come from the v1's tables.
     void cliFactoryOnV1()
     {
         Rig r;

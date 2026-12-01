@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// akkoctl: profile and lighting control for the Akko TAC75 HE, printing the state as JSON.
+// magctl: profile and lighting control for the Akko TAC75 HE, printing the state as JSON.
 #include "cli.h"
 #include "device.h"
 
@@ -25,7 +25,7 @@ int main(int argc, char **argv)
     int code = 0;
     cli::Command cmd = *parsed.command;
     if (cmd.keyboard.empty())
-        if (const char *env = std::getenv("AKKOCTL_KEYBOARD"))
+        if (const char *env = std::getenv("MAGCTL_KEYBOARD"))
             cmd.keyboard = cli::keyboardName(env);
     try {
         const std::vector<FoundBoard> boards = findBoards();

@@ -2,7 +2,7 @@
 // Runs keyboard work off the UI thread. Each batch of queued actions opens one session (the
 // shared lock plus the device), runs the actions in order, reads the keyboard's state back and
 // closes the session again. So the lock is only held for a moment, and the bar widget and
-// akkoctl keep working while the app is open.
+// magctl keep working while the app is open.
 // With a Mural source set, the worker streams it (08 04) whenever nothing is queued, in slices of
 // about a second, letting go of the lock between slices and as soon as an action is queued. A
 // board without Mural frames but with an on-board music visualiser (Model::visualiserBands) gets
@@ -157,7 +157,7 @@ public:
     // its own effect meanwhile, and queued actions report errors as usual.
     void setMural(MuralSource source, BandSource bands = {});
     static constexpr std::chrono::milliseconds kMuralSlice{1000};  // session length
-    static constexpr std::chrono::milliseconds kMuralGap{60};      // > akkoctl's 20 ms lock poll
+    static constexpr std::chrono::milliseconds kMuralGap{60};      // > magctl's 20 ms lock poll
     static constexpr std::chrono::milliseconds kMuralRetry{1000};  // after a failed slice
 
 private:

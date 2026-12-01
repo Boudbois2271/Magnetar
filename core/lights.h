@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Lighting actions shared by the CLI and the app, including the remembered brightness that
 // lets "lights on" come back to where "lights off" left it. The value lives in
-// ~/.local/state/akkoctl/state.json, so both tools (and the bar widget) agree on it.
+// ~/.local/state/magctl/state.json, so both tools (and the bar widget) agree on it.
 #pragma once
 
 #include "board.h"
@@ -14,7 +14,7 @@
 
 namespace akko {
 
-// ~/.local/state/akkoctl/state.json, or under $XDG_STATE_HOME.
+// ~/.local/state/magctl/state.json, or under $XDG_STATE_HOME.
 std::string defaultStateFile();
 
 // The remembered brightness, or fallback when there is none.

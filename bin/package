@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Build Magnetar as an Arch package (app, akkoctl, udev rule, bar widget) and install it, so it
+# Build Magnetar as an Arch package (app, magctl, udev rule, bar widget) and install it, so it
 # shows in the app launcher. pacman asks for your password: run this in your own terminal.
 # Omarchy loads plugins from ~/.config/omarchy/plugins only, which a package can't write to, so
 # the widget is linked there to the packaged copy (updates follow the package). A real directory

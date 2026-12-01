@@ -206,7 +206,7 @@ std::string defaultStateFile()
         }
         base = std::string(home) + "/.local/state";
     }
-    return base + "/akkoctl/state.json";
+    return base + "/magctl/state.json";
 }
 
 int lastBrightnessOr(const std::string &stateFile, int fallback)

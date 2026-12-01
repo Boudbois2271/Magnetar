@@ -6,8 +6,8 @@ import qs.Commons
 import qs.Ui
 
 // Akko TAC75 HE: onboard profile picker, lighting on/off, brightness and
-// colour. All device I/O goes through akkoctl (~/.local/bin/akkoctl from bin/install if
-// present, else the packaged /usr/bin/akkoctl), which prints the keyboard state as JSON after
+// colour. All device I/O goes through magctl (~/.local/bin/magctl from bin/install if
+// present, else the packaged /usr/bin/magctl), which prints the keyboard state as JSON after
 // every command.
 Panel {
   id: root
@@ -23,8 +23,8 @@ Panel {
   readonly property bool lightsOn: connected && kb.on === true
   readonly property int profileCount: connected ? (kb.profileCount || 3) : 0
   readonly property bool showColor: connected && kb.profile === 1
-  readonly property var akkoctl: ["sh", "-c",
-    'p="$HOME/.local/bin/akkoctl"; [ -x "$p" ] || p=/usr/bin/akkoctl; exec "$p" "$@"', "akkoctl"]
+  readonly property var magctl: ["sh", "-c",
+    'p="$HOME/.local/bin/magctl"; [ -x "$p" ] || p=/usr/bin/magctl; exec "$p" "$@"', "magctl"]
   readonly property string glyph: "󰌌"
 
   readonly property var swatches: [
@@ -37,7 +37,7 @@ Panel {
     return "PROFILE " + kb.profile + " · " + (lightsOn ? "LIGHTS ON" : "LIGHTS OFF")
   }
 
-  // ---------- akkoctl plumbing ----------
+  // ---------- magctl plumbing ----------
   // One process at a time; a newer brightness request replaces a queued one
   // so dragging the slider never builds a backlog.
   function run(args) {
@@ -52,7 +52,7 @@ Panel {
     if (proc.running || queue.length === 0) return
     var next = queue[0]
     queue = queue.slice(1)
-    proc.command = root.akkoctl.concat(next)
+    proc.command = root.magctl.concat(next)
     proc.running = true
   }
 
@@ -63,7 +63,7 @@ Panel {
       var parsed = JSON.parse(String(text || "").trim())
       if (parsed && typeof parsed === "object") kb = parsed
     } catch (e) {
-      kb = { connected: false, error: "akkoctl output unreadable" }
+      kb = { connected: false, error: "magctl output unreadable" }
     }
   }
 

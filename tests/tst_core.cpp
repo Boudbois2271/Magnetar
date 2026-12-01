@@ -2326,14 +2326,14 @@ private slots:
     void lockIsExclusive()
     {
         QTemporaryDir dir;
-        const std::string path = (dir.path() + "/akkoctl.lock").toStdString();
+        const std::string path = (dir.path() + "/magctl.lock").toStdString();
         {
             SessionLock first(path, 0);
             try {
                 SessionLock second(path, 100);
                 QFAIL("second lock should not be granted");
             } catch (const Error &e) {
-                QCOMPARE(QString(e.what()), QString("keyboard busy (another akkoctl is running)"));
+                QCOMPARE(QString(e.what()), QString("keyboard busy (another magctl is running)"));
             }
         }
         SessionLock again(path, 0);  // released when the first one went away

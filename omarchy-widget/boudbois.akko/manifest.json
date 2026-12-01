@@ -14,7 +14,7 @@
   },
   "barWidget": {
     "displayName": "Akko Keyboard",
-    "description": "Profile picker, lighting colour and brightness for the Akko TAC75 HE (via akkoctl).",
+    "description": "Profile picker, lighting colour and brightness for the Akko TAC75 HE (via magctl).",
     "category": "System",
     "allowMultiple": false,
     "defaultSection": "right"

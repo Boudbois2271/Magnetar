@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // CLI tests. The main check replays fixtures/python-cli.jsonl: each line is one run of the
-// Python akkoctl against a pretend keyboard, with what it printed, the commands it sent and
+// Python magctl against a pretend keyboard, with what it printed, the commands it sent and
 // what it left behind. The C++ CLI must do exactly the same.
 #include "cli.h"
 #include "fake_transport.h"
@@ -40,7 +40,7 @@ QString readAll(const QString &path)
     return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
 }
 
-// One akkoctl run against `fake`: what it printed (the error line on failure) and what it sent.
+// One magctl run against `fake`: what it printed (the error line on failure) and what it sent.
 struct Run {
     QString out;
     QStringList sent;
@@ -117,7 +117,7 @@ private slots:
             QStringList args;
             for (const auto &a : sc["args"].toArray())
                 args << a.toString();
-            const QString name = QString("%1: akkoctl %2").arg(++n).arg(args.join(' '));
+            const QString name = QString("%1: magctl %2").arg(++n).arg(args.join(' '));
             QTest::newRow(qPrintable(name)) << sc;
         }
         QVERIFY(n >= 30);
@@ -137,9 +137,9 @@ private slots:
         std::copy(light.begin(), light.end(), fake.lighting.begin());
 
         QTemporaryDir dir;
-        const QString stateFile = dir.path() + "/akkoctl/state.json";
+        const QString stateFile = dir.path() + "/magctl/state.json";
         if (!before["state"].isNull()) {
-            QVERIFY(QDir().mkpath(dir.path() + "/akkoctl"));
+            QVERIFY(QDir().mkpath(dir.path() + "/magctl"));
             QFile s(stateFile);
             QVERIFY(s.open(QIODevice::WriteOnly));
             s.write(before["state"].toString().toUtf8());
@@ -229,7 +229,7 @@ private slots:
         const cli::Parsed p = cli::parseArgs(a);
         QVERIFY(!p.command.has_value());
         QCOMPARE(p.exitCode, exitCode);
-        QVERIFY(QString::fromStdString(p.message).startsWith("usage: akkoctl"));
+        QVERIFY(QString::fromStdString(p.message).startsWith("usage: magctl"));
     }
 
     void keyReadsAndSets()
@@ -367,7 +367,7 @@ private slots:
         const cli::Parsed p = cli::parseArgs(a);
         QVERIFY(!p.command.has_value());
         QCOMPARE(p.exitCode, 2);
-        QVERIFY(QString::fromStdString(p.message).startsWith("usage: akkoctl"));
+        QVERIFY(QString::fromStdString(p.message).startsWith("usage: magctl"));
     }
 
     void keyboardOption()
@@ -466,7 +466,7 @@ private slots:
 
         // The v2 has the same rates as the v1 today, so this is checked with a rate neither has
         // (refused while parsing) and one both have.
-        QVERIFY(runOnV1(fake, {"settings", "polling-rate", "600"}).out.startsWith("usage: akkoctl"));
+        QVERIFY(runOnV1(fake, {"settings", "polling-rate", "600"}).out.startsWith("usage: magctl"));
         r = runOnV1(fake, {"settings", "polling-rate", "500"});
         QVERIFY(!r.failed);
         QVERIFY(r.out.contains("\"pollingRate\": 500,"));
@@ -512,14 +512,14 @@ private slots:
         QCOMPARE(QString::fromStdString(cli::jsonString("\x01")), QString("\"\\u0001\""));
         QCOMPARE(QString::fromStdString(cli::jsonString("couleur \xc3\xa9")), QString("\"couleur \\u00e9\""));
         QCOMPARE(QString::fromStdString(cli::jsonString("\xf0\x9f\x8e\xb9")), QString("\"\\ud83c\\udfb9\""));
-        QCOMPARE(QString::fromStdString(cli::errorJson("keyboard busy (another akkoctl is running)")),
-                 QString("{\"connected\": false, \"error\": \"keyboard busy (another akkoctl is running)\"}\n"));
+        QCOMPARE(QString::fromStdString(cli::errorJson("keyboard busy (another magctl is running)")),
+                 QString("{\"connected\": false, \"error\": \"keyboard busy (another magctl is running)\"}\n"));
     }
 
     void logLineFormat()
     {
         QTemporaryDir dir;
-        const std::string log = (dir.path() + "/akkoctl/akkoctl.log").toStdString();
+        const std::string log = (dir.path() + "/magctl/magctl.log").toStdString();
         cli::logCall(log, {}, "ok", 42.4);
         cli::logCall(log, {"profile", "2"}, "error: profile must be 1..3", 7);
         const QStringList lines = readAll(QString::fromStdString(log)).split('\n', Qt::SkipEmptyParts);
@@ -536,7 +536,7 @@ private slots:
     void logRotatesPast256KiB()
     {
         QTemporaryDir dir;
-        const QString log = dir.path() + "/akkoctl.log";
+        const QString log = dir.path() + "/magctl.log";
         {
             QFile f(log);
             QVERIFY(f.open(QIODevice::WriteOnly));
@@ -550,11 +550,11 @@ private slots:
     void stateFileFollowsXdg()
     {
         qputenv("XDG_STATE_HOME", "/somewhere/state");
-        QCOMPARE(QString::fromStdString(cli::defaultStateFile()), QString("/somewhere/state/akkoctl/state.json"));
+        QCOMPARE(QString::fromStdString(cli::defaultStateFile()), QString("/somewhere/state/magctl/state.json"));
         qunsetenv("XDG_STATE_HOME");
         QCOMPARE(QString::fromStdString(cli::defaultStateFile()),
-                 QString(qgetenv("HOME")) + "/.local/state/akkoctl/state.json");
-        QCOMPARE(QString::fromStdString(cli::logFileFor("/a/akkoctl/state.json")), QString("/a/akkoctl/akkoctl.log"));
+                 QString(qgetenv("HOME")) + "/.local/state/magctl/state.json");
+        QCOMPARE(QString::fromStdString(cli::logFileFor("/a/magctl/state.json")), QString("/a/magctl/magctl.log"));
     }
 
     // Saving the brightness keeps every other key, as the Python tool's json.dump did; a file that
@@ -582,9 +582,9 @@ private slots:
         QFETCH(QString, before);
         QFETCH(QString, after);
         QTemporaryDir dir;
-        const QString file = dir.path() + "/akkoctl/state.json";
+        const QString file = dir.path() + "/magctl/state.json";
         if (!before.isNull()) {
-            QDir().mkpath(dir.path() + "/akkoctl");
+            QDir().mkpath(dir.path() + "/magctl");
             QFile f(file);
             QVERIFY(f.open(QIODevice::WriteOnly));
             f.write(before.toUtf8());

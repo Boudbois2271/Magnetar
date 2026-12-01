@@ -194,7 +194,7 @@ std::optional<std::uint16_t> consumerUsage(std::span<const std::uint8_t> report,
 std::string defaultLockPath()
 {
     const char *dir = std::getenv("XDG_RUNTIME_DIR");
-    return std::string(dir ? dir : "/tmp") + "/akkoctl.lock";
+    return std::string(dir ? dir : "/tmp") + "/magctl.lock";
 }
 
 SessionLock::SessionLock(const std::string &path, int timeoutMs)
@@ -211,7 +211,7 @@ SessionLock::SessionLock(const std::string &path, int timeoutMs)
         }
         if (std::chrono::steady_clock::now() > deadline) {
             ::close(fd_);
-            throw Error("keyboard busy (another akkoctl is running)");
+            throw Error("keyboard busy (another magctl is running)");
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
     }

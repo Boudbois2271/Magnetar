@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# The akkoctl command line. Built without Qt, so the binary has no runtime dependencies.
+# The magctl command line. Built without Qt, so the binary has no runtime dependencies.
 TEMPLATE = app
-TARGET = akkoctl
+TARGET = magctl
 CONFIG += console c++20 warn_on
 CONFIG -= qt app_bundle
 QMAKE_CXXFLAGS += -Wextra

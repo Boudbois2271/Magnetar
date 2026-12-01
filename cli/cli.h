@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The akkoctl command line, split from main() so tests can run it against a fake keyboard.
+// The magctl command line, split from main() so tests can run it against a fake keyboard.
 // Output must stay byte-identical to what it was: the Omarchy widget parses it.
 #pragma once
 
@@ -33,7 +33,7 @@ struct Parsed {
 
 Parsed parseArgs(const std::vector<std::string> &args);
 
-// What --keyboard (or $AKKOCTL_KEYBOARD) names: "v1"/"v2" and model ids, any case, become the
+// What --keyboard (or $MAGCTL_KEYBOARD) names: "v1"/"v2" and model ids, any case, become the
 // model id; anything else is kept as a board identity (FoundBoard::identity).
 std::string keyboardName(const std::string &text);
 
@@ -46,7 +46,7 @@ const FoundBoard &pickBoard(std::span<const FoundBoard> boards, const std::strin
 // picks. Needs no session lock: it only reads sysfs.
 std::string boardsJson(std::span<const FoundBoard> boards, const std::string &wanted);
 
-// ~/.local/state/akkoctl/state.json (or under $XDG_STATE_HOME), and the log beside it.
+// ~/.local/state/magctl/state.json (or under $XDG_STATE_HOME), and the log beside it.
 std::string defaultStateFile();
 std::string logFileFor(const std::string &stateFile);
 

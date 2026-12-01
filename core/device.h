@@ -58,7 +58,7 @@ constexpr std::uint8_t kConsumerReportId = 0x04;
 std::optional<std::uint16_t> consumerUsage(std::span<const std::uint8_t> report,
                                            std::uint8_t reportId = kConsumerReportId);
 
-// $XDG_RUNTIME_DIR/akkoctl.lock, shared with the bar widget and the capture workflow.
+// $XDG_RUNTIME_DIR/magctl.lock, shared with the bar widget and the capture workflow.
 std::string defaultLockPath();
 
 // Exclusive flock held for the whole session. Two sessions at once make the firmware stop

@@ -425,13 +425,13 @@ private slots:
     {
         FakeBoard board;
         QTemporaryDir dir;
-        const QString state = dir.filePath("akkoctl/state.json");
+        const QString state = dir.filePath("magctl/state.json");
         Backend b(fakeSessions(board), state);
         QTRY_VERIFY(b.ready());
 
         b.setBrightness(7);
         QTRY_COMPARE(b.brightness(), 7);
-        QCOMPARE(readText(state), QString("{\"lastBrightness\": 7}"));  // shared with akkoctl
+        QCOMPARE(readText(state), QString("{\"lastBrightness\": 7}"));  // shared with magctl
         b.setLightsOn(false);
         QTRY_VERIFY(!b.lightsOn());
         b.setLightsOn(true);
@@ -458,12 +458,12 @@ private slots:
     void errorsAreShownThenRecovered()
     {
         FakeBoard board;
-        board.failWith = "keyboard busy (another akkoctl is running)";
+        board.failWith = "keyboard busy (another magctl is running)";
         QTemporaryDir dir;
         Backend b(fakeSessions(board), dir.filePath("state.json"));
         QTRY_COMPARE(b.errorKind(), QString("busy"));
         QVERIFY(!b.connected());
-        QCOMPARE(b.errorDetail(), QString("keyboard busy (another akkoctl is running)"));
+        QCOMPARE(b.errorDetail(), QString("keyboard busy (another magctl is running)"));
         {
             std::lock_guard lock(board.mutex);
             board.failWith.clear();
@@ -2248,7 +2248,7 @@ private slots:
     {
         QCOMPARE(Backend::classifyError("keyboard not found (is it plugged in?)"), QString("notFound"));
         QCOMPARE(Backend::classifyError("no permission for /dev/hidraw3 (udev rule missing?)"), QString("permission"));
-        QCOMPARE(Backend::classifyError("keyboard busy (another akkoctl is running)"), QString("busy"));
+        QCOMPARE(Backend::classifyError("keyboard busy (another magctl is running)"), QString("busy"));
         QCOMPARE(Backend::classifyError("no response to command 84 01"), QString("noResponse"));
         QCOMPARE(Backend::classifyError("keyboard disconnected"), QString("noResponse"));
         QCOMPARE(Backend::classifyError("cannot open /dev/hidraw3: No such device"), QString("other"));
