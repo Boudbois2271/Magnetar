@@ -5470,14 +5470,20 @@ private slots:
         QVERIFY2(w.warnings.isEmpty(), qPrintable(w.warningText()));
     }
 
-    // Offscreen screenshots of Settings (and the sidebar) for each model, English and French,
-    // dark and light Omarchy themes: only when MAGNETAR_SCREENSHOTS names a folder.
+    // Offscreen screenshots of every page for each model, English and French, dark and light
+    // Omarchy themes: only when MAGNETAR_SCREENSHOTS names a folder. MAGNETAR_SHOT_PAGES, a
+    // comma-separated list of keys, lighting, macros, settings, reconcile, shoots only those.
     void screenshots()
     {
         const QString out = qEnvironmentVariable("MAGNETAR_SCREENSHOTS");
         if (out.isEmpty())
             QSKIP("MAGNETAR_SCREENSHOTS not set");
         QVERIFY(QDir().mkpath(out));
+        const QStringList known{"keys", "lighting", "macros", "settings", "reconcile"};
+        const QStringList pages = qEnvironmentVariable("MAGNETAR_SHOT_PAGES").split(',', Qt::SkipEmptyParts);
+        for (const auto &p : pages)
+            QVERIFY2(known.contains(p), qPrintable("MAGNETAR_SHOT_PAGES: no page '" + p + "' (" + known.join(", ") + ")"));
+        auto wanted = [&](const char *page) { return pages.isEmpty() || pages.contains(QLatin1String(page)); };
         const std::pair<const char *, const char *> themes[] = {
             {"dark", "/usr/share/omarchy/themes/tokyo-night/colors.toml"},
             {"light", "/usr/share/omarchy/themes/catppuccin-latte/colors.toml"}};
@@ -5509,12 +5515,35 @@ private slots:
                     w.engine.rootContext()->setContextProperty("theme", &theme);
                     QTRY_COMPARE(w.backend.modelId(), QString::fromStdString(std::string(model)));
                     QTRY_VERIFY(w.backend.macrosReady());
-                    w.show("settingsPage");
-                    QTest::qWait(300);
-                    const QString name = QString("%1/settings-%2-%3-%4.png").arg(out, QString::fromStdString(std::string(model)), language, themeName);
-                    QVERIFY(w.window->grabWindow().save(name));
+                    const QString suffix = QString("%1-%2-%3.png").arg(QString::fromStdString(std::string(model)), language, themeName);
+                    auto shoot = [&](const QString &page) {
+                        QTest::qWait(300);
+                        return w.window->grabWindow().save(QString("%1/%2-%3").arg(out, page, suffix));
+                    };
+                    if (wanted("keys")) {
+                        const char *tabs[] = {"action", "travel", "advanced"};
+                        w.show("keysPage");
+                        for (int tab = 0; tab < 3; ++tab) {
+                            if (!w.item(QByteArray("keysTab_") + QByteArray::number(tab))->isVisible())
+                                continue;
+                            w.page->setProperty("tab", tab);
+                            QVERIFY(shoot(QString("keys-") + tabs[tab]));
+                        }
+                    }
+                    if (wanted("lighting")) {
+                        w.show("lightingPage");
+                        QVERIFY(shoot("lighting"));
+                    }
+                    if (wanted("macros")) {
+                        w.window->setProperty("page", PageMacros);
+                        QVERIFY(shoot("macros"));
+                    }
+                    if (wanted("settings")) {
+                        w.show("settingsPage");
+                        QVERIFY(shoot("settings"));
+                    }
                     // Offline (the app's copy), then plugged in again with changes on both sides.
-                    if (model == kModelTac75heV2) {
+                    if (model == kModelTac75heV2 && wanted("reconcile")) {
                         w.backend.setOfflineDir(w.dir.filePath("offline"));
                         w.backend.setKeyboardChoice(QString::fromLatin1(kModelTac75heV2));
                         QTRY_VERIFY(QFile::exists(w.dir.filePath("offline/tac75he-v2-last-known.json")));
@@ -5564,7 +5593,8 @@ private slots:
                         }
                     }
                     // The chooser open, once per language and theme.
-                    if (model == kModelTac75heV1) {
+                    if (model == kModelTac75heV1 && wanted("settings")) {
+                        w.show("settingsPage");
                         auto *box = w.item("keyboardChoiceBox");
                         QMetaObject::invokeMethod(box->property("popup").value<QObject *>(), "open");
                         QTest::qWait(400);

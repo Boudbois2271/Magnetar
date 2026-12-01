@@ -1,7 +1,17 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Build, then run the unit tests. They never touch the keyboard.
+# The run is killed after MAGNETAR_TEST_TIMEOUT seconds (default 600), so a hang (a QML layout
+# loop, a wait that never ends) fails instead of blocking the session.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
+limit="${MAGNETAR_TEST_TIMEOUT:-600}"
 "$root/bin/build" >/dev/null
-"$root/build/tests/tests" "$@"
+status=0
+timeout --kill-after=10 "$limit" "$root/build/tests/tests" "$@" || status=$?
+if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
+    echo "bin/test: HUNG: the tests gave no result within ${limit} s and were killed." >&2
+    echo "bin/test: the last test function named above is the one that hung (MAGNETAR_TEST_TIMEOUT=<s> to change the limit)." >&2
+    exit 124
+fi
+exit "$status"
