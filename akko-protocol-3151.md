@@ -200,7 +200,7 @@ brightness, ← → direction, `\` colour, Home PgUp PgDn End → effects (`0d 0
 | `08` | 4 × u8 | DKS rows, write (one key) | DOCUMENTED |
 | `09` | u8 | Snap Tap partner index, `ff` none | DECODED: `ff`, except page 0 starts `00 00 0b` (unexplained) |
 | `0a` | u8 | DKS rows, read: 8 pages, row r of key k at `r × 128 + k` | DOCUMENTED |
-| `fb` | u16 | top dead zone | DOCUMENTED (their reads look odd, see limitations) |
+| `fb` | u16 | top dead zone in their docs | Not on ours (5.02): values drift on their own (one key 680, then 640, minutes apart; others 0, 1, 256, 257). Never read or written |
 | `fc` | u16 | switch type | DOCUMENTED |
 | `fe` | u16 | calibration progress; 300 or more = key calibrated | DOCUMENTED |
 
@@ -251,7 +251,7 @@ v1 = this RongYuan board (`3151:502d`), v2 = the BY Tech board (`38ee:0016`) Mag
 | Lighting actions | yes | ±, colour, effects | ± and colour |
 | Win lock, WASD swap, NKRO and other board functions as keys | no | yes | — |
 | Macros | names, mouse steps, per-key repeat | no names, keys only, repeat kept in the macro | `toMacro`, `toRyMacro` |
-| Actuation, Rapid Trigger, dead zones | yes | yes | `toTravel`, `fromTravel` |
+| Actuation, Rapid Trigger, dead zones | yes | bottom dead zone only (`fb` unusable) | `toTravel`, `fromTravel` |
 | Separate release point | no | yes | kept as read |
 | DKS | 4 depths | 2 points (trigger, actuation) | `toAdvanced`, `toRyDks` |
 | Mod-Tap | yes | key mode 3 | — (where its actions live: unknown; not offered) |

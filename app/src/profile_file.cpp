@@ -191,6 +191,10 @@ akko::ProfileData readData(const QJsonObject &root, const akko::Model &model)
         t.deadZones = boolean(o, "deadZones", where);
         t.deadTop = std::uint16_t(integer(o, "deadTop", 0xffff, where));
         t.deadBottom = std::uint16_t(integer(o, "deadBottom", 0xffff, where));
+        if (!model.topDeadZone) {  // as the board reads it back: no top dead zone, the switch follows the bottom
+            t.deadTop = 0;
+            t.deadZones = t.deadBottom != 0;
+        }
         d.travel.push_back(t);
     }
 

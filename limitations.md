@@ -357,7 +357,11 @@ reflected in `akko-protocol.md`.
   Checked on the boards (2026-12-01): the v1 profile cycle on connect; close and reopen; the
   offline v2 workflow (edit, save all, reset to last known, plug in: no dialog); the three reconcile
   cases appear when expected. Bugs found on the board, open:
-  - The v1 asks "differs from its last known state" on every connect though nothing changed.
+  - Fixed: the v1 asked "differs from its last known state" on every connect. Cause: its `fb`
+    table (top dead zone) drifts on its own (key `34` read 680, then 640, minutes apart; others
+    0, 1, 256 or 257). The v1 no longer reads or writes it: no top dead zone on the v1 (its slider
+    is hidden), and v1 files read with it zeroed. Checked read-only on the board (active profile
+    against the last-known file); the connect itself is still to check by hand.
   - Unplug and replug: while it loads, the banner says "Another program is using the keyboard…"
     (likely our own reconnect racing the lock or the connect read).
   - Reconcile dialogs redesigned (lighting left out, exports apart from loads, a way back to the
@@ -481,7 +485,8 @@ backend sends").
 - Colour mode 7 vs 8 (one colour / rainbow): their docs and code disagree; ours reads 7 in Constant white.
 - Effect names 16-19 differ between their docs and code; effect 25 is only in the docs.
 - Side LEDs: `88` answers, but whether the board has any is unknown.
-- Magnetism `fb` (top dead zone) pages read odd in their reports; `09` (Snap Tap) page 0 starts
+- Magnetism `fb` (top dead zone in their docs) isn't one on ours: its values drift on their own, so
+  the v1 has no top dead zone in Magnetar. What it holds is unknown. `09` (Snap Tap) page 0 starts
   `00 00 0b` on ours where `ff` is expected. Unexplained.
 - `04` DKS travel: their docs say 4 bytes per key, their code a u16. The codec uses u16.
 - Mod-Tap and Toggle key modes (3, 4, 5): where their actions live is not documented well enough to

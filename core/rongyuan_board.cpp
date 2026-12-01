@@ -548,7 +548,7 @@ RongYuanBoard::Magnetism RongYuanBoard::readMagnetism()
     m.rtPress = readU16(mag::kRtPress);
     m.rtLift = readU16(mag::kRtLift);
     m.bottomDead = readU16(mag::kBottomDead);
-    m.topDead = readU16(mag::kTopDead);
+    m.topDead.assign(std::size_t(ry::kMatrixSize), 0);  // `fb` isn't a setting on ours: never read
     m.mode = readU8(mag::kKeyMode);
     return m;
 }
@@ -604,6 +604,8 @@ std::vector<KeyTravel> RongYuanBoard::setTravel(TravelPart part, std::span<const
     for (const auto &t : keys) {
         if (const auto problem = travelProblem(t, part); !problem.empty())
             throw Error(problem);
+        if (part == TravelPart::DeadZones && t.deadZones && t.deadTop != 0)
+            throw Error("this keyboard has no top dead zone");
         indexOf(t.key);
         ids.push_back(t.key);
     }
@@ -646,7 +648,6 @@ std::vector<KeyTravel> RongYuanBoard::setTravel(TravelPart part, std::span<const
         case TravelPart::DeadZones:
             want.topDead = next.topDead;
             want.bottomDead = next.bottomDead;
-            put16(mag::kTopDead, i, m.topDead[at], want.topDead);
             put16(mag::kBottomDead, i, m.bottomDead[at], want.bottomDead);
             break;
         }

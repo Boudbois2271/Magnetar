@@ -167,6 +167,7 @@ QVariantMap Backend::features() const
     return {
         {"profileNames", m.profileNames()},
         {"travel", m.travel},
+        {"topDeadZone", m.topDeadZone},
         {"perKeyColors", m.perKeyColors},
         {"mural", m.mural},
         {"visualiser", m.mural || m.visualiserBands > 0},

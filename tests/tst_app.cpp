@@ -4635,6 +4635,10 @@ private slots:
         ProfileData d1 = readProfile(one, 0);
         QVERIFY(!d1.name);
         QVERIFY(d1.keymap[2].empty());
+        for (auto &k : d1.travel) {  // the v2 fake under it has top dead zones; a v1 reads none
+            k.deadTop = 0;
+            k.deadZones = k.deadBottom != 0;
+        }
         const auto json = profileFileJson(d1, 0, 0x0502, v1);
         const auto doc = QJsonDocument::fromJson(json).object();
         QCOMPARE(doc.value("device").toString(), QString("3151:502d"));
@@ -4647,6 +4651,25 @@ private slots:
         ProfileData bright = d1;
         bright.lighting[Lighting::Brightness] = 5;  // the v1 stops at 4
         QVERIFY_THROWS_EXCEPTION(Error, planRestore(bright, d1, v1));
+
+        // A v1 file from before `fb` was left out (the last known state, a backup) reads as the board
+        // does now: no top dead zone, the switch on only with a bottom one.
+        QVERIFY(!v1.topDeadZone);
+        QVERIFY(v2.topDeadZone);
+        QVERIFY(d1.travel.size() >= 2);
+        ProfileData old = d1;
+        old.travel[0].deadZones = true;
+        old.travel[0].deadTop = 257;
+        old.travel[0].deadBottom = 60;
+        old.travel[1].deadZones = true;
+        old.travel[1].deadTop = 1;
+        old.travel[1].deadBottom = 0;
+        const auto again = parseProfileFile(profileFileJson(old, 0, 0x0502, v1), v1);
+        QVERIFY2(again.data, qPrintable(again.detail));
+        QCOMPARE(again.data->travel[0].deadTop, std::uint16_t(0));
+        QVERIFY(again.data->travel[0].deadZones);
+        QCOMPARE(again.data->travel[1].deadTop, std::uint16_t(0));
+        QVERIFY(!again.data->travel[1].deadZones);
     }
 
     // The visualiser on a board that draws its own bars: band levels (0-6) are streamed, not

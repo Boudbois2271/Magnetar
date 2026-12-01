@@ -690,6 +690,35 @@ private slots:
         QVERIFY_THROWS_EXCEPTION(Error, r.kb.setTravel(TravelPart::Actuation, std::span(&a, 1)));
     }
 
+    // `fb` (their top dead zone) holds values that drift on their own on ours (257, then 680, then
+    // 640 on one key): it isn't read, so the last known state matches the board on every connect.
+    void topDeadZoneTableIsIgnored()
+    {
+        Rig r;
+        r.fake.setU16(mag::kTopDead, 9, 257);
+        const KeyTravel a = r.kb.readTravel(std::vector<std::uint16_t>{id("A")})[0];
+        QCOMPARE(a.deadTop, std::uint16_t(0));
+        QVERIFY(a.deadZones);  // bottom 60
+        r.fake.setU16(mag::kTopDead, 9, 680);
+        QVERIFY(r.kb.readTravel(std::vector<std::uint16_t>{id("A")})[0] == a);
+        QVERIFY(r.kb.readTravel() == r.kb.readTravel());
+
+        KeyTravel top = a;
+        top.deadTop = 20;
+        auto m = r.mark();
+        QVERIFY_THROWS_EXCEPTION(Error, r.kb.setTravel(TravelPart::DeadZones, std::span(&top, 1)));
+        QCOMPARE(r.since(m).size(), std::size_t(0));
+
+        KeyTravel bottom = a;
+        bottom.deadBottom = 80;
+        m = r.mark();
+        QCOMPARE(r.kb.setTravel(TravelPart::DeadZones, std::span(&bottom, 1))[0].deadBottom, std::uint16_t(80));
+        const auto w = r.since(m);
+        QCOMPARE(w.size(), std::size_t(1));
+        QCOMPARE(w[0][1], mag::kBottomDead);  // never `fb`
+        QCOMPARE(r.fake.u16(mag::kTopDead, 9), std::uint16_t(680));
+    }
+
     // ---- Per-key colours ----
 
     void colors()

@@ -102,6 +102,8 @@ Model tac75heV1()
     // Mod-Tap and Toggle exist (key modes 3-5), but where their actions live isn't documented.
     m.advancedTypes = {AdvancedType::Dks, AdvancedType::Socd};
     m.travel = true;
+    // `fb` is no top dead zone on ours: its values drift on their own (akko-protocol-3151.md).
+    m.topDeadZone = false;
     m.perKeyColors = true;
     m.mural = false;
     m.visualiserBands = int(ry::kMusicBands);

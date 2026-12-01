@@ -293,6 +293,7 @@ ColumnLayout {
         }
         MmSlider {
             objectName: "deadTopSlider"
+            visible: backend.features.topDeadZone
             Layout.fillWidth: false
             sliderWidth: page.sliderWidth
             labelWidth: page.labelWidth

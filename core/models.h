@@ -65,6 +65,7 @@ struct Model {
     std::vector<ActionKind> actionKinds;      // what a key can be set to
     std::vector<AdvancedType> advancedTypes;  // empty = no advanced keys
     bool travel = false;                      // per-key actuation, rapid trigger, dead zones
+    bool topDeadZone = true;                  // travel: without it, the dead zones are the bottom one only
     bool perKeyColors = false;
     bool mural = false;        // live per-key colours streamed by the app (Board::streamMural)
     int visualiserBands = 0;   // on-board music visualiser fed by the app: bands per frame, 0 = none
