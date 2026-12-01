@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Tells the app when the keyboard's hidraw nodes appear or go, so plugging it in or out is
 // noticed at once instead of on the next retry or read. Listens to udev (libudev), which announces a node after its
-// rules ran, so the seat user's access is already granted by then.
+// rules ran. The board has several nodes, though: the first one's event can come before the
+// others' access is granted, so the Backend gives a refused open a short grace after a plug-in.
 #pragma once
 
 #include <QObject>
