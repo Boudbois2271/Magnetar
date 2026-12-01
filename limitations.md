@@ -114,8 +114,8 @@ reflected in `akko-protocol.md`.
 
 - Settings → Backup: the Save… / Restore… buttons are 8 units apart, and Restore… goes under
   Save… when the name and both buttons don't fit: checked on my desktop (2026-12-01), keep it.
-  The "Active profile" and "All N profiles" rows now have a 6-unit vertical gap (offscreen
-  screenshots only, not checked on my desktop yet).
+  The "Active profile" and "All N profiles" rows have a 6-unit vertical gap (checked on my
+  desktop, 2026-12-01).
 - Settings → Keyboard to use: the label shows in full in a narrow window, the box shrinks instead
   (offscreen screenshots, EN/FR). In the narrowest window the box's own text is clipped
   ("Automatique (Akko") without "…".
@@ -123,8 +123,9 @@ reflected in `akko-protocol.md`.
   in, the v2 wins over the v1 (`chooseBoard` picks by registry order, unit-tested; checked in the
   app with both boards, 2026-12-01).
 - Profile shortcuts: Ctrl+1..N follow the board's profile count (Ctrl+4 only when it has 4),
-  Ctrl+, opens Settings, the `?` overlay lists them. No test covers shortcuts; not tried in the
-  app or on the v1 yet.
+  Ctrl+, opens Settings, the `?` overlay lists them (Ctrl+1..4 on the v1, 1..3 on the v2).
+  Checked in the app on the v1 (2026-12-01: Ctrl+4, Ctrl+, and the overlay). No test covers
+  shortcuts.
 - Pages: Keys (tabs Action, Travel, Advanced), Lighting (with per-key colours and the Visualiser
   effect), Macros, Settings (with Calibration, Backup and Device). Mural (workbench for app-streamed
   effects) has no sidebar entry: its code and tests stay, it comes back while a new effect is worked on. Sidebar
@@ -508,8 +509,8 @@ backend sends").
   state right (test on the pretend v1). The one hole found: with Automatic and both boards
   plugged, the v2 unplugged and the next read opening the v1 with no error between, the v1 was
   never read whole and its last known state took none of its changes; now any other board is read
-  whole (test). Not confirmed that this is what happened on the board. Delete, empty save and
-  naming across a restart work.
+  whole (test). After that fix, add + name a macro, quit, relaunch shows no dialog (checked on the
+  v1, 2026-12-01). Delete, empty save and naming across a restart work.
 - Write timing is unmeasured: 30 ms after a write, 250 ms after one that commits (`07`, `03`,
   `0a`/`10` batches, macros, colours, travel). Only `04` is measured (50 ms). A write the board
   gets while busy is lost if a request follows before it is done: true for `04` (measured), assumed
