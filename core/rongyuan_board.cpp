@@ -286,7 +286,12 @@ int RongYuanBoard::profile()
     const auto p = ry::parseProfile(query(ry::frame(cmd::kGetProfile), true, "84"));
     if (!p)
         throw Error("unreadable answer to command 84");
-    return *p;
+    return activeProfile_ = *p;
+}
+
+int RongYuanBoard::activeProfile()
+{
+    return activeProfile_ >= 0 ? activeProfile_ : profile();
 }
 
 int RongYuanBoard::profileCount()
@@ -300,6 +305,7 @@ void RongYuanBoard::setProfile(int index)
         throw Error("no such profile: " + std::to_string(index + 1));
     // The board takes up to ~15 ms to load the new profile's tables (reads before that give the
     // old ones) and is busy up to 43 ms (a write sent then can be overwritten by the next request).
+    activeProfile_ = -1;  // unknown until read back
     sendThenWait(ry::setProfile(index), timing_.profileDelayMs);
     if (const int back = profile(); back != index)
         throw Error("the keyboard stayed on profile " + std::to_string(back + 1));
@@ -446,7 +452,7 @@ Action RongYuanBoard::toBoardAction(const Config &c, int)
 
 std::vector<std::pair<std::uint16_t, Action>> RongYuanBoard::readLayer(int layer)
 {
-    const int store = storeOf(layer), p = profile();
+    const int store = storeOf(layer), p = activeProfile();
     auto configs = readConfigs(store, p);
     if (store == kFnStore && std::count(configs.begin(), configs.end(), Config{})) {
         const auto base = readConfigs(0, p);  // transparent Fn entries: what Default does
@@ -473,7 +479,7 @@ std::vector<std::pair<std::uint16_t, Action>> RongYuanBoard::readLayer(int layer
 
 Action RongYuanBoard::readKey(int layer, std::uint16_t key)
 {
-    const int store = storeOf(layer), index = indexOf(key), p = profile();
+    const int store = storeOf(layer), index = indexOf(key), p = activeProfile();
     Config c = readConfig(store, p, index);
     if (store == kFnStore && c == Config{})
         c = readConfig(0, p, index);  // transparent: what Default does
@@ -488,7 +494,7 @@ Action RongYuanBoard::setKey(int layer, std::uint16_t key, const Action &action)
         config = ry::toConfig(action);
     if (!config)
         throw Error("no such action on " + model().name + ": " + actionHex(action));
-    const int p = profile();
+    const int p = activeProfile();
     // On Fn: what the key does when its entry is empty (Default's config), and the entry now.
     std::optional<Config> base, now;
     if (store == kFnStore) {
@@ -540,7 +546,7 @@ Action RongYuanBoard::factoryAction(int layer, std::uint16_t key)
 
 std::vector<std::pair<std::uint16_t, Action>> RongYuanBoard::resetLayer(int layer)
 {
-    const int store = storeOf(layer), p = profile();
+    const int store = storeOf(layer), p = activeProfile();
     const auto current = readConfigs(store, p);
     std::vector<int> differ;
     for (int i = 0; i < ry::kMatrixSize; ++i)
@@ -757,7 +763,7 @@ std::vector<AdvancedKey> RongYuanBoard::advancedFrom(const std::vector<std::uint
                 press = readU16(mag::kPress);
                 rows = readPages([](int pg) { return ry::getMagnetism(mag::kDksRowsGet, pg); },
                                  ry::magnetismPages(mag::kDksRowsGet), "e5");
-                p = profile();
+                p = activeProfile();
             }
             ry::RyDks d;
             d.trigger = unitsFromBoard(trigger[std::size_t(i)]);
@@ -845,7 +851,7 @@ void RongYuanBoard::clearKeys(std::span<const std::uint16_t> keys, const std::ve
     writeMagnetism(writes);
     if (dksKeys.empty())
         return;
-    const int p = profile();
+    const int p = activeProfile();
     for (std::size_t n = 0; n < dksKeys.size(); ++n)
         writeConfig(1, p, dksKeys[n], Config{}, n + 1 == dksKeys.size());
 }
@@ -903,7 +909,7 @@ std::vector<AdvancedKey> RongYuanBoard::setAdvanced(std::span<const AdvancedKey>
         writes.push_back({mag::kKeyMode, {i, {u8((modes[at] & ry::kRapidTrigger) | kModeDks)}}});
         writeMagnetism(writes);
         writeMagnetism({{mag::kDksTravel, {i, le16(unitsToBoard(d.trigger))}}, {mag::kDksRowsSet, {i, std::vector<std::uint8_t>(d.rows.begin(), d.rows.end())}}});
-        const int p = profile();
+        const int p = activeProfile();
         if (a.rows[0].action == kNoAction)
             d.configs[0] = readConfig(0, p, i);  // a DKS key's layer 0 is also its normal output
         for (int l = 0; l < ry::kKeymatrixLayers; ++l)
@@ -1084,7 +1090,7 @@ RongYuanBoard::MacroDeletion RongYuanBoard::deleteMacro(int index)
         throw Error("no such macro: " + std::to_string(index + 1));
     std::array<std::vector<std::pair<std::uint16_t, Action>>, 2> layers{readLayer(0), readLayer(1)};
     // Transparent Fn keys follow their Default key: rebinding that one is enough.
-    const auto fn = readConfigs(kFnStore, profile());
+    const auto fn = readConfigs(kFnStore, activeProfile());
 
     MacroDeletion out;
     auto rebind = [&](bool removed) {

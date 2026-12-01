@@ -344,7 +344,7 @@ private slots:
         for (const auto &[key, action] : layer)
             if (key == id("Esc"))
                 QCOMPARE(action, keyAction(0x29));
-        QCOMPARE(r.t.sent.size(), std::size_t(1 + 1 + 1 + 1 + 8));  // one request each, no resend
+        QCOMPARE(r.t.sent.size(), std::size_t(1 + 1 + 1 + 8));  // one request each (84 read once), no resend
     }
 
     void writeStillInTheBufferIsNotAnAnswer()
@@ -396,7 +396,7 @@ private slots:
         for (const auto &[key, action] : layer)
             if (key == id("Esc"))
                 QCOMPARE(action, keyAction(0x29));
-        QCOMPARE(t.sent.size(), std::size_t(1 + 1 + 1 + 8));  // one request each, no resend
+        QCOMPARE(t.sent.size(), std::size_t(1 + 1 + 8));  // one request each (84 read once), no resend
     }
 
     // 84 on profile 1 answers byte for byte as sent: taken only once the board had time to answer.
@@ -474,6 +474,28 @@ private slots:
 
         r.fake.ignoreWrites = true;
         QVERIFY_THROWS_EXCEPTION(Error, r.kb.setProfile(0));
+    }
+
+    // The tables of the active profile are read with 84 asked once per Board object (each 84 on
+    // profile 1 costs sameAsRequestMs), and a switch moves them to the new profile.
+    void activeProfileAskedOnce()
+    {
+        Rig r;
+        const auto count84 = [&] {
+            return std::count_if(r.t.sent.begin(), r.t.sent.end(), [](const auto &s) { return !s.second.empty() && s.second[0] == 0x84; });
+        };
+        r.kb.readLayer(0);
+        r.kb.readLayer(1);
+        r.kb.readKey(0, r.kb.readLayer(0).front().first);
+        QCOMPARE(count84(), 1);
+        r.kb.setProfile(2);
+        QCOMPARE(count84(), 2);  // the read back
+        r.kb.readLayer(0);
+        QCOMPARE(count84(), 2);
+        const auto last8a = std::find_if(r.t.sent.rbegin(), r.t.sent.rend(), [](const auto &s) { return !s.second.empty() && s.second[0] == 0x8a; });
+        QVERIFY(last8a != r.t.sent.rend());
+        const auto want = ry::getKeymatrix(2, 0, ry::kKeymatrixPages - 1);
+        QCOMPARE(last8a->second, Bytes(want.begin(), want.end()));  // profile 3's table
     }
 
     // ---- Lighting ----

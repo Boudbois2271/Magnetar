@@ -106,12 +106,15 @@ Before / after on our board (`RongYuanBoard` with each timing, wall time):
 |---|---|---|---|
 | `setProfile` (to profile 2) | 2 | 271 ms | 52 ms |
 | `setProfile` (to profile 1: `84` answer equals the request) | 2 | 271 ms | 101 ms |
-| `readProfile` (one profile, everything) | 76 | 2.40 s | 0.11 s |
-| `readKeyboard` (connect: 4 profiles, 3 switches and back) | 310 | 11.99 s | 0.89 s |
+| `readProfile` (one profile, everything) | 76 | 2.40 s | 0.11 s (0.10 s, 74 requests, with `84` asked once) |
+| `readKeyboard` (connect: 4 profiles, 3 switches and back) | 310 | 11.99 s | 0.89 s (0.78 s, 302 requests, with `84` asked once) |
 | `magctl --keyboard v1 status` (whole process) | | 0.10 s | 0.11 s |
 
-Of the 0.89 s, ~0.3 s are the 50 ms waits on answers equal to their request (`84` read on
-profile 1 by each layer read, `83`).
+Of the 0.89 s, ~0.3 s were the 50 ms waits on answers equal to their request (`84` read on
+profile 1 by each layer read, `83`). `RongYuanBoard` now asks `84` once per Board object (one
+session, lock held) and after each `04`, and addresses the tables with that profile: 0.78 s.
+What's left is ~300 requests at ~1 ms each and the four `04` switches (50 ms, plus a 50 ms `84`
+read back on profile 1).
 
 ### Frames
 

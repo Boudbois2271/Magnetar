@@ -475,10 +475,15 @@ backend sends").
 - **v1 was slow in the app (board result).** A profile switch showed ~3 s after the board, connect
   read for 10+ s: fixed sleeps (20 ms before each read, 250 ms after `04`). Now measured and polled
   (`akko-protocol-3151.md`, "Timing"): switch + profile read 2.7 s -> 0.16 s, connect read 12 s ->
-  0.9 s in `core/`. Not checked in the app yet. Still to do: show the cached profile at once and
-  check it in the background; a lighter connect read.
+  0.9 s in `core/`, then 0.78 s with `84` asked once per session. Not timed in the app yet (the
+  installed Magnetar was running, so the dev build couldn't open). Not done, on purpose: showing a
+  cached profile at once on a switch (the board read takes ~0.15 s; a cached view would show values
+  not read and need writes blocked meanwhile). A connect still switches through the four profiles
+  (the board blinks), as the lighting is read from the active profile only.
 - `84` on profile 1 and `83` at 8000 Hz answer byte for byte as the request, so each such read
-  waits 50 ms before it is believed (~0.3 s of a connect: every layer read asks `84`).
+  waits 50 ms before it is believed. `84` is now read once per session and after each `04`; if the
+  profile is changed on the board (Fn) during one session, its reads and writes go to the profile
+  read at its start, and the end-of-batch `84` read catches the switch.
 - v1 macros: an empty macro is stored as repeat 1 and no steps, a removed one as repeat 0 (the
   firmware has no "in use" flag; a slot the vendor app empties some other way may read as an empty
   macro). Names live in Magnetar's state folder (`tac75he-v1-macro-names.txt`), per slot and steps:

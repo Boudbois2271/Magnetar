@@ -207,6 +207,11 @@ private:
 
     Transport &t_;
     RongYuanTiming timing_;
+    // The active profile as last read (84) or set (04) through this object, which lives one
+    // session with the lock held: the reads and writes that address a profile's tables use it
+    // instead of asking 84 each time (50 ms each on profile 1, sameAsRequestMs). -1: not known.
+    int activeProfile_ = -1;
+    int activeProfile();
     void sendThenWait(const ry::Frame &frame, int delayMs);
 
     std::vector<std::uint8_t> lastWrite_;
