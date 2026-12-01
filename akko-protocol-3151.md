@@ -72,7 +72,7 @@ Code: `core/rongyuan_protocol.*` (frames, `akko::ry`), `core/rongyuan_map.*` (to
 | clear DKS | `65 07` back to mode 0 (Rapid Trigger bit kept), `0a` layer 1 emptied | layer 0 left as it is |
 | macros | `0b` pages per slot that changes; slot 0-15, ≤ 256 bytes (the firmware's 9 chunks / 514 bytes never reached) | then `8b` |
 | `calibrate` | `1c 01`, ~2 s, `1c 00`; `1e 01`, `e5 fe` polled, `1e 00` (also on errors) | |
-| `streamBands` | `07` Music bars (unless 20/22 is on), `0d` every 20 ms, `07` back as it was | |
+| `streamBands` | `07` Music bars (unless 20/22 is on), `0d` every 20 ms, `07` back as it was | the app keeps Music bars on between its ~1 s sessions: `07` back only when the stream ends |
 
 Never sent: `01` (factory reset), `06`, `09`, `11`, `17`, `08` (side LEDs).
 

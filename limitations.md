@@ -329,9 +329,6 @@ reflected in `akko-protocol.md`.
   - On plug-in, the "no permission, install the udev rule from the README" message shows for a few
     seconds, then goes away by itself (the access is there): it shouldn't show at all, most likely
     a race with udev applying `uaccess` after the node appears.
-  - Visualiser works, but about once a second it freezes and the board shows its last effect for
-    ~0.2 s, then the bars come back. Likely the ~1 s streaming sessions between batches
-    (`device_worker`) letting the v1 fall back to its own effect.
 - Naming isn't future-proof: the CLI is `akkoctl` and `--keyboard` takes `v1`/`v2`. Planned: rename
   the CLI (`magnetarctl` or `magctl`, to pick) with its lock, state dir and log, and take full model
   ids (`tac75he-v1`, `tac75he-v2`) everywhere a model is named, before anything is published.
@@ -346,7 +343,10 @@ reflected in `akko-protocol.md`.
   its effects 20–22 (host-fed music and screen modes) are listed like the others. The
   Visualiser streams 16 band levels (0–6, rounded from the spectrum) through `streamBands`,
   tested against a fake only; the page's preview draws rainbow bars without a background,
-  as the board is expected to.
+  as the board is expected to. Its music effect now stays on between the ~1 s streaming sessions
+  and goes back only when the stream stops or an action needs the board (it used to go back
+  every second: the board's own effect flashed for ~0.2 s). Not checked on the board yet:
+  assumed the v1 just holds its bars through the ~60 ms with no `0d` frames.
 - Profile files record the model id and its USB ID; a restore refuses a file whose USB ID isn't
   the board's (files from before carry the v2's). planRestore checks a lighting value only when
   it differs from the board's.

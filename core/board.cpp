@@ -27,9 +27,15 @@ std::string formatFirmware(std::uint16_t version)
     return buf;
 }
 
-void Board::streamBands(const std::function<bool()> &, const std::function<bool(std::array<std::uint8_t, 16> &)> &)
+void Board::streamBands(const std::function<bool()> &, const std::function<bool(std::array<std::uint8_t, 16> &)> &,
+                        BandsHold *)
 {
     throw Error(model().name + " has no music visualiser");
+}
+
+void Board::endBands(BandsHold &hold)
+{
+    hold = {};
 }
 
 }  // namespace akko

@@ -154,9 +154,14 @@ public:
                      const std::function<bool(std::vector<KeyColor> &)> &nextColors) override;  // throws
     // Music bars (effect 22) in the board's rainbow at the current brightness, unless a music
     // effect (20, 22) is already on; then 0d frames every bandsGapMs while keepGoing(), the last
-    // bands again when nextBands() has nothing new. The lighting is put back afterwards.
+    // bands again when nextBands() has nothing new. The lighting is put back afterwards, or by
+    // endBands() with a hold. A held stream reads the lighting again: still a music effect = goes
+    // on with no write; anything else (set in between by someone else) = what goes back later,
+    // and Music bars again.
     void streamBands(const std::function<bool()> &keepGoing,
-                     const std::function<bool(std::array<std::uint8_t, 16> &)> &nextBands) override;
+                     const std::function<bool(std::array<std::uint8_t, 16> &)> &nextBands,
+                     BandsHold *hold = nullptr) override;
+    void endBands(BandsHold &hold) override;
 
 private:
     struct Magnetism {

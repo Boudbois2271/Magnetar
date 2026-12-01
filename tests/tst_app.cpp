@@ -59,6 +59,7 @@ struct FakeBoard {
     std::string path = "/dev/hidraw-test";
     std::vector<std::string> wanted;  // what each session was asked for (DeviceWorker::setWanted)
     std::vector<std::array<std::uint8_t, 16>> bands;  // every band frame streamed (streamBands)
+    std::vector<char> bandEvents;  // streamBands: 's' started the music effect, 'c' went on held, 'e' ended it
     std::condition_variable gate;
     std::atomic<int> sessions{0};
 
@@ -87,17 +88,31 @@ public:
     const Model &model() const override { return model_ ? *model_ : ByTechBoard::model(); }
 
     std::function<void(const std::array<std::uint8_t, 16> &)> onBands;  // each frame streamBands sends
+    std::function<void(char)> onBandEvent;
     void streamBands(const std::function<bool()> &keepGoing,
-                     const std::function<bool(std::array<std::uint8_t, 16> &)> &nextBands) override
+                     const std::function<bool(std::array<std::uint8_t, 16> &)> &nextBands,
+                     BandsHold *hold = nullptr) override
     {
         if (!model().visualiserBands)
-            return Board::streamBands(keepGoing, nextBands);
+            return Board::streamBands(keepGoing, nextBands, hold);
+        if (onBandEvent)
+            onBandEvent(hold && hold->held ? 'c' : 's');
+        if (hold)
+            hold->held = true;
         std::array<std::uint8_t, 16> b{};
         while (keepGoing()) {
             if (nextBands(b) && onBands)
                 onBands(b);
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
         }
+        if (!hold && onBandEvent)
+            onBandEvent('e');
+    }
+    void endBands(BandsHold &hold) override
+    {
+        if (hold.held && onBandEvent)
+            onBandEvent('e');
+        hold = {};
     }
 
 private:
@@ -116,6 +131,10 @@ public:
         kb_.onBands = [this](const std::array<std::uint8_t, 16> &b) {
             std::lock_guard lock(board_.mutex);
             board_.bands.push_back(b);
+        };
+        kb_.onBandEvent = [this](char e) {
+            std::lock_guard lock(board_.mutex);
+            board_.bandEvents.push_back(e);
         };
     }
     akko::Board &board() override { return kb_; }
@@ -4546,6 +4565,33 @@ private slots:
         QCOMPARE(bandLevels(std::vector<double>(16, 1.0))[0], std::uint8_t(6));
         QCOMPARE(bandLevels(std::vector<double>(16, 0.49))[3], std::uint8_t(3));
         m.setOn(false);
+    }
+
+    // The v1's music effect stays on from one ~1 s slice to the next (it used to go back to the
+    // board's own effect for a moment every second), and goes back once when the stream stops,
+    // or before a queued action uses the board.
+    void visualiserKeepsTheV1MusicEffectBetweenSlices()
+    {
+        FakeBoard board;
+        board.model = findModel(kModelTac75heV1);
+        QTemporaryDir dir;
+        Backend b(fakeSessions(board), dir.filePath("state.json"));
+        QTRY_VERIFY(b.ready());
+        const auto events = [&] {
+            std::lock_guard lock(board.mutex);
+            return std::string(board.bandEvents.begin(), board.bandEvents.end());
+        };
+        b.setMural({}, [](std::array<std::uint8_t, 16> &) { return false; });
+        QTRY_COMPARE_WITH_TIMEOUT(events(), std::string("scc"), 4000);  // three slices, one start
+        b.setMural({});
+        QTRY_COMPARE(events(), std::string("scce"));
+
+        // A queued action: the music effect goes back before the action runs, then starts again.
+        b.setMural({}, [](std::array<std::uint8_t, 16> &) { return false; });
+        QTRY_COMPARE(events(), std::string("scces"));
+        b.setProfile(2);
+        QTRY_COMPARE(events().substr(0, 7), std::string("scceses"));
+        b.setMural({});
     }
 
     // Factory markers and "restore default" use the connected board's own factory keymap.

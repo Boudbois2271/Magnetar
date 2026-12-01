@@ -6,7 +6,8 @@
 // With a Mural source set, the worker streams it (08 04) whenever nothing is queued, in slices of
 // about a second, letting go of the lock between slices and as soon as an action is queued. A
 // board without Mural frames but with an on-board music visualiser (Model::visualiserBands) gets
-// the band source instead (Board::streamBands).
+// the band source instead (Board::streamBands), with its music effect kept on between slices
+// (BandsHold) and put back only when the stream stops: the gap shows no effect of the board's own.
 // Which keyboard a session opens: the one setWanted() names (a model id), or the first plugged in.
 #pragma once
 
@@ -166,6 +167,10 @@ private:
     void loop();
     // One Mural session; false if it failed.
     bool streamSlice(const MuralSource &source, const BandSource &bands, unsigned generation);
+    // With the mutex held: whether the band stream left on goes on in the next slice.
+    bool bandsGoOn() const { return !stopping_ && queue_.empty() && bands_ && wanted_ == heldWanted_; }
+    // Puts back the lighting a held band stream found, in a session of its own; errors are dropped.
+    void endHeldBands();
 
     SessionFactory sessions_;
     std::function<void(const Snapshot &)> onState_;
@@ -180,5 +185,7 @@ private:
     BandSource bands_;
     std::string wanted_;
     unsigned muralGeneration_ = 0;  // bumped by every setMural, so a slice sees the change
+    akko::BandsHold bandsHold_;     // worker thread only: a band stream left on between slices
+    std::string heldWanted_;        // worker thread only: the board it is on
     std::thread thread_;  // last, so it starts after everything it uses exists
 };

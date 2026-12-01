@@ -966,6 +966,45 @@ private slots:
         QCOMPARE(r.since(m)[0][0], std::uint8_t(0x0d));
     }
 
+    // A stream held across sessions (the app's ~1 s slices): Music bars once, no lighting back
+    // between two sessions (the board showed its own effect there), back once at endBands.
+    void streamBandsHeldAcrossSessions()
+    {
+        Rig r;
+        BandsHold hold;
+        int ticks = 0;
+        const auto tick = [&](std::array<std::uint8_t, 16> &) { ++ticks; return true; };
+        r.kb.streamBands([&] { return ticks < 2; }, tick, &hold);
+        QVERIFY(hold.held);
+        QCOMPARE(r.fake.led[0], std::uint8_t(22));  // Music bars left on
+        ticks = 0;
+        RongYuanBoard next(r.t, kFast);  // the next session
+        next.streamBands([&] { return ticks < 2; }, tick, &hold);
+        auto w = r.since(0);
+        QCOMPARE(w.size(), std::size_t(5));  // 07 Music bars, then only 0d frames
+        QCOMPARE(w[0][0], std::uint8_t(0x07));
+        for (std::size_t i = 1; i < w.size(); ++i)
+            QCOMPARE(w[i][0], std::uint8_t(0x0d));
+        next.endBands(hold);
+        QVERIFY(!hold.held);
+        QCOMPARE_FRAME(r.since(0).back(), "07 01 02 04 07 ff ff ff ed");  // our board's lighting back
+        QCOMPARE(r.fake.led[0], std::uint8_t(1));
+        auto m = r.mark();
+        next.endBands(hold);  // nothing held: nothing sent
+        QVERIFY(r.since(m).empty());
+
+        // Someone else set other lighting between two sessions: that is what goes back at the end.
+        ticks = 0;
+        r.kb.streamBands([&] { return ticks < 1; }, tick, &hold);
+        r.fake.led[0] = 3;
+        ticks = 0;
+        m = r.mark();
+        r.kb.streamBands([&] { return ticks < 1; }, tick, &hold);
+        QCOMPARE(r.since(m)[0][0], std::uint8_t(0x07));  // Music bars again
+        r.kb.endBands(hold);
+        QCOMPARE(r.since(m).back()[1], std::uint8_t(3));
+    }
+
     void noMuralNoVisualiser()
     {
         Rig r;

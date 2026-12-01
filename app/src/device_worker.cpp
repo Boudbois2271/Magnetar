@@ -110,16 +110,34 @@ bool DeviceWorker::streamSlice(const MuralSource &source, const BandSource &band
             kb.streamMural(keepGoing, [&](std::vector<akko::KeyColor> &colors) {
                 return source(colors) || std::exchange(first, false);
             });
-        else if (kb.model().visualiserBands > 0 && bands)
+        else if (kb.model().visualiserBands > 0 && bands) {
+            heldWanted_ = wanted;
             kb.streamBands(keepGoing, [&](std::array<std::uint8_t, 16> &levels) {
                 return bands(levels) || std::exchange(first, false);
-            });
-        else
+            }, &bandsHold_);
+            bool goesOn;
+            {
+                std::lock_guard lock(mutex_);
+                goesOn = bandsGoOn();
+            }
+            if (!goesOn)
+                kb.endBands(bandsHold_);  // stopped or interrupted: lighting back in this session
+        } else
             return false;  // nothing this board can show
         return true;
     } catch (const std::exception &) {
         return false;
     }
+}
+
+void DeviceWorker::endHeldBands()
+{
+    try {
+        const auto session = sessions_(heldWanted_);
+        session->board().endBands(bandsHold_);
+    } catch (const std::exception &) {
+    }
+    bandsHold_ = {};
 }
 
 void DeviceWorker::loop()
@@ -130,7 +148,13 @@ void DeviceWorker::loop()
         std::string wanted;
         {
             std::unique_lock lock(mutex_);
-            wake_.wait(lock, [this] { return stopping_ || !queue_.empty() || mural_ || bands_; });
+            wake_.wait(lock, [this] { return stopping_ || !queue_.empty() || mural_ || bands_ || bandsHold_.held; });
+            if (bandsHold_.held && !bandsGoOn()) {
+                // The band stream left on stops before anything else uses the board.
+                lock.unlock();
+                endHeldBands();
+                continue;
+            }
             if (stopping_)
                 return;
             if (queue_.empty()) {

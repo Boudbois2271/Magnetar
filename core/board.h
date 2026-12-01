@@ -27,6 +27,13 @@ namespace akko {
 
 struct Model;
 
+// A music visualiser stream (Board::streamBands) kept on between sessions, so the board doesn't
+// show its own effect each time the app lets go of the lock. Filled and read by the board.
+struct BandsHold {
+    bool held = false;                  // an earlier streamBands left the music effect on
+    std::vector<std::uint8_t> restore;  // the board's own: what puts the lighting back; empty = nothing
+};
+
 // The lighting of the active profile, in Magnetar's terms. The layout is the BY Tech board's
 // 7-byte 04 01 block, which every backend maps to: Effect is an id from Model::effects,
 // ColorMode 0 is the fixed colour below and 7 or more a rainbow, Red/Green/Blue the colour,
@@ -176,9 +183,16 @@ public:
 
     // The board's own music visualiser (Model::visualiserBands) fed by the app while keepGoing()
     // returns true: nextBands(out) fills 16 band levels 0-6 and returns true when they changed.
-    // The board's lighting is put back afterwards. By default: Error("<name> has no music visualiser").
+    // The board's lighting is put back afterwards, unless a hold is given: then the music effect
+    // stays on, the next streamBands with that hold (any session) goes on from there, and
+    // endBands(hold) puts the lighting back. Errors put it back too and empty the hold.
+    // By default: Error("<name> has no music visualiser").
     virtual void streamBands(const std::function<bool()> &keepGoing,
-                             const std::function<bool(std::array<std::uint8_t, 16> &)> &nextBands);
+                             const std::function<bool(std::array<std::uint8_t, 16> &)> &nextBands,
+                             BandsHold *hold = nullptr);
+    // Ends a held stream: the lighting it found goes back, and the hold is emptied (also when
+    // that write fails). Nothing is sent for an empty hold.
+    virtual void endBands(BandsHold &hold);
 };
 
 }  // namespace akko

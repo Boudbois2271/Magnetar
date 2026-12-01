@@ -1118,16 +1118,24 @@ void RongYuanBoard::streamMural(const std::function<bool()> &, const std::functi
 }
 
 void RongYuanBoard::streamBands(const std::function<bool()> &keepGoing,
-                                const std::function<bool(std::array<std::uint8_t, 16> &)> &nextBands)
+                                const std::function<bool(std::array<std::uint8_t, 16> &)> &nextBands,
+                                BandsHold *hold)
 {
     using clock = std::chrono::steady_clock;
+    BandsHold once;  // without a hold, this call starts and ends the stream
+    BandsHold &h = hold ? *hold : once;
     const ry::Led before = readLed();
-    const bool own = !musicMode(before.mode);
-    if (own)
+    if (!musicMode(before.mode)) {
+        const ry::Frame back = ry::setLed(before);
+        h.restore.assign(back.begin(), back.end());
         send(ry::setMusicMode(ry::kModeMusicBars, 0, before.brightness), true);
+    } else if (!h.held) {
+        h.restore.clear();  // a music effect already on: kept, nothing to put back
+    }
+    h.held = true;
     auto restore = [&] {
-        if (own)
-            send(ry::setLed(before), true);
+        if (!hold)
+            endBands(h);
     };
     try {
         std::array<std::uint8_t, ry::kMusicBands> bands{};
@@ -1146,12 +1154,22 @@ void RongYuanBoard::streamBands(const std::function<bool()> &keepGoing,
         }
     } catch (...) {
         try {
-            restore();
+            endBands(h);
         } catch (...) {
         }
         throw;
     }
     restore();
+}
+
+void RongYuanBoard::endBands(BandsHold &hold)
+{
+    const BandsHold h = std::exchange(hold, {});
+    if (h.restore.size() != ry::kFrameLen)
+        return;
+    ry::Frame back{};
+    std::copy(h.restore.begin(), h.restore.end(), back.begin());
+    send(back, true);
 }
 
 }  // namespace akko
