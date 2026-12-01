@@ -7,17 +7,17 @@ reflected in `akko-protocol.md`.
 
 ### Partly decoded
 - **Macros** (`akko-capture7.txt`): blob, actions and binding decoded (`akko-capture7.txt`, `7b`).
-  A key bound past the last macro sends one empty mouse report and nothing else (2026-11-25);
+  A key bound past the last macro sends one empty mouse report and nothing else;
   modifier steps (dir `10`/`90`) work on the board, but the firmware sends the modifier on interface 0
   and the keys on interface 1 (NKRO), so on Linux (Hyprland) the modifier doesn't apply: a Shift+A
-  macro types "a" (seen again on the board 2026-11-25). Workaround: a shortcut in Keys → Action.
+  macro types "a" (seen again on the board). Workaround: a shortcut in Keys → Action.
   Pressing the key again while its macro plays restarts it; the cut-off run's pending steps (e.g.
   the Shift release) are never sent. Directories over 56 bytes are read in packets, as the vendor
   app does (`akko-capture13.txt`). Mouse steps (dir `20`/`a0`): left button only captured.
 
 ### Not captured at all
 - **Combo Optimization**: the toggle is decoded; what it does is not known, and no public doc,
-  review or forum post explains it (searched 2026-11-25, see `akko-protocol.md` Base Functions).
+  review or forum post explains it (see `akko-protocol.md` Base Functions).
 - **Adaptive Calibration vs bottom drift**: most likely the vendor's documented "Dynamic
   Calibration" (the board re-calibrates travel by itself), which fits the drift we saw; not tested
   on the board (would need calibration read-backs with it off).
@@ -26,44 +26,43 @@ reflected in `akko-protocol.md`.
 ### Captured but not decoded
 - **Mural**: the app streams an audio visualiser only (no paint or still-image page: Lighting's
   per-key colours already store a still). How long the board keeps the last frame was only timed
-  by eye (1–3 s; about 4 s on video after a kill, 2026-11-25), and there is no stop command, so
+  by eye (1–3 s; about 4 s on video after a kill), and there is no stop command, so
   after another effect is picked or the app quits the board keeps the last frame that long before its own effect comes back; frames more than 6 packets long can't happen (83 LEDs × 4 B at most). Between
   ~1 s streaming sessions the board gets no frames for ~60 ms (longer while an action runs), far
   under that fallback. Audio source (Lighting, Source row): a device (the default output, a
   named output through its monitor, or an input) or one app's sound (`pa_stream_set_monitor_stream`
   on its sink input). The capture reads the server's sinks, sources and sink inputs on every
   change (libpulse subscribe) and reopens where the target now is. Default output switching
-  checked on the board 2026-11-28; the source picker used in the app on the board 2026-11-28
+  checked on the board; the source picker used in the app on the board
   (devices, inputs, one app among several, unplug/replug, choices kept across restarts).
   An app is known by its streams' `application.name`: two apps with the same name are one entry,
   and an app that renames its stream is a new entry. An app playing several streams (browser
-  tabs) is heard through one of them only: the newest that isn't paused (accepted 2026-11-28). A device or app that
+  tabs) is heard through one of them only: the newest that isn't paused. A device or app that
   isn't there stays chosen and listed under its saved label. Following an app that isn't playing
   counts as silence, not as "can't hear".
   The board shows Mural frames as sent, ignoring its brightness: the app scales the colours by
   the board's brightness itself (linearly; the board's own curve for effects is not known).
   The Visualiser background has its own brightness on the same 0–20 scale, also linear; it goes
-  dark only with the lights off. Bars and background brightness checked on the board 2026-11-28
+  dark only with the lights off. Bars and background brightness checked on the board
   (independent, change as intended).
   The spectrum curve over the app's drawings (Lighting, Mural) eases toward each spectrum every
-  screen frame (FrameAnimation); it was seen gliding smoothly in the running app with the board
-  (2026-11-27). Its CPU cost at 144 Hz wasn't measured.
+  screen frame (FrameAnimation); it was seen gliding smoothly in the running app with the board. Its CPU cost at 144 Hz wasn't measured.
   Visualiser is an app effect, not the board's: `akkoctl` and the bar widget show the board's own
   effect underneath while it runs, and setting an effect there doesn't stop it.
 - **DKS stage bits** (`02` down, `04` hold, `08` up) fit five captured cases (captures 10, 11).
   `04` alone and `08` alone are dropped by the board (read back `00`, the key types nothing).
 - **System (`07`) actions** in the keymap: guessed from the factory Fn layer only; the System &
   Shortcuts tab gave a plain RGui key, not `07`. Lighting (`08`), mouse 4/5, media and "www" (`11`)
-  actions are SEEN (`akko-capture13.txt`); Magnetar offers all but "www"; lighting, mouse back/forward and media used on the board (Ilan, by 2026-11-28).
+  actions are SEEN (`akko-capture13.txt`); Magnetar offers all but "www"; lighting, mouse back/forward and media used on the board.
   "www" types `r`, the vendor's URL and Enter (`akko-capture14.txt`), so Magnetar leaves it out.
   `08 09 nn` (select effect) is not in the vendor's list; seen on the board only as the factory Fn keys.
-  Lighting on/off (`07 00 00 0b`, factory Fn+L, checked on the board 2026-11-29) is offered under
+  Lighting on/off (`07 00 00 0b`, factory Fn+L, checked on the board) is offered under
   Action → Lighting (named on the drawing, restored by profile backup on any key); assigned to another
-  key on Fn1 by Magnetar works on the board (Ilan, 2026-11-29). The app can't see it toggled, as it sends no report.
+  key on Fn1 by Magnetar works on the board. The app can't see it toggled, as it sends no report.
 - **Layer reset** `11 LL` payload `01`: SEEN on Default, Fn and Fn1 (`akko-capture14.txt`). The Fn read
   after it matches our factory Fn table (`tests/fixtures/vendor-actions.txt`). Fn1's reset was captured
   on an unmodified layer, so its effect wasn't seen; the read after it matches our factory Fn1
-  table (a copy of Default). Magnetar's Fn1 reset used on the board (Ilan, 2026-11-29).
+  table (a copy of Default). Magnetar's Fn1 reset used on the board.
 - **Key calibration**: Finish (`94 04`) is understood, but the stored bottom of F12 after a full
   press (2225) is not exactly the lowest `94 02` min seen (2204). The bit-15 flag in `94 02` is a
   unknown (not "reached bottom": it is set on untouched keys too). Bottom drift between sessions is
@@ -79,13 +78,13 @@ reflected in `akko-protocol.md`.
 - Trailing byte of the `13`/`19` entries: always `00`, meaning unknown. Magnetar writes back what it read.
 - Factory travel values: `akko-capture2.txt` reads 0.6 mm (matching the UI); `akko-capture.txt` read
   1.00 mm on 83 keys (and `0028` on another read). Where 1.00 came from isn't known; the board under test
-  had 1.00 mm on every key on 2026-11-21.
+  had 1.00 mm on every key.
 
 ## Existing tooling (`akkoctl`, widget)
 
 - Omarchy only loads plugins from `~/.config/omarchy/plugins/`, which a package can't write to:
   `bin/package` links the packaged widget there, so installing the `.pkg.tar.zst` by other means
-  leaves it unlinked. Used after `bin/package` (2026-11-25): the widget (linked from the package)
+  leaves it unlinked. Used after `bin/package`: the widget (linked from the package)
   changes profile and colour, and Magnetar catches up when its window regains focus. A dev
   `~/.local/bin/akkoctl` (from `bin/install`) wins over the packaged one, in the widget
   and in most shells' `PATH`, and goes stale unless reinstalled.
@@ -113,14 +112,14 @@ reflected in `akko-protocol.md`.
 - Pages: Keys (tabs Action, Travel, Advanced), Lighting (with per-key colours and the Visualiser
   effect), Macros, Settings (with Calibration, Profile backup and Device). Mural (workbench for app-streamed
   effects) has no sidebar entry: its code and tests stay, it comes back while a new effect is worked on. Sidebar
-  checked in the installed package (Ilan, 2026-11-29).
-- Settings page: used by hand on the board (2026-11-25): Win Key Lock and polling rates 8000,
-  4000, 2000 and 1000 Hz all work (typing checked after each). Win Key Lock is per profile (checked 2026-11-26);
+  checked in the installed package.
+- Settings page: used by hand on the board: Win Key Lock and polling rates 8000,
+  4000, 2000 and 1000 Hz all work (typing checked after each). Win Key Lock is per profile (checked);
   the polling rate looks global and the other two are unknown. All four are read with every batch, so a
   profile switch shows the board's values either way. The page shows the
   switches by name only: Combo Optimization's effect is unknown and Adaptive Calibration's is a
   likely match, not confirmed (see above).
-- Profile backup (Settings, `docs/profile-file.md`): used on the board (Ilan, 2026-11-29): save,
+- Profile backup (Settings, `docs/profile-file.md`): used on the board: save,
   restore, restore onto a near-factory profile, Undo restore, a file saved under another effect,
   swapping a SOCD pair, and hand-edited files refused with nothing changed all passed.
   The file holds the active effect's colour and speed only (each effect keeps its own; the others
@@ -139,16 +138,15 @@ reflected in `akko-protocol.md`.
   consumer usage `07` + effect (`02 00 00 07`–`1b`, reserved, ignored by the desktop) and Magnetar, while
   running, hears it read-only on the consumer node and sets the effect like the Lighting page. Needs the app
   running (no hint shown, on purpose); over 2.4 GHz/Bluetooth there is no node, so nothing happens. Used on
-  the board from Fn1 (Ilan, 2026-11-29): the effect switches, nothing shows on the desktop. Other OSes
+  the board from Fn1: the effect switches, nothing shows on the desktop. Other OSes
   ignore reserved usages, likely.
 - Polling rate: the board drops off USB right after the write and is back after ~1 s. The app waits
   1.2 s, then retries quietly for up to 10 s before showing an error. Anything queued in the same
   batch after the change is dropped.
-- Per-key colours (Lighting page): used on the board (2026-11-25): the LEDs match the drawing,
+- Per-key colours (Lighting page): used on the board: the LEDs match the drawing,
   and a colour set while Breathing runs is there on switching back to Custom. Per profile
-  (checked 2026-11-26, akko-protocol.md, Profile & device). No per-key brightness or effects.
-- Per-key colours, Undo/Redo and the saved copy ("differ", Keep the board's): used on the board
-  (Ilan, by 2026-11-28). Undo/Redo
+  (akko-protocol.md, Profile & device). No per-key brightness or effects.
+- Per-key colours, Undo/Redo and the saved copy ("differ", Keep the board's): used on the board. Undo/Redo
   (20 steps, in memory, this profile) covers key colours only, not brightness, effect or the board
   colour. The saved copy (`~/.config/magnetar/key-colors.ini`) is taken from a profile's first full
   read, then follows the app's own colour writes key by key; a read that differs never replaces
@@ -158,37 +156,36 @@ reflected in `akko-protocol.md`.
   `akkoctl` (and shown as read). The Lighting drawing shares the Keys sizing rule and matches it,
   except in a window too short for the Lighting options stacked under it: there it is smaller.
 - Keys page: editing many keys at once (one action, one advanced function on each, Remove on several)
-  was used on the board for Nothing / Restore default on three keys (2026-11-25), and one action on
-  three keys (Ilan, by 2026-11-28).
+  was used on the board for Nothing / Restore default on three keys, and one action on
+  three keys.
 - Advanced keys past 28: the `92 00` list answer is one frame whose len counts every ID (`a0` for
   80 keys) while only 28 fit. The core asks for the rest in packets as the vendor app does
   (`92 00 00 nn ii`, seen only on a 108-ID layout table in `akko-capture6b.txt`); if they don't add
   up, it reads each other key on its own and throws if the count differs. On the board with 40
-  advanced keys (2026-11-29) the packets added up and every record read back; the per-key
+  advanced keys the packets added up and every record read back; the per-key
   fallback still runs against the fake device only.
 - Advanced keys: Toggle (holds the action until the next tap), Multi-Point, Release and DKS were
-  used from the page on the board (2026-11-25); Mod-Tap and SOCD too (Ilan, by 2026-11-28).
+  used from the page on the board; Mod-Tap and SOCD too.
 - Advanced tab: hold time 0–1000 ms and Multi-Point depths 0.10–3.40 mm are the vendor app's
   (`akko-capture13.txt`). Hold time was captured on Mod-Tap only; Toggle uses the same range,
   assumed. DKS depths are the vendor app's 0.10–4.00 mm in 0.005 mm steps, one travel unit
-  (`akko-capture14.txt` marks 5, 7); a 4.00 mm depth saved, read back and worked on the board (Ilan, 2026-11-29). Depth boxes show
-  three decimals whole (`3.000`, installed package, Ilan, 2026-11-29). Multi-Point
+  (`akko-capture14.txt` marks 5, 7); a 4.00 mm depth saved, read back and worked on the board. Depth boxes show
+  three decimals whole (`3.000`, installed package). Multi-Point
   depths move in 0.01 mm steps (the vendor's step isn't known).
 - Advanced tab: an advanced key fires on the Default layer only: Fn+Insert with a Release trigger
-  on Insert did not fire it (2026-11-25). How it combines with the key's keymap action isn't
-  known. Per profile (checked 2026-11-26), read again on a profile switch.
+  on Insert did not fire it. How it combines with the key's keymap action isn't
+  known. Per profile (checked), read again on a profile switch.
 - Advanced tab: clearing one key of a SOCD pair leaves the other key's record on the board
-  (checked 2026-11-26). Magnetar always clears both, like the vendor app, so it never makes that
+  (checked). Magnetar always clears both, like the vendor app, so it never makes that
   state; if another tool did, Magnetar would show the whole pair from the one key left, and
   clearing it from Magnetar clears both. Whether such a leftover still acts as SOCD isn't known.
 - Advanced tab: a DKS row can hold several strokes (e.g. once at ↓1, then held ↑1→↑2): all 34
   patterns of the four points are offered. Rows of several strokes are composed from the stage
-  bits (`02`/`04`/`08`), never captured; "Once ↓1 ↑1" typed b then b on the board as expected
-  (2026-11-25), and other multi-stroke rows worked (Ilan, by 2026-11-28); not all 34 tried. Whether the vendor app can make them is unknown. Stage bytes that match no pattern are still shown as "another pattern" and kept.
+  bits (`02`/`04`/`08`), never captured; "Once ↓1 ↑1" typed b then b on the board as expected, and other multi-stroke rows worked; not all 34 tried. Whether the vendor app can make them is unknown. Stage bytes that match no pattern are still shown as "another pattern" and kept.
 - Advanced tab: Undo walks back the last 20 saves or removals and Redo walks forward again, both
   held in memory only (gone when the app closes) and cleared on a profile switch; a new save or
   removal drops what is left to redo. No keyboard shortcuts. Several undos in a row worked on the
-  board (2026-11-26), and so did Redo.
+  board, and so did Redo.
 - Advanced tab: keycap tags are short (MT, TG, RL, Multi, DKS, SOCD, the same in French) so they
   fit 1u keys from the minimum window size up; the editor and key list keep the full names.
 - Travel tab: each key shows its name (one line) over its actuation point, beside the full-height
@@ -200,14 +197,14 @@ reflected in `akko-protocol.md`.
   then replaces the editor column while it is open instead of sitting beside it, until an action
   is picked or Back is pressed (Save is in the column). In a short window DKS puts its four points
   beside its four actions. Saving from a tiled window (1028 × 574, a 1440p screen at 125 %)
-  worked on the desktop (2026-11-26).
+  worked on the desktop.
 - Macros page: recording maps a key event's `nativeScanCode()` to a HID
   usage assuming the Linux XKB keycode (evdev + 8), the same on Wayland and xcb (both record the
   right keys, checked by hand). Keys outside the evdev table (media keys, ...) record as nothing.
   The vendor app's recorder takes real mouse clicks but not volume keys (they act on the system).
 - Macros page: steps use keyboard usages or a mouse button: every one the Action tab offers (left,
   right, middle, back, forward; not shortcuts, not nothing). Left click (`20`/`a0` button `01`) is SEEN in
-  `akko-capture13.txt`; all five buttons (`01`–`05`, the keymap's numbering) run on the board 2026-11-26. Clicks aren't recorded (add them by hand); the vendor's
+  `akko-capture13.txt`; all five buttons (`01`–`05`, the keymap's numbering) run on the board. Clicks aren't recorded (add them by hand); the vendor's
   recorder takes them. Steps of unknown kinds are shown as "Unknown step" and kept on save. The
   vendor recorder has no media steps either. A step's key is changed from its row's list, along with
   its press or release partner (the next release / last press of that key); keys the list doesn't
@@ -216,7 +213,7 @@ reflected in `akko-protocol.md`.
   never pressed); keys still held at Stop get a release step at Stop's time.
   In a narrow steps box (< 560 u) the ↑ ↓ buttons hide to leave the key list room; dragging moves steps.
 - Macros page: a macro with a name and no steps can be saved (the blob format allows it); on the
-  board its key sends one empty keyboard report and nothing else (2026-11-25).
+  board its key sends one empty keyboard report and nothing else.
 - Travel page: Rapid Trigger 0.005–3.5 mm and dead zones 0–0.5 mm are the vendor app's ranges
   (`akko-capture13.txt`), so nothing the vendor app sets falls outside the sliders. Dragging a
   3.5 mm slider moves about 0.02 mm per pixel; finer values are typed in the mm box.
@@ -225,13 +222,13 @@ reflected in `akko-protocol.md`.
   board's only way out, and the old values can't be written back.
 - Calibration screen: while a session runs, other changes (profile shortcuts included) wait for Finish;
   the profile picker is disabled.
-- Travel page: per profile (checked 2026-11-26), read again on a profile switch.
+- Travel page: per profile (checked), read again on a profile switch.
 - Travel page: no "restore default" (the vendor app has none either; factory values aren't certain,
   see Units) and no presets. Undo walks back the last 20 changes and Redo walks forward again,
   held in memory only and cleared on a profile switch; a new change drops what is left to redo.
-  Used on the board (Ilan, by 2026-11-28). Switch model (`15 00`) and calibration aren't on the page.
+  Used on the board. Switch model (`15 00`) and calibration aren't on the page.
 - Travel page: dead zones are sent 7 keys per frame (12 frames for all keys), each a single packet,
-  the form checked on the board (all 83 keys, 2026-11-26). The vendor app sends one key per frame; a multi-packet `16 00` was
+  the form checked on the board (all 83 keys). The vendor app sends one key per frame; a multi-packet `16 00` was
   never sent.
 - Travel page: the keycap numbers are one size on every key, the largest that fits a 1u cap
   beside its depth gauge; at the minimum window size that is about 8 px with 14 px text
@@ -239,17 +236,17 @@ reflected in `akko-protocol.md`.
 - Keys page: system (`07`, except Lighting on/off `07 00 00 0b`), profile (`09`), "www" (`11`) and select-effect (`08 09 nn`) actions are
   shown but can't be assigned; the Fn layer's factory ones show as "System function" / "Profile N" /
   "Lighting control". The vendor's 15 lighting actions, mouse back/forward and media keys are
-  offered (Lighting, Mouse, Media), used on the board (Ilan, by 2026-11-28); Fn+Left/Right show the vendor's swapped
+  offered (Lighting, Mouse, Media), used on the board; Fn+Left/Right show the vendor's swapped
   "Direction right"/"Direction left".
 - Keys page: "Reset … layer to factory" (`11 LL`, then the layer read again) is offered on all three
-  layers; Default and Fn used on the board (Ilan, by 2026-11-28), Fn1 (`11 02`, `akko-capture14.txt`) on 2026-11-29. It resets at once, no confirmation; undone
+  layers; Default and Fn used on the board, Fn1 (`11 02`, `akko-capture14.txt`). It resets at once, no confirmation; undone
   only by setting the keys again. Per-key "Restore default" uses the factory table in `core/keymap.cpp`.
 - Keycap labels follow the desktop's layout (Wayland compositor keymap, else `XKB_DEFAULT_LAYOUT`,
   first group), read at start. On Qt's Wayland platform the app then follows a new keymap and the
   active group (`wl_keyboard.modifiers`, sent only while Magnetar has keyboard focus: a switch made
   in another window shows when Magnetar gets focus back). Until the first focus, a second group
   active at start shows as the first. Seen live: the compositor's keymap reaches the app's own
-  `wl_keyboard`; a layout switch worked on the desktop (Ilan, by 2026-11-28). X11/XWayland keeps what it read at
+  `wl_keyboard`; a layout switch worked on the desktop. X11/XWayland keeps what it read at
   start, and sessions without those variables keep the US names. Only the typing keys change;
   Enter, F1, arrows… keep their names. The CLI stays on US names.
 - Keys page: keycap legends fit whole from the app's minimum window size up (the drawing never
@@ -265,7 +262,7 @@ reflected in `akko-protocol.md`.
   linear over the board's whole range, so 0.30 and 0.60 mm differ by a few pixels; the value says it.
 - A key write the board doesn't keep shows as a connection error banner, then the keymap is re-read.
 - Profile names (`1a`/`9a PP`): the app reads and renames them (1–55 printable ASCII characters),
-  renaming used on the board (Ilan, by 2026-11-28). The vendor app's own length limit and non-ASCII names are
+  renaming used on the board. The vendor app's own length limit and non-ASCII names are
   unknown; a name can't be set back to the stock all-`ff` (never captured), so an empty name is
   refused. `akkoctl` and the bar widget still show "Profile N" (their JSON stays byte for byte), and
   so does a key bound to a profile switch on the Keys page.
@@ -275,20 +272,20 @@ reflected in `akko-protocol.md`.
   read again (reads only), since those change more than the report carries. Win lock (Fn+Win) sends
   no report: it shows when the window regains focus, when a page is shown, on Ctrl+R, and within
   2 s while Settings is shown in the active window (read again every 2 s there, reads only, not
-  while calibrating; `84 15` followed every Fn+Win within a second on the board, 2026-11-26).
+  while calibrating; `84 15` followed every Fn+Win within a second on the board).
   Fn+Left/Right (direction) and Fn+W (WASD swap) send nothing and aren't shown by the app.
-  Effect, speed, colour, brightness and profile were checked on the board (2026-11-26); the 2 s
-  Win lock read too (Ilan, by 2026-11-28). Brightness on the board was missed once (2026-11-25), most likely a listener left closed
+  Effect, speed, colour, brightness and profile were checked on the board; the 2 s
+  Win lock read too. Brightness on the board was missed once, most likely a listener left closed
   after its node went away unseen; fixed against the fake keyboard only. Changes made by `akkoctl` or
   the bar widget show when Magnetar's window regains focus (their write echoes reach the listener too,
   but aren't used).
 - Plugging in and out is noticed through a udev watch (`hidraw` add events of `38ee:0016`; remove
   events of the vendor node in use, matched by devpath). Unplug and
-  replug checked on the board (Ilan, by 2026-11-28). Without
+  replug checked on the board. Without
   udev, unplugging is noticed on the next read and "not found" is retried every 3 s; with it, every
   10 s as a fallback.
 - Firmware version byte order (`82 02` = `08 01` → v1.08, low byte first) rests on one sample.
-- Colour picker (Lighting): used by hand on the desktop with the board (Ilan, by 2026-11-28). A colour is sent when the field or hue strip is let go (or 300 ms
+- Colour picker (Lighting): used by hand on the desktop with the board. A colour is sent when the field or hue strip is let go (or 300 ms
   after the last arrow key), so the board doesn't follow the drag; the drawing does. After a send,
   the picker keeps the chosen colour until the read-back changes it: a write that fails without an
   error would leave it showing that colour. When the page is too narrow for it beside the option
@@ -299,15 +296,14 @@ reflected in `akko-protocol.md`.
   desktop). Other desktops without that key (KDE) get Qt's own font size, unscaled.
 - UI redesign (`docs/ui-plan.md`, items 1–18): checked offscreen (tests, EN/FR screenshots in
   a dark and the flexoki-light theme), reviewed on the desktop (findings R1–R8 in
-  `docs/ui-plan.md`, all fixed), then used with the board
-  (2026-11-25): mouse and keyboard navigation work on every page, a second light theme looks
+  `docs/ui-plan.md`, all fixed), then used with the board: mouse and keyboard navigation work on every page, a second light theme looks
   right, and the fullscreen layout is fine. Space toggles the lights only while no control has keyboard focus.
 - Fitting the window: on the desktop, fullscreen fits. At the default size (1440 × 920 layout px,
   1234 × 789 at 12 px), at half a 1080p screen (960 × 1030) and at a third (640 × 1030) every page
   fits (tests, EN and FR); the narrow reflow (bars under the keyboards wrap, colour picker under
   the options, Advanced key list under the keyboard below ~640 u, Multi-Point depths under their
   action, Travel's "Separate" switch under the Rapid Trigger title and shorter Travel sliders,
-  Macros list above the editor) checked on the desktop at half and a third of 1080p (Ilan, by 2026-11-28). Pages never
+  Macros list above the editor) checked on the desktop at half and a third of 1080p. Pages never
   scroll, even below the minimum size. At a third of the screen the Travel sliders are at their
   shortest (100 u, about 0.05 mm per pixel over Rapid Trigger's 3.5 mm): type exact values there.
 - Short windows (1028 × 574, a tiled window on a 1440p screen at 125 %): every page fits. Lighting
@@ -326,6 +322,19 @@ reflected in `akko-protocol.md`.
 - The feature-report path (`HidrawTransport::setFeature/getFeature`, `featureTransact`) is tested
   against a fake and against a non-HID node only, never a board. Its read delay and retry counts
   are left to the backend: none are measured.
+- App on the v1 board (installed package, v2 not plugged in), bugs to fix:
+  - Settings → Keyboard to use = v2 changes nothing: the sidebar still says v1, Connected, and the
+    app keeps talking to the v1. Picking a model must drop the other board at once (show the
+    picked one as not connected). Unplugging does update the sidebar.
+  - On plug-in, the "no permission, install the udev rule from the README" message shows for a few
+    seconds, then goes away by itself (the access is there): it shouldn't show at all, most likely
+    a race with udev applying `uaccess` after the node appears.
+  - Visualiser works, but about once a second it freezes and the board shows its last effect for
+    ~0.2 s, then the bars come back. Likely the ~1 s streaming sessions between batches
+    (`device_worker`) letting the v1 fall back to its own effect.
+- Naming isn't future-proof: the CLI is `akkoctl` and `--keyboard` takes `v1`/`v2`. Planned: rename
+  the CLI (`magnetarctl` or `magctl`, to pick) with its lock, state dir and log, and take full model
+  ids (`tac75he-v1`, `tac75he-v2`) everywhere a model is named, before anything is published.
 - App, several keyboards (not checked on a board): the choice
   is a model id, so two boards of the same model plugged in at once can't be told apart (the
   first is used; `chooseBoard` also takes an identity, the app doesn't offer it). Automatic picks
@@ -355,22 +364,20 @@ reflected in `akko-protocol.md`.
 ## Firmware behaviour
 - Older TAC75 HE units (serial's last 5 digits ≤ 32000) use a RongYuan controller, USB `3151:502d`,
   configured through 64-byte feature reports. Magnetar, `akkoctl` and the widget didn't find them
-  (2026-11-30, white K0028: `keyboard not found`). Magnetar now has a v1 backend (`RongYuanBoard`).
-  Read-only check on the white board (2026-12-01): `akkoctl --keyboard v1` `boards`, `status`,
+  (white K0028: `keyboard not found`). Magnetar now has a v1 backend (`RongYuanBoard`).
+  Read-only check on the white board: `akkoctl --keyboard v1` `boards`, `status`,
   `settings`, `keymap default` and `keymap fn` read correctly over feature reports (no write sent).
   Not yet run on the board: the app, and any write.
   `akkoctl settings` on v1 still prints `comboOptimization`/`adaptiveCalibration` (v1 has neither;
   kept so the JSON keeps its shape).
-  Colour mode `07` (our board's) reads as rainbow per monsgeek's code; what the board shows wasn't
-  checked by eye.
   What's known and the capture plan: `akko-protocol-3151.md`.
 - Two concurrent HID sessions wedge the keyboard: it stops sending keystrokes until a clean command
   arrives. Any tool must serialise access; the web app and our code can't run together.
 - Each effect stores its own colour and speed; `04 02` loads them (it doesn't reset speed).
 - Per-key colours (`06 00`): writes go in frames of at most 8 keys, the most ever captured in one
-  frame. A frame of 11 keys works too (read back 2026-11-26); Magnetar keeps 8. A write made while
-  Breathing runs sticks (read back under Breathing, Custom and Steady, 2026-11-26).
-- Per-key colours, unexplained reset (2026-11-26): during a board read (Steady, Breathing, one key
+  frame. A frame of 11 keys works too (read back); Magnetar keeps 8. A write made while
+  Breathing runs sticks (read back under Breathing, Custom and Steady).
+- Per-key colours, unexplained reset: during a board read (Steady, Breathing, one key
   written, Custom, back), profile 0's layout was found replaced by another one (73 of 83 keys:
   1–7, QWER, ASDF, ZXC, Space coloured, rest black). No Fn shortcut; the bar widget or the vendor
   app may have caused it (not ruled out). The same steps run twice more changed nothing. Restored
@@ -396,14 +403,14 @@ reflected in `akko-protocol.md`.
 ## RongYuan codec (`3151:502d`, `core/rongyuan_*`)
 Written from monsgeek-akko-linux's docs and code plus our read-only dump (`akko-capture-3151-reads1.txt`).
 `RongYuanBoard` uses it; nothing has been sent to the board: every write is DOCUMENTED at best.
-Every v1 write needs Ilan's yes before its first send (list in `akko-protocol-3151.md`, "What the
+Every v1 write needs my yes before its first send (list in `akko-protocol-3151.md`, "What the
 backend sends").
 - Transport timing (20 ms read delay, 5 reads, 3 resends, 30 / 250 ms after writes) is unmeasured.
   A paged read that keeps returning the previous answer is taken as a repeated page after 3 reads:
   a board that silently ignores a paged GET would be read as the page before.
 - Whether v502 needs a delay after `07`, `04`, `03` or `10` like after a commit: assumed (250 ms).
-- Colour mode: the backend follows their code (nibble 7 = rainbow, 8 = one colour; music effects
-  8 = rainbow, 4 = one colour). If our board shows white in Constant now, it's the other way round.
+- Colour mode: nibble 7 = rainbow is confirmed by eye on our board (it reads `07` and shows a
+  rainbow). 8 = one colour and the music modes' 8 = rainbow, 4 = one colour follow their code, unchecked.
 - `resetLayer` writes back the Default and Fn tables read on our board, taken as factory (GUESS for
   the Fn table: the vendor app had been used on this board).
 - DKS: the second point is the key's actuation point (`65 00`, shared with Travel); a DKS key's

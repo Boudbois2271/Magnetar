@@ -50,7 +50,7 @@ HE at `3151:502D`, firmware v502, device ID 2782, working with it) and
 `YaBulochka/akko-tac75-he-openrgb` (OpenRGB plugin, needs a patched firmware; not used). Both say
 their protocol came from the vendor's Windows driver and firmware; we never read those ourselves. Facts we
 take stay DOCUMENTED until our code has used them on the board (then KNOWN), and every write gets a
-fake-device test and Ilan's yes before its first send.
+fake-device test and my yes before its first send.
 
 Code: `core/rongyuan_protocol.*` (frames, `akko::ry`), `core/rongyuan_map.*` (to Magnetar's types),
 `core/rongyuan_board.*` (`RongYuanBoard`, the backend: what it sends below), tests in
@@ -134,8 +134,8 @@ Multi-byte values are **little-endian** here (big-endian on the BY Tech board).
 - Speed and brightness 0-4. On `07` the speed is inverted on the wire (0 = fastest); on `08` it isn't.
 - Option byte: high nibble = direction, or the user-picture slot (effect 13), or the music style
   (effects 20, 22); low nibble = colour mode.
-- Colour mode: 7 and 8 mean "one colour" and "rainbow", but their docs (8 = rainbow) and their code
-  (`DAZZLE_ON = 7`) disagree. Our board reads `07` in Constant white. Unresolved.
+- Colour mode: 7 = rainbow (DECODED: their code's `DAZZLE_ON = 7`; their docs say 8). Our board reads
+  `07` and shows a rainbow; with rainbow turned off it shows plain white (the RGB `ff ff ff`).
 - Music modes: option = `style << 4 | 4` (bars in the RGB colour) or `| 8` (rainbow); style 0
   vertical bars, 1 from the centre, 2 from the left.
 - Effects 0-25 (names from their code): 0 Off, 1 Constant, 2 Breathing, 3 Neon, 4 Wave, 5 Ripple,
@@ -237,7 +237,7 @@ v1 = this RongYuan board (`3151:502d`), v2 = the BY Tech board (`38ee:0016`) Mag
 | Feature | v2 (BY Tech) | v1 (RongYuan) | Codec |
 |---|---|---|---|
 | Profiles | yes, named | 4, no names | profile switch |
-| Global lighting effect, speed, brightness, colour | yes | yes (26 effects, own list) | `Led`; effect numbers don't match v2's; colour mode 7 = rainbow (backend) |
+| Global lighting effect, speed, brightness, colour | yes | yes (26 effects, own list) | `Led`; effect numbers don't match v2's; colour mode 7 = rainbow (seen on our board) |
 | Lighting on/off | yes | effect 0 | |
 | Per-key colours | yes | 5 user pictures | `setUserpic`; backend uses slot 0 under effect 13 |
 | Live per-key stream (Mural, Visualiser) | yes, stock firmware | no documented stream | — (`streamMural` throws) |

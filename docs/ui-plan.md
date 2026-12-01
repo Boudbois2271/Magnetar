@@ -11,7 +11,7 @@ Done on `main` (one commit per item), except:
 | Item | State |
 |---|---|
 | 6 | Done without the 100 ms selection fade (it would make tests that read colours racy). |
-| 10 | Skipped by Ilan: no empty-state or instructional sentences anywhere. |
+| 10 | Skipped: no empty-state or instructional sentences anywhere. |
 | 14 | Done without the empty-list sentence, for the same reason. |
 
 Checked offscreen only (tests, EN/FR screenshots in a dark and a light theme), not yet on the
@@ -109,7 +109,7 @@ key/value list, labels are sentence case, icons only where they replace words pe
 - The "not affiliated" disclaimer leaves the sidebar; it stays in Settings → About and the README.
 - Icons in the sidebar and on a few buttons (item 5).
 
-## Ilan's desktop review (2026-11-23), to fix
+## My desktop review, to fix
 
 Reviewed on the desktop after items 1–18. Not fixed yet; one commit per item.
 
