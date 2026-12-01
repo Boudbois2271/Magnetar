@@ -48,13 +48,16 @@ there: capture logs stay local and are gitignored.
 | `CLAUDE.local.md` | Private, gitignored session state and handoff notes (may not exist on your machine). |
 
 The repo copies are the source of truth; the installed copies don't update themselves. After
-editing, run `bin/test`, then `bin/install` for the CLI; `bin/package` updates everything.
+editing code, run `bin/test`, then `bin/install` for the CLI; `bin/package` updates everything.
+Docs-only changes (`*.md`, `docs/`) need no test run. The full run takes ~2 min (the app suite):
+while iterating, run only the suite or function you touched, the full run once before the commit,
+and never again on code already green since its last change.
 
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `bin/test` | Build, then every suite. Killed after 600 s with a "HUNG" message and exit 124 (`MAGNETAR_TEST_TIMEOUT=<s>` to change); the last test function printed is the one that hung. |
+| `bin/test` | Build, then every suite. Prints all but the PASS lines (full log in `build/last-test.log`, `MAGNETAR_TEST_VERBOSE=1` for all). Killed after 600 s with a "HUNG" message naming the hung function, exit 124 (`MAGNETAR_TEST_TIMEOUT=<s>` to change). One build per checkout at a time: a second run waits. Builds go through ccache when installed, so a fresh worktree builds in seconds. |
 | `MAGNETAR_SUITES=app bin/test <function>` | Only those suites (`core, cli, app, rongyuan, rongyuan-board`), so a function name reaches its suite. |
 | `MAGNETAR_SUITES=app MAGNETAR_SCREENSHOTS=<dir> MAGNETAR_SHOT_PAGES=settings bin/test screenshots` | Offscreen screenshots, both models, EN/FR, dark/light. `MAGNETAR_SHOT_PAGES` (comma-separated: `keys, lighting, macros, settings, reconcile`) shoots only the page a UI change touched; unset = all. |
 | `build/cli/magctl --keyboard v1 status` | Dev CLI on one board (`boards` lists them). |

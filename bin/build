@@ -1,9 +1,24 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Build everything into build/ (out of tree, gitignored).
+# One build at a time per checkout: a second bin/build or bin/test waits for the first, instead of
+# both writing build/ at once (that fails at the link step and looks like a real error).
+# ccache, when installed, caches compiles across worktrees, so a fresh worktree builds in seconds.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 mkdir -p "$root/build"
+if [ -z "${MAGNETAR_BUILD_LOCKED:-}" ]; then
+    exec 9>"$root/build/.lock"
+    if ! flock -n 9; then
+        echo "bin/build: another build or test run is using build/; waiting for it." >&2
+        flock 9
+    fi
+fi
+if [ -d /usr/lib/ccache/bin ]; then
+    # ccache's g++/gcc wrappers first in PATH (qmake's CONFIG+=ccache doesn't reach subprojects).
+    # Paths under the checkout are hashed relative to it, so worktrees share cache entries.
+    export PATH="/usr/lib/ccache/bin:$PATH" CCACHE_BASEDIR="$root"
+fi
 cd "$root/build"
 qmake6 "$root/magnetar.pro"
 make -j"$(nproc)"

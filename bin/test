@@ -6,12 +6,28 @@
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 limit="${MAGNETAR_TEST_TIMEOUT:-600}"
-"$root/bin/build" >/dev/null
-status=0
-timeout --kill-after=10 "$limit" "$root/build/tests/tests" "$@" || status=$?
+# Hold the build lock for the build and the run, so no other build relinks the tests mid-run.
+mkdir -p "$root/build"
+exec 9>"$root/build/.lock"
+if ! flock -n 9; then
+    echo "bin/test: another build or test run is using build/; waiting for it." >&2
+    flock 9
+fi
+MAGNETAR_BUILD_LOCKED=1 "$root/bin/build" >/dev/null
+# PASS lines are most of the output: the full log goes to build/last-test.log, the screen gets
+# everything else (failures, warnings, skips, totals). MAGNETAR_TEST_VERBOSE=1 shows it all.
+log="$root/build/last-test.log"
+filter=(grep -v '^PASS   :')
+[ -n "${MAGNETAR_TEST_VERBOSE:-}" ] && filter=(cat)
+set +e
+timeout --kill-after=10 "$limit" "$root/build/tests/tests" "$@" 2>&1 | tee "$log" | "${filter[@]}"
+status=${PIPESTATUS[0]}
+set -e
 if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
     echo "bin/test: HUNG: the tests gave no result within ${limit} s and were killed." >&2
-    echo "bin/test: the last test function named above is the one that hung (MAGNETAR_TEST_TIMEOUT=<s> to change the limit)." >&2
+    echo "bin/test: the hung test (full log and stack trace in $log):" >&2
+    grep -m 1 -A 1 '^Received signal' "$log" | tail -n 1 >&2 || true
+    echo "bin/test: MAGNETAR_TEST_TIMEOUT=<s> changes the limit." >&2
     exit 124
 fi
 exit "$status"
