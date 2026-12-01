@@ -35,7 +35,47 @@ Item {
         Layout.fillWidth: true
         Layout.preferredHeight: page.rowHeight
         spacing: 16 * ui.unit
-        Label { Layout.fillWidth: true; text: option.name; elide: Text.ElideRight }
+        readonly property real nameWidth: nameLabel.implicitWidth
+        Label { id: nameLabel; Layout.fillWidth: true; text: option.name; elide: Text.ElideRight }
+    }
+    // A backup row: Save… and Restore… side by side, the second under the first when the name
+    // and both don't fit on one line.
+    component BackupRow: OptionRow {
+        id: backupRow
+        property string kind  // "profile" or "keyboard"
+        property string saveName
+        property string restoreName
+        // Stacked, a little air above and below so it doesn't touch the next row.
+        Layout.preferredHeight: buttons.implicitHeight + (buttons.columns === 1 ? 2 * buttons.rowSpacing : 0)
+        GridLayout {
+            id: buttons
+            // Decided once the layout has settled: a binding would chase the page's own one/two
+            // column choice, which depends on this row's height.
+            readonly property real oneLineWidth: backupRow.nameWidth + backupRow.spacing + saveButton.implicitWidth
+                                                 + columnSpacing + restoreButton.implicitWidth
+            function place() { columns = backupRow.width >= oneLineWidth ? 2 : 1 }
+            onOneLineWidthChanged: Qt.callLater(place)
+            Connections { target: backupRow; function onWidthChanged() { Qt.callLater(buttons.place) } }
+            columns: 2
+            columnSpacing: 8 * ui.unit
+            rowSpacing: 6 * ui.unit
+            AppButton {
+                id: saveButton
+                objectName: backupRow.saveName
+                Layout.fillWidth: buttons.columns === 1  // one width when stacked
+                text: qsTr("Save…")
+                enabled: !backend.profileFileBusy
+                onClicked: page.saveTo(backupRow.kind)
+            }
+            AppButton {
+                id: restoreButton
+                objectName: backupRow.restoreName
+                Layout.fillWidth: buttons.columns === 1
+                text: qsTr("Restore…")
+                enabled: !backend.profileFileBusy
+                onClicked: page.restoreFrom(backupRow.kind)
+            }
+        }
     }
     // A switch setting: shows the read-back, not the click.
     component SettingRow: OptionRow {
@@ -346,35 +386,17 @@ Item {
                         enabled: frame.live
                         title: qsTr("Backup")
                         Rows {
-                            OptionRow {
+                            BackupRow {
                                 name: qsTr("Active profile")
-                                AppButton {
-                                    objectName: "saveProfileButton"
-                                    text: qsTr("Save…")
-                                    enabled: !backend.profileFileBusy
-                                    onClicked: page.saveTo("profile")
-                                }
-                                AppButton {
-                                    objectName: "restoreProfileButton"
-                                    text: qsTr("Restore…")
-                                    enabled: !backend.profileFileBusy
-                                    onClicked: page.restoreFrom("profile")
-                                }
+                                kind: "profile"
+                                saveName: "saveProfileButton"
+                                restoreName: "restoreProfileButton"
                             }
-                            OptionRow {
+                            BackupRow {
                                 name: qsTr("All %1 profiles").arg(backend.profileCount)
-                                AppButton {
-                                    objectName: "saveKeyboardButton"
-                                    text: qsTr("Save…")
-                                    enabled: !backend.profileFileBusy
-                                    onClicked: page.saveTo("keyboard")
-                                }
-                                AppButton {
-                                    objectName: "restoreKeyboardButton"
-                                    text: qsTr("Restore…")
-                                    enabled: !backend.profileFileBusy
-                                    onClicked: page.restoreFrom("keyboard")
-                                }
+                                kind: "keyboard"
+                                saveName: "saveKeyboardButton"
+                                restoreName: "restoreKeyboardButton"
                             }
                         }
                         // Offline: the app's copy back to the keyboard's last known state.

@@ -112,9 +112,11 @@ reflected in `akko-protocol.md`.
 
 ## Magnetar (desktop app)
 
-- Settings → Backup (board result): the Save… / Restore… buttons touch, no gap between them. Fix:
-  wrap the second button to its own line only as far as needed, small gap between buttons, rows
-  not spread far apart.
+- Settings → Backup: the Save… / Restore… buttons touched on my desktop. Now 8 units apart, and
+  Restore… goes under Save… when the name and both buttons don't fit. Checked offscreen only
+  (EN/FR, dark/light, default and 640 px wide, text at 140 %); not yet checked on my desktop. The
+  two rows still sit at the page's even row pitch, so the buttons of one row touch those of the
+  next, top to bottom.
 - Keyboard to use: the last choice is remembered (correct). On Automatic with both boards plugged
   in, the v2 must win over the v1; unchecked. More models later get a priority list.
 - Pages: Keys (tabs Action, Travel, Advanced), Lighting (with per-key colours and the Visualiser
