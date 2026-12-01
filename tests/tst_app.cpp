@@ -4376,6 +4376,7 @@ private slots:
     void keyboardChoiceIsKeptAndReconnects()
     {
         FakeBoard board;
+        board.model = findModel(kModelTac75heV1);  // the model picked below: a session finds it
         QTemporaryDir dir;
         const QString settings = dir.filePath("settings.ini");
         {
@@ -4430,6 +4431,7 @@ private slots:
 
         QSignalSpy model(&b, &Backend::modelChanged);
         b.setKeyboardChoice("tac75he-v1");
+        QTRY_VERIFY(b.connected());
         QTRY_COMPARE(b.modelId(), QString("tac75he-v1"));
         QVERIFY(model.count() > 0);
         QCOMPARE(b.boardName(), QString("Akko TAC75 HE v1"));
@@ -4441,6 +4443,60 @@ private slots:
         QVERIFY(b.keymap()[2].toMap().isEmpty());  // no Fn1 on the v1: not read
         b.setKeyboardChoice("");
         QTRY_COMPARE(b.modelId(), QString("tac75he-v2"));
+    }
+
+    // Only the v1 plugged in (opening any session finds it, as akko::chooseBoard falls back to the
+    // first board): picking the v2 drops the v1 and shows the v2 as not found, nothing more is
+    // sent to the v1; Automatic, or picking the v1, connects to it again.
+    void choosingAnAbsentModelDropsTheBoard()
+    {
+        FakeBoard v1;
+        v1.model = findModel(kModelTac75heV1);
+        QTemporaryDir dir;
+        Backend b(fakeSessions(v1), dir.filePath("state.json"), dir.filePath("settings.ini"));
+        QTRY_VERIFY(b.connected());
+        QCOMPARE(b.boardName(), QString("Akko TAC75 HE v1"));
+        QCOMPARE(b.modelId(), QString("tac75he-v1"));
+
+        b.setKeyboardChoice("tac75he-v2");
+        QVERIFY(!b.connected());  // at once, before any batch
+        QCOMPARE(b.boardName(), QString("Akko TAC75 HE v2"));
+        QTRY_COMPARE(b.errorKind(), QString("notFound"));
+        QVERIFY(!b.connected());
+        QCOMPARE(b.boardName(), QString("Akko TAC75 HE v2"));
+        QCOMPARE(b.modelId(), QString("tac75he-v2"));
+        QCOMPARE(b.maxBrightness(), 20);  // the v2's pages, not the v1's
+        std::size_t written, sessions;
+        {
+            std::lock_guard lock(v1.mutex);
+            written = v1.written.size();
+            sessions = v1.wanted.size();
+        }
+        b.setBrightness(2);
+        QTRY_VERIFY(v1.wanted.size() > sessions);  // that batch ran, and found no v2
+        QTest::qWait(100);
+        {
+            std::lock_guard lock(v1.mutex);
+            QCOMPARE(v1.written.size(), written);
+        }
+        QVERIFY(!b.connected());
+
+        b.setKeyboardChoice("");  // manual → Automatic
+        QTRY_VERIFY(b.connected());
+        QCOMPARE(b.boardName(), QString("Akko TAC75 HE v1"));
+        QCOMPARE(b.modelId(), QString("tac75he-v1"));
+
+        b.setKeyboardChoice("tac75he-v1");  // Automatic → manual, that board present
+        QTRY_COMPARE(v1.wanted.back(), std::string(kModelTac75heV1));
+        QTRY_VERIFY(b.connected());
+        QCOMPARE(b.modelId(), QString("tac75he-v1"));
+
+        b.setKeyboardChoice("tac75he-v2");  // manual → another manual
+        QVERIFY(!b.connected());
+        QTRY_COMPARE(b.errorKind(), QString("notFound"));
+        b.setKeyboardChoice("tac75he-v1");
+        QTRY_VERIFY(b.connected());
+        QCOMPARE(b.boardName(), QString("Akko TAC75 HE v1"));
     }
 
     // The model's limits and what it lacks, in the backend: the v1's values, and refusals

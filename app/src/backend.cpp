@@ -102,18 +102,20 @@ const std::pair<akko::BaseSetting, const char *> kBaseSettingNames[] = {
 
 const akko::Model &Backend::model() const
 {
-    if (m_state.model)
-        return *m_state.model;
-    if (const akko::Model *chosen = akko::findModel(m_keyboardChoice.toStdString()))
+    const akko::Model *chosen = akko::findModel(m_keyboardChoice.toStdString());
+    if (m_state.model && (!chosen || chosen == m_state.model))
+        return *m_state.model;  // the last board read, unless another model was picked since
+    if (chosen)
         return *chosen;
     return akko::models().front();
 }
 
 QString Backend::boardName() const
 {
-    if (m_connected && m_state.model)
+    const akko::Model *chosen = akko::findModel(m_keyboardChoice.toStdString());
+    if (m_connected && m_state.model && (!chosen || chosen == m_state.model))
         return QString::fromStdString(m_state.model->name);
-    if (const akko::Model *chosen = akko::findModel(m_keyboardChoice.toStdString()))
+    if (chosen)
         return QString::fromStdString(chosen->name);
     return QStringLiteral("Akko TAC75 HE");
 }
@@ -180,6 +182,11 @@ void Backend::setKeyboardChoice(const QString &id)
     if (!m_settingsFile.isEmpty())
         QSettings(m_settingsFile, QSettings::IniFormat).setValue("keyboard/choice", id);
     emit keyboardChoiceChanged();
+    const akko::Model *chosen = akko::findModel(id.toStdString());
+    if (m_connected && chosen && m_state.model != chosen) {
+        m_connected = false;  // another model picked: the board in use is dropped at once
+        emit connectionChanged();
+    }
     emit modelChanged();  // the name shown without a board follows the choice
     // The next session opens the chosen board: whatever comes back is read whole.
     m_worker->setWanted(id.toStdString());
@@ -1439,6 +1446,9 @@ QString Backend::classifyError(const QString &message)
 
 void Backend::applyState(const Snapshot &s)
 {
+    const akko::Model *chosen = akko::findModel(m_keyboardChoice.toStdString());
+    if (chosen && s.model != chosen)
+        return;  // read before another model was picked: the next batch says how that one is
     if (s.restarting) {
         // Keep showing what is on screen, with the new polling rate, until the board is back.
         m_state.base.pollingRate = s.base.pollingRate;

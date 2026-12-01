@@ -323,9 +323,10 @@ reflected in `akko-protocol.md`.
   against a fake and against a non-HID node only, never a board. Its read delay and retry counts
   are left to the backend: none are measured.
 - App on the v1 board (installed package, v2 not plugged in), bugs to fix:
-  - Settings → Keyboard to use = v2 changes nothing: the sidebar still says v1, Connected, and the
-    app keeps talking to the v1. Picking a model must drop the other board at once (show the
-    picked one as not connected). Unplugging does update the sidebar.
+  - Fixed, not checked on the board yet: Settings → Keyboard to use = v2 while only the v1 is
+    plugged in now drops the v1 at once and shows the v2 as not found (a session on another model
+    than the one picked is refused). The read-only listeners (Fn reports, effect keys) stay open on
+    the v1's nodes until another board is read.
   - On plug-in, the "no permission, install the udev rule from the README" message shows for a few
     seconds, then goes away by itself (the access is there): it shouldn't show at all, most likely
     a race with udev applying `uaccess` after the node appears.

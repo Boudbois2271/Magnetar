@@ -7,7 +7,8 @@
 // about a second, letting go of the lock between slices and as soon as an action is queued. A
 // board without Mural frames but with an on-board music visualiser (Model::visualiserBands) gets
 // the band source instead (Board::streamBands).
-// Which keyboard a session opens: the one setWanted() names (a model id), or the first plugged in.
+// Which keyboard a session opens: the one setWanted() names (a model id; while it isn't plugged in,
+// sessions fail with "keyboard not found"), or the first plugged in.
 #pragma once
 
 #include "board.h"
