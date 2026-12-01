@@ -401,6 +401,11 @@ private slots:
         QCOMPARE(cli::pickBoard(both, "").configNode, std::string("/dev/hidraw7"));
         QCOMPARE(cli::pickBoard(both, "tac75he-v1").configNode, std::string("/dev/hidraw2"));
         QCOMPARE(cli::pickBoard(both, "usb-a-1").configNode, std::string("/dev/hidraw7"));
+        // Full model ids and their short aliases pick the same board (--keyboard and $MAGCTL_KEYBOARD).
+        for (const char *name : {"v1", "tac75he-v1", "TAC75HE-V1"})
+            QCOMPARE(cli::pickBoard(both, cli::keyboardName(name)).configNode, std::string("/dev/hidraw2"));
+        for (const char *name : {"v2", "tac75he-v2"})
+            QCOMPARE(cli::pickBoard(both, cli::keyboardName(name)).configNode, std::string("/dev/hidraw7"));
 
         const std::vector<FoundBoard> onlyV2{both[0]};
         const auto error = [](std::span<const FoundBoard> boards, const std::string &wanted) {
