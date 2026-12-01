@@ -476,7 +476,10 @@ private:
     void startCapture();
     void captured(const akko::KeyboardData &board, const akko::Model *model);
     // The board's state becomes the last known state and the app's; the app's copy goes.
-    void acceptKeyboard(const akko::KeyboardData &board, const akko::Model *model);
+    // stateIsCurrent = false after a write: the shown state is still the one from before it, and
+    // tracking it would put the old keys back as the last known state (saved if the app quits
+    // before the read-back). The read-back's state is tracked when it comes.
+    void acceptKeyboard(const akko::KeyboardData &board, const akko::Model *model, bool stateIsCurrent = true);
     void reconcileFailed(const QString &detail);
     std::optional<akko::KeyboardData> reconcileState(const QString &state) const;
     // Follows what the app reads and writes into the last known state.

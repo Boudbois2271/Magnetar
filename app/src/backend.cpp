@@ -2269,7 +2269,7 @@ void Backend::captured(const akko::KeyboardData &board, const akko::Model *m)
     emit reconcileChanged();
 }
 
-void Backend::acceptKeyboard(const akko::KeyboardData &board, const akko::Model *m)
+void Backend::acceptKeyboard(const akko::KeyboardData &board, const akko::Model *m, bool stateIsCurrent)
 {
     m_store->setLastKnown(*m, board);
     m_store->dropAppCopy(*m);
@@ -2283,7 +2283,8 @@ void Backend::acceptKeyboard(const akko::KeyboardData &board, const akko::Model 
     emit reconcileChanged();
     updateAppChanged();
     emit offlineChanged();
-    trackLastKnown(m_state);
+    if (stateIsCurrent)
+        trackLastKnown(m_state);
 }
 
 void Backend::reconcileFailed(const QString &detail)
@@ -2374,7 +2375,7 @@ void Backend::reconcileWrite(const QString &state)
             dropUndo(s);
             if (akko::applyKeyboard(kb, want, plan, now.active)) {
                 s.restarting = true;  // polling rate: read again when the keyboard is back
-                QMetaObject::invokeMethod(this, [this, want, m] { acceptKeyboard(want, m); }, Qt::QueuedConnection);
+                QMetaObject::invokeMethod(this, [this, want, m] { acceptKeyboard(want, m, false); }, Qt::QueuedConnection);
                 return;
             }
         }
@@ -2382,7 +2383,7 @@ void Backend::reconcileWrite(const QString &state)
         storeKeyboard(s, after);
         for (const auto &c : after.profiles[std::size_t(after.active)].colors)
             s.colorsWritten.push_back({after.active, c});
-        QMetaObject::invokeMethod(this, [this, after, m] { acceptKeyboard(after, m); }, Qt::QueuedConnection);
+        QMetaObject::invokeMethod(this, [this, after, m] { acceptKeyboard(after, m, false); }, Qt::QueuedConnection);
     });
 }
 
