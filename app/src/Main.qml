@@ -51,6 +51,8 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+1"; context: Qt.ApplicationShortcut; enabled: !backend.calibrating; onActivated: backend.setProfile(1) }
     Shortcut { sequence: "Ctrl+2"; context: Qt.ApplicationShortcut; enabled: !backend.calibrating; onActivated: backend.setProfile(2) }
     Shortcut { sequence: "Ctrl+3"; context: Qt.ApplicationShortcut; enabled: !backend.calibrating; onActivated: backend.setProfile(3) }
+    Shortcut { sequence: "Ctrl+4"; context: Qt.ApplicationShortcut; enabled: !backend.calibrating && backend.profileCount >= 4; onActivated: backend.setProfile(4) }
+    Shortcut { sequence: "Ctrl+,"; context: Qt.ApplicationShortcut; onActivated: win.page = 3 }
 
     // Right-to-left languages mirror the window; the Translator sets the layout direction.
     Item {
@@ -377,7 +379,9 @@ ApplicationWindow {
                     // Keys, then what they do. "+" between caps is a separator, not a cap.
                     readonly property var shortcuts: [
                         { keys: [qsTr("Space")], label: qsTr("Lights on or off") },
-                        { keys: ["Ctrl", "+", "1", "2", "3"], label: qsTr("Switch profile") },
+                        { keys: ["Ctrl", "+"].concat(Array.from({ length: Math.max(backend.profileCount, 1) }, (_, i) => String(i + 1))),
+                          label: qsTr("Switch profile") },
+                        { keys: ["Ctrl", "+", ","], label: qsTr("Open Settings") },
                         { keys: ["Ctrl", "+", "R"], label: qsTr("Read the keyboard again") },
                         { keys: ["?"], label: qsTr("Show or hide shortcuts") },
                         { keys: ["Q"], label: qsTr("Quit") }
