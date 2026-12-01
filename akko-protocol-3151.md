@@ -107,7 +107,7 @@ What answers look like (DECODED):
 |---|---|---|---|
 | `01` | factory reset | `[01]`: Magnetar never sends it | DOCUMENTED (doc only) |
 | `03` / `83` | polling rate | set `[03, 00, code]`; answer `[2]` = code. Codes 0-6 = 8000, 4000, 2000, 1000, 500, 250, 125 Hz | DOCUMENTED; `83` echoed (= code 0, 8000 Hz, plausible: high speed USB) |
-| `04` / `84` | profile | `[04, p]`, p 0-3; answer `[1]` | DOCUMENTED; `84` echoed (= profile 0) |
+| `04` / `84` | profile | `[04, p]`, p 0-3; answer `[1]` | KNOWN: Magnetar's connect read cycles profiles 0-3 and back on our board, 2026-12-01 |
 | `85` | LED on/off | read only; off = effect 0 | DOCUMENTED; echoed |
 | `06` / `86` | debounce | `[06, ms]`, 0-50 | DOCUMENTED; `86` echoed |
 | `07` / `87` | LED | `[07, mode, speed, brightness, option, r, g, b, chk8]` (below) | DECODED read: `01 02 04 07 ff ff ff` = Constant, speed 2, brightness 4, white |

@@ -350,15 +350,23 @@ reflected in `akko-protocol.md`.
   as the board is expected to. Its music effect stays on between the ~1 s streaming sessions
   (checked on the board: no flash every second) and through read-only batches (the refresh when the
   window gains focus, Fn reports, the retry timer), and goes back only when the stream stops or a
-  write needs the board. The focus case is fixed against a fake, not checked on the board yet.
+  write needs the board. The focus case is checked on the board too (2026-12-01).
   While the music effect is held, a read keeps the lighting read before the stream (the board shows
   the music effect), so a lighting change made elsewhere meanwhile shows only after the stream.
-- Last known state and offline editing (`app/src/offline_store.*`, `core/memory_board.*`), tested
-  against fakes only:
+- Last known state and offline editing (`app/src/offline_store.*`, `core/memory_board.*`).
+  Checked on the boards (2026-12-01): the v1 profile cycle on connect; close and reopen; the
+  offline v2 workflow (edit, save all, reset to last known, plug in: no dialog); the three reconcile
+  cases appear when expected. Bugs found on the board, open:
+  - The v1 asks "differs from its last known state" on every connect though nothing changed.
+  - Unplug and replug: while it loads, the banner says "Another program is using the keyboard…"
+    (likely our own reconnect racing the lock or the connect read).
+  - Lighting changed elsewhere (widget, Fn keys) brings up the dialog; it should be caught up
+    silently. The dialogs are being redesigned (exports apart from loads, a way back to the last
+    known state in the combined case).
   - Each new connection (start, plug-in, another keyboard picked) reads every profile
     (`readKeyboard`: the board switches profile and back, so its lighting changes for a moment) and
     compares with the last known state in `~/.local/state/magnetar/<model>-last-known.json`. On the v1
-    that is the `04` profile switch, DOCUMENTED only: never sent to the board before this. Keys
+    that is the `04` profile switch (KNOWN since 2026-12-01). Keys
     typed during that read (a second or two) use whichever profile is active at that moment.
   - While connected, the last known state follows the snapshot of the active profile (written 1 s
     after a change and when the app closes). It must match a full read exactly, or the next start asks
