@@ -1591,7 +1591,9 @@ private slots:
         QVERIFY(b.macroValid(record("ab", 0x04)));
         QVERIFY(b.saveMacro(-1, record("ab", 0x04)));
         QTRY_COMPARE(b.macros().size(), 1);
+        QTRY_VERIFY(!b.macroBusy());
         QVERIFY(b.saveMacro(-1, record("cd", 0x05)));
+        QTRY_VERIFY(!b.macroBusy());
         QVERIFY(b.saveMacro(-1, record("ef", 0x06)));
         QTRY_COMPARE(b.macros().size(), 3);
         const auto first = b.macros()[0].toMap();
@@ -1681,6 +1683,48 @@ private slots:
         QTRY_VERIFY(board.writesOf(0x85, 0x00) > reads);
     }
 
+    // Save pressed again before the first save is read back saves once: the backend refuses a
+    // second macro write while one is on its way, and the page's Save and Delete are disabled.
+    void macroWritesGoOneAtATime()
+    {
+        FakeBoard board;
+        QTemporaryDir dir;
+        Backend b(fakeSessions(board), dir.filePath("state.json"));
+        QTRY_VERIFY(b.macrosReady());
+        QSignalSpy busy(&b, &Backend::macroBusyChanged);
+        {
+            std::lock_guard lock(board.mutex);
+            board.gated = true;  // the next batch waits
+        }
+        const QVariantMap ab{{"name", "ab"}, {"steps", QVariantList{}}};
+        QVERIFY(b.saveMacro(-1, ab));
+        QVERIFY(b.macroBusy());
+        QVERIFY(!b.saveMacro(-1, ab));
+        QVERIFY(!b.deleteMacro(0));
+        board.release();
+        QTRY_VERIFY(!b.macroBusy());
+        QCOMPARE(b.macros().size(), 1);  // shown by the time Save comes back
+        QCOMPARE(busy.count(), 2);
+        QTest::qWait(50);
+        QCOMPARE(b.macros().size(), 1);
+
+        // A failed batch frees it too.
+        {
+            std::lock_guard lock(board.mutex);
+            board.failWith = "keyboard not found (is it plugged in?)";
+        }
+        QVERIFY(b.deleteMacro(0));
+        QTRY_VERIFY(!b.macroBusy());
+        {
+            std::lock_guard lock(board.mutex);
+            board.failWith.clear();
+        }
+        QTRY_VERIFY(b.connected());
+        QTRY_VERIFY(!b.macroBusy());
+        QVERIFY(b.deleteMacro(0));
+        QTRY_COMPARE(b.macros().size(), 0);
+    }
+
     // A board that keeps no macro names (the v1) is told where the app's state folder keeps them,
     // and a macro it holds without a name doesn't stop another one being saved.
     void unnamedMacrosDontBlockSaving()
@@ -1700,9 +1744,11 @@ private slots:
         QVERIFY(b.saveMacro(-1, first));
         QTRY_COMPARE(b.macros().size(), 1);
         QCOMPARE(b.macros()[0].toMap().value("name").toString(), QString());
-        QTRY_VERIFY(b.saveMacro(-1, QVariantMap{{"name", "cd"}, {"steps", QVariantList{}}}));
+        QTRY_VERIFY(!b.macroBusy());
+        QVERIFY(b.saveMacro(-1, QVariantMap{{"name", "cd"}, {"steps", QVariantList{}}}));
         QTRY_COMPARE(b.macros().size(), 2);
-        QTRY_VERIFY(b.saveMacro(0, QVariantMap{{"name", "ef"}, {"steps", QVariantList{}}}));
+        QTRY_VERIFY(!b.macroBusy());
+        QVERIFY(b.saveMacro(0, QVariantMap{{"name", "ef"}, {"steps", QVariantList{}}}));
         QVERIFY(!b.saveMacro(0, QVariantMap{{"name", "e"}, {"steps", QVariantList{}}}));  // the one sent is checked
     }
 
@@ -4087,7 +4133,11 @@ private slots:
         QCOMPARE(steps().size(), 4);
         QCOMPARE(page->property("draft").toMap().value("name").toString(), QString("ab"));
         QMetaObject::invokeMethod(save, "clicked");
+        QVERIFY(!save->property("enabled").toBool());  // until the save is read back
+        QMetaObject::invokeMethod(save, "clicked");      // ignored
         QTRY_COMPARE(w.backend.macros().size(), 1);
+        QTest::qWait(50);
+        QCOMPARE(w.backend.macros().size(), 1);
         // The new macro is selected and shows the read-back: nothing left to save.
         QTRY_COMPARE(page->property("index").toInt(), 0);
         QVERIFY(!page->property("dirty").toBool());

@@ -68,7 +68,7 @@ Item {
     }
     readonly property int usedAfterSave: backend.macroStorage.used - (page.saved ? page.saved.size + 4 : 0) + page.sizeOf(page.record)
     readonly property bool fits: page.usedAfterSave <= backend.macroStorage.max
-    readonly property bool canSave: page.dirty && !page.recording && page.fits && backend.macroValid(page.record)
+    readonly property bool canSave: page.dirty && !page.recording && page.fits && !backend.macroBusy && backend.macroValid(page.record)
 
     // Keys of the active profile bound to macro i, on any layer.
     function boundKeys(i) {
@@ -818,6 +818,7 @@ Item {
                     kind: "quiet"
                     iconName: "trash-2"
                     text: qsTr("Delete macro")
+                    enabled: !backend.macroBusy
                     onClicked: deleteDialog.open()
                 }
 

@@ -86,6 +86,9 @@ class Backend : public QObject {
     Q_PROPERTY(QVariantList macros READ macros NOTIFY stateChanged)
     Q_PROPERTY(QVariantMap macroStorage READ macroStorage NOTIFY stateChanged)
     Q_PROPERTY(QVariantMap macroLimits READ macroLimits CONSTANT)
+    // A macro save or delete is on its way: until its batch is read back, saveMacro() and
+    // deleteMacro() refuse another (Save pressed twice would save twice).
+    Q_PROPERTY(bool macroBusy READ macroBusy NOTIFY macroBusyChanged)
     // Calibration page. calibrating: a session is running (the keys don't type). calibrationDepth:
     // key ID (string) → how far down the key has been this session, 0-100 % of its stored travel.
     // calibrationFull: keys at kCalibrationFull % or more. calibrationSaved: keys whose stored
@@ -211,6 +214,7 @@ public:
     QVariantList macros() const { return m_macros; }
     QVariantMap macroStorage() const;  // {used, max} in bytes
     QVariantMap macroLimits() const;   // name length, standard delay, max delay, max repeat, step kinds
+    bool macroBusy() const { return m_macroBusy; }
 
     // The model the pages follow (see boardName).
     const akko::Model &model() const;
@@ -457,6 +461,7 @@ signals:
     void keyboardsChanged();
     void offlineChanged();
     void reconcileChanged();
+    void macroBusyChanged();
 
 private:
     void post(const std::string &key, DeviceWorker::Action action);
@@ -512,6 +517,10 @@ private:
     int m_calibrationSaved = -1;
     QString m_profileBackupDir;
     bool m_profileFileBusy = false;
+    bool m_macroBusy = false;
+    std::atomic<bool> m_macroRan{false};  // the busy macro write ran (set on the worker)
+    void postMacro(DeviceWorker::Action action);
+    void endMacroBusy();
     QVariantMap m_profileFileResult;
     QVariantMap m_profileFilePending;  // the running one, reported as failed if its batch fails
     QString m_undoBackup;

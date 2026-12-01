@@ -17,6 +17,7 @@
 #include <QMetaObject>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QScopeGuard>
 #include <QSettings>
 
 #include <algorithm>
@@ -1027,6 +1028,30 @@ QVariantMap Backend::macroLimits() const
                                           int(akko::kMacroMouseForward)}}};
 }
 
+void Backend::postMacro(DeviceWorker::Action action)
+{
+    m_macroBusy = true;
+    m_macroRan = false;
+    emit macroBusyChanged();
+    post({}, [this, action = std::move(action)](akko::Board &kb, Snapshot &s) {
+        try {
+            action(kb, s);
+        } catch (...) {
+            m_macroRan = true;
+            throw;
+        }
+        m_macroRan = true;
+    });
+}
+
+void Backend::endMacroBusy()
+{
+    if (!m_macroBusy)
+        return;
+    m_macroBusy = false;
+    emit macroBusyChanged();
+}
+
 bool Backend::macroValid(const QVariantMap &record) const
 {
     const auto m = macroFromVariant(record);
@@ -1049,9 +1074,9 @@ bool Backend::saveMacro(int index, const QVariantMap &record)
     for (auto &other : list)
         if (other.name.empty())
             other.name = "--";
-    if (!akko::macroProblem(*m).empty() || !akko::macrosProblem(list).empty())
+    if (m_macroBusy || !akko::macroProblem(*m).empty() || !akko::macrosProblem(list).empty())
         return false;
-    post({}, [index, macro = *m](akko::Board &kb, Snapshot &s) {
+    postMacro([index, macro = *m](akko::Board &kb, Snapshot &s) {
         freshMacros(kb, s);
         auto macros = s.macros;
         if (index < 0)
@@ -1067,9 +1092,9 @@ bool Backend::saveMacro(int index, const QVariantMap &record)
 
 bool Backend::deleteMacro(int index)
 {
-    if (!macrosReady() || index < 0 || index >= int(m_state.macros.size()))
+    if (m_macroBusy || !macrosReady() || index < 0 || index >= int(m_state.macros.size()))
         return false;
-    post({}, [index](akko::Board &kb, Snapshot &s) {
+    postMacro([index](akko::Board &kb, Snapshot &s) {
         freshMacros(kb, s);
         if (index >= int(s.macros.size()))
             throw akko::Error("macro " + std::to_string(index + 1) + " is no longer on the keyboard");
@@ -1465,6 +1490,11 @@ QString Backend::classifyError(const QString &message)
 
 void Backend::applyState(const Snapshot &s)
 {
+    // The batch that ran the macro write is read back: once s is shown, another may go.
+    const auto macroDone = qScopeGuard([this, done = m_macroBusy && m_macroRan] {
+        if (done)
+            endMacroBusy();
+    });
     const akko::Model *chosen = akko::findModel(m_keyboardChoice.toStdString());
     if (chosen && s.model != chosen)
         return;  // read before another model was picked: the next batch says how that one is
@@ -1703,6 +1733,7 @@ void Backend::finishCalibration()
 
 void Backend::applyError(const QString &message)
 {
+    endMacroBusy();  // the batch failed or was dropped: the write ran or never will
     if (m_profileFileBusy) {
         // The batch failed before the save or restore could say how it went.
         QVariantMap result = m_profileFilePending;
