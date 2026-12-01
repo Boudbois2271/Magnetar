@@ -924,6 +924,30 @@ private slots:
         QVERIFY_THROWS_EXCEPTION(Error, r.kb.deleteMacro(1));
     }
 
+    void emptyMacroKeepsItsSlot()
+    {
+        Rig r;
+        auto macros = r.kb.readMacros();
+        macros.push_back(Macro{"Empty", {}});
+        const auto back = r.kb.writeMacros(macros);
+        QCOMPARE(back.size(), std::size_t(2));
+        QVERIFY(back[1].steps.empty());
+        const auto w = r.sent(0x0b);
+        QCOMPARE(w.size(), std::size_t(1));
+        QCOMPARE_FRAME(w[0], "0b 01 00 38 01 00 00 ba 01 00 00 00");  // repeat 1, end marker
+        QCOMPARE(r.kb.readMacros().size(), std::size_t(2));
+
+        // Between two macros, then removed: the last slot goes back to repeat 0.
+        macros.push_back(macros[0]);
+        QCOMPARE(r.kb.writeMacros(macros).size(), std::size_t(3));
+        QCOMPARE(r.kb.deleteMacro(0).macros.size(), std::size_t(2));
+        QVERIFY(r.kb.readMacros()[0].steps.empty());
+        QCOMPARE(r.kb.deleteMacro(0).macros.size(), std::size_t(1));
+        QCOMPARE(r.fake.macros[256], std::uint8_t(0));  // slot 1: repeat 0, no steps
+        r.kb.writeMacros(std::vector<Macro>{});
+        QCOMPARE(r.kb.readMacros().size(), std::size_t(0));
+    }
+
     // ---- Calibration ----
 
     void calibrate()

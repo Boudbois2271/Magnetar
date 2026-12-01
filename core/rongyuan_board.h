@@ -132,7 +132,9 @@ public:
     std::vector<AdvancedKey> clearAdvanced(std::uint16_t key) override;
     std::vector<AdvancedKey> clearAdvanced(std::span<const std::uint16_t> keys) override;
 
-    // Slot i = macro i, trailing empty slots left out. No names (Macro::name stays empty).
+    // Slot i = macro i, up to the last slot in use: not erased, and a repeat count or steps (a
+    // macro with no steps is written with repeat 1, an emptied slot with repeat 0). No names
+    // (Macro::name stays empty).
     std::vector<Macro> readMacros() override;
     // At most 16 macros of key steps, each ≤ 256 bytes encoded; only the slots that change are
     // written (0b, last page commits), emptied slots included. Slot repeat counts are kept.

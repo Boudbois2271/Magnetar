@@ -185,6 +185,9 @@ brightness, ← → direction, `\` colour, Home PgUp PgDn End → effects (`0d 0
 - `GET_MACRO` steps 512 bytes per index (documented firmware bug, v407): slot n is index n/2, pages
   `(n % 2) × 4` to `+3`. DECODED in part: index 0 page 0 = our macro 0, index 2 page 0 = erased.
 - Our macro 0 (DECODED): repeat 5, a b c Space typed with 30 ms delays.
+- What Magnetar writes (its own convention, the firmware has no "in use" flag): a macro with no
+  steps = repeat 1 (or the slot's count) and the end marker; a removed macro = repeat 0 and the end
+  marker. Read back, a slot is in use when not erased and its repeat or steps are not 0.
 
 ### Magnetism (`65` / `e5`)
 
