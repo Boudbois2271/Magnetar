@@ -5200,6 +5200,46 @@ private slots:
         QVERIFY(b.reconcile().isEmpty());
     }
 
+    // Regression (v1, board result): saving or deleting a macro brought "differs from its last
+    // known state" at the next full read. The v1's macros are one set for every profile; the last
+    // known state took the change on the active profile only.
+    void sharedMacrosKeepTheLastKnownStateWhole()
+    {
+        QVERIFY(findModel(kModelTac75heV1)->macrosShared);
+        // The fake keeps one macro list for every profile, like the v1: the v2 with that flag (a
+        // v1-model fake doesn't read back as a v1 would, top dead zone and Fn1 included).
+        static Model shared = *findModel(kModelTac75heV2);
+        shared.macrosShared = true;
+        FakeBoard board;
+        board.model = &shared;
+        QTemporaryDir dir;
+        const QString offline = dir.filePath("offline");
+        auto record = [](const QString &name, int usage) {
+            return QVariantMap{{"name", name},
+                               {"steps", QVariantList{QVariantMap{{"press", true}, {"usage", usage}, {"delay", 30}},
+                                                      QVariantMap{{"press", false}, {"usage", usage}, {"delay", 20}}}}};
+        };
+        {
+            Backend b(fakeSessions(board), dir.filePath("state.json"));
+            b.setOfflineDir(offline);
+            QTRY_VERIFY(QFile::exists(offline + "/tac75he-v2-last-known.json"));
+            QTRY_VERIFY(b.ready());
+            QVERIFY(b.saveMacro(-1, record("ab", 0x04)));
+            QTRY_VERIFY(!b.macroBusy());
+            QVERIFY(b.saveMacro(-1, record("cd", 0x05)));
+            QTRY_VERIFY(!b.macroBusy());
+            QTRY_COMPARE(b.macros().size(), 2);
+            QVERIFY(b.deleteMacro(0));
+            QTRY_VERIFY(!b.macroBusy());
+            QTRY_COMPARE(b.macros().size(), 1);
+        }  // the last known state is written when the app closes, at the latest
+        Backend b(fakeSessions(board), dir.filePath("state.json"));
+        b.setOfflineDir(offline);
+        QTRY_VERIFY(b.connected());
+        QTest::qWait(300);
+        QVERIFY2(b.reconcile().isEmpty(), qPrintable(b.reconcile()));
+    }
+
     // All profiles to a file and back on the board, undoable like a profile restore.
     void keyboardFileRoundTrip()
     {

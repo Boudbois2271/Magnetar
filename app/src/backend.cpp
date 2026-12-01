@@ -1100,11 +1100,16 @@ bool Backend::deleteMacro(int index)
             throw akko::Error("macro " + std::to_string(index + 1) + " is no longer on the keyboard");
         auto done = kb.deleteMacro(index);
         s.macros = std::move(done.macros);
-        if (s.keymapProfile == s.macrosProfile)
-            for (const auto &k : done.keys)
+        for (const auto &k : done.keys) {
+            if (k.profile >= 0 && k.profile != s.macrosProfile) {
+                s.otherProfileKeys.push_back(k);
+                continue;
+            }
+            if (s.keymapProfile == s.macrosProfile)
                 for (auto &[id, action] : s.keymap[k.layer])
                     if (id == k.key)
                         action = k.action;
+        }
     });
     return true;
 }
@@ -2382,14 +2387,28 @@ void Backend::trackLastKnown(const Snapshot &s)
     if (!m_store || !m_lastKnown || m_lastKnownModel != s.model || !s.model || s.offline || m_capturing
         || !m_reconcile.isEmpty())
         return;
-    if (s.keymapProfile != s.profile || s.travelProfile != s.profile || s.advancedProfile != s.profile
-        || s.colorsProfile != s.profile || s.macrosProfile != s.profile)
-        return;  // not all read yet
-    if (s.profileCount != int(m_lastKnown->profiles.size()) || s.profile < 0 || s.profile >= s.profileCount)
-        return;
     const akko::Model &m = *s.model;
     akko::KeyboardData next = *m_lastKnown;
+    // Keys a macro deletion rebound on the other profiles: never read again while connected.
+    for (const auto &k : s.otherProfileKeys)
+        if (k.profile >= 0 && k.profile < int(next.profiles.size()) && k.layer >= 0 && k.layer < akko::kLayerCount)
+            for (auto &[id, action] : next.profiles[std::size_t(k.profile)].keymap[std::size_t(k.layer)])
+                if (id == k.key)
+                    action = k.action;
+    const bool whole = s.keymapProfile == s.profile && s.travelProfile == s.profile
+        && s.advancedProfile == s.profile && s.colorsProfile == s.profile && s.macrosProfile == s.profile
+        && s.profileCount == int(next.profiles.size()) && s.profile >= 0 && s.profile < s.profileCount;
+    if (!whole) {  // not all read yet: only the other profiles' keys are taken
+        if (next != *m_lastKnown) {
+            m_lastKnown = std::move(next);
+            m_lastKnownSave.start();
+        }
+        return;
+    }
     next.profiles[std::size_t(s.profile)] = profileOf(s, m);
+    if (m.macrosShared)  // one set of macros for every profile: a change on one is on all
+        for (auto &p : next.profiles)
+            p.macros = next.profiles[std::size_t(s.profile)].macros;
     if (m.profileNames())
         for (std::size_t p = 0; p < next.profiles.size() && p < s.profileNames.size(); ++p)
             next.profiles[p].name = s.profileNames[p];

@@ -307,6 +307,7 @@ void DeviceWorker::loop()
                 s.colorRedo.clear();
             onState_(s);
             s.colorsWritten.clear();  // the backend has them now
+            s.otherProfileKeys.clear();
         } catch (const std::exception &e) {
             // A failed batch is dropped: the user sees the error and the real state on retry,
             // keymap and travel included.

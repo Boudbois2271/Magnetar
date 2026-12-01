@@ -317,8 +317,11 @@ std::vector<Macro> MemoryBoard::writeMacros(std::span<const Macro> macros)
     stored.clear();
     for (const auto &m : macros)
         stored.push_back(normalizedMacro(m));
+    if (model_.macrosShared)
+        for (auto &p : data_.profiles)
+            p.macros = stored;  // self-assignment for the active one: harmless
     ++revision_;
-    return stored;
+    return active().macros;
 }
 
 Board::MacroDeletion MemoryBoard::deleteMacro(int index)
@@ -328,21 +331,27 @@ Board::MacroDeletion MemoryBoard::deleteMacro(int index)
         throw Error("no such macro: " + std::to_string(index + 1));
     MacroDeletion out;
     const int layers = std::min(model_.layerCount(), kLayerCount);
+    // The active profile, then (macros shared by every profile) the others.
     auto rebind = [&](bool removed) {
-        for (int l = 0; l < layers; ++l)
-            for (auto &[key, action] : layerOf(l)) {
-                const auto b = macroBinding(action);
-                if (!b || (removed ? b->index != index : b->index <= index))
-                    continue;
-                Action next = kUnbound;
-                if (!removed) {
-                    auto lowered = *b;
-                    --lowered.index;
-                    next = macroAction(lowered);
+        for (int q = 0; q < int(data_.profiles.size()); ++q) {
+            const bool on = q == data_.active;
+            if (!on && !model_.macrosShared)
+                continue;
+            for (int l = 0; l < layers; ++l)
+                for (auto &[key, action] : data_.profiles[std::size_t(q)].keymap[std::size_t(l)]) {
+                    const auto b = macroBinding(action);
+                    if (!b || (removed ? b->index != index : b->index <= index))
+                        continue;
+                    Action next = kUnbound;
+                    if (!removed) {
+                        auto lowered = *b;
+                        --lowered.index;
+                        next = macroAction(lowered);
+                    }
+                    action = next;
+                    out.keys.push_back({l, key, next, on ? -1 : q});
                 }
-                action = next;
-                out.keys.push_back({l, key, next});
-            }
+        }
     };
     rebind(true);
     macros.erase(macros.begin() + index);

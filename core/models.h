@@ -72,6 +72,7 @@ struct Model {
     bool calibration = false;
     bool layerReset = false;
     bool macros = false;
+    bool macrosShared = false;  // one set of macros for every profile (v1), not one per profile
     // Filled from third-party docs, not checked on the board yet (akko-protocol-3151.md).
     bool provisional = false;
 

@@ -2361,6 +2361,43 @@ private slots:
         QCOMPARE(int(board.profile), 1);
     }
 
+    // The v1's macros are one set for every profile: the offline copy keeps them so, and a
+    // deletion rebinds the keys of every profile, each change naming its profile.
+    void memoryBoardSharesV1Macros()
+    {
+        FakeKeyboard board;
+        FakeTransport t;
+        t.respond = std::ref(board);
+        ByTechBoard real(t);
+        KeyboardData d = readKeyboard(real);
+        d.profiles.resize(4, d.profiles[0]);
+        const Model &v1 = *findModel(kModelTac75heV1);
+        QVERIFY(v1.macrosShared);
+        const Macro a{"Ma", {{true, 10, 0x04, kMacroKey}, {false, 10, 0x04, kMacroKey}}};
+        const Macro b{"Mb", {{true, 10, 0x05, kMacroKey}, {false, 10, 0x05, kMacroKey}}};
+        for (auto &p : d.profiles)
+            p.macros = {a};
+        for (auto &[id, action] : d.profiles[2].keymap[0])
+            if (id == 0x62)
+                action = macroAction({1, MacroLoop::WhileHeld, 0});
+        d.active = 0;
+        MemoryBoard kb(v1, d);
+        kb.writeMacros(std::vector<Macro>{a, b});
+        for (const auto &p : kb.data().profiles)
+            QCOMPARE(p.macros.size(), std::size_t(2));
+
+        const auto gone = kb.deleteMacro(0);
+        QCOMPARE(gone.macros.size(), std::size_t(1));
+        for (const auto &p : kb.data().profiles)
+            QCOMPARE(p.macros.size(), std::size_t(1));
+        const auto moved = std::find_if(gone.keys.begin(), gone.keys.end(), [](const auto &k) { return k.key == 0x62; });
+        QVERIFY(moved != gone.keys.end());
+        QCOMPARE(moved->profile, 2);
+        QCOMPARE(moved->action, macroAction({0, MacroLoop::WhileHeld, 0}));
+        kb.setProfile(2);
+        QCOMPARE(kb.readKey(0, 0x62), macroAction({0, MacroLoop::WhileHeld, 0}));
+    }
+
     // The app's offline copy: edits land on the active profile only, the checks are the board's,
     // and what needs the hardware is refused.
     void memoryBoardEditsLikeTheBoard()

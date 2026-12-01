@@ -110,6 +110,7 @@ Model tac75heV1()
     m.calibration = true;
     m.layerReset = true;  // writes back the tables read on our board
     m.macros = true;
+    m.macrosShared = true;  // 0b/8b carry no profile
     m.provisional = true;
     m.open = [](Transport &t) -> std::unique_ptr<Board> { return std::make_unique<RongYuanBoard>(t); };
     m.factory = &RongYuanBoard::factoryAction;

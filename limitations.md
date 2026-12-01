@@ -489,9 +489,15 @@ backend sends").
   macro). Names live in Magnetar's state folder (`tac75he-v1-macro-names.txt`), per slot and steps:
   lost with that file, not seen by the vendor app, and dropped for a slot whose steps changed
   elsewhere. A macro read without a name shows its step count until it is named and saved. Saving
-  an empty macro and deleting it was checked on the board with `core/` (2026-12-01, ~2 s and ~4 s);
-  not yet in the app. Board results still open: saving and deleting take very long; once, deleting
-  a macro brought the "keyboard state differs from last known" dialog. While a v1 macro has no name,
+  an empty macro and deleting it was checked on the board with `core/` (2026-12-01, ~2 s and ~4 s
+  before the timing work; 0.30 s and 0.76 s after); not yet in the app. The macros are one set for
+  every profile (`Model::macrosShared`): a deletion renumbers the bindings on every profile,
+  switching to each with `04` and back (the board blinks), as writing a profile that isn't active
+  was never tried. The "differs from last known" dialog seen once after a delete came from the
+  last known state taking a macro change on the active profile only; fixed (it now takes the
+  macros and the other profiles' rebound keys on every profile; regression test). A deletion that
+  fails partway leaves the other profiles' keys it already rebound out of the last known state, so
+  the next connect would ask once. While a v1 macro has no name,
   macro saves on the app's offline copy (`MemoryBoard`) and restores that change macros are
   refused (`macrosProblem` wants names); saving on the board works.
 - Write timing is unmeasured: 30 ms after a write, 250 ms after one that commits (`07`, `03`,

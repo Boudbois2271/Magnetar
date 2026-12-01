@@ -1031,6 +1031,41 @@ private slots:
         QVERIFY_THROWS_EXCEPTION(Error, r.kb.deleteMacro(1));
     }
 
+    // The 16 macros are shared by every profile: a deletion rebinds the other profiles' keys too,
+    // then the board is back on the profile it was on.
+    void deleteMacroRebindsEveryProfile()
+    {
+        Rig r;
+        QVERIFY(findModel(kModelTac75heV1)->macrosShared);
+        Macro hi;
+        hi.steps = {{true, 10, 0x0b, kMacroKey}, {false, 10, 0x0b, kMacroKey}};
+        auto macros = r.kb.readMacros();
+        macros.push_back(hi);
+        r.kb.writeMacros(macros);
+        r.kb.setProfile(2);
+        r.kb.setKey(0, id("D"), macroAction({1, MacroLoop::WhileHeld, 0}));
+        r.kb.setProfile(3);
+        r.kb.setKey(0, id("F"), macroAction({0, MacroLoop::WhileHeld, 0}));
+        r.kb.setProfile(1);
+
+        const auto d = r.kb.deleteMacro(0);
+        QCOMPARE(r.fake.profile, 1);
+        QCOMPARE(r.kb.profile(), 1);
+        std::map<int, std::vector<Board::MacroDeletion::KeyChange>> by;
+        for (const auto &k : d.keys)
+            by[k.profile].push_back(k);
+        QCOMPARE(by[2].size(), std::size_t(1));
+        QCOMPARE(by[2][0].key, id("D"));
+        QCOMPARE(by[2][0].action, macroAction({0, MacroLoop::WhileHeld, 0}));  // followed its macro down
+        QCOMPARE(by[3].size(), std::size_t(1));
+        QCOMPARE(by[3][0].action, kUnbound);  // its macro is gone
+        QVERIFY(by[0].empty());
+        r.kb.setProfile(2);
+        QCOMPARE(r.kb.readKey(0, id("D")), macroAction({0, MacroLoop::WhileHeld, 0}));
+        r.kb.setProfile(3);
+        QCOMPARE(r.kb.readKey(0, id("F")), kUnbound);
+    }
+
     void emptyMacroKeepsItsSlot()
     {
         Rig r;

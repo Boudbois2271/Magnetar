@@ -1088,29 +1088,32 @@ RongYuanBoard::MacroDeletion RongYuanBoard::deleteMacro(int index)
     const auto macros = readMacros();
     if (index < 0 || index >= int(macros.size()))
         throw Error("no such macro: " + std::to_string(index + 1));
-    std::array<std::vector<std::pair<std::uint16_t, Action>>, 2> layers{readLayer(0), readLayer(1)};
+    using Layers = std::array<std::vector<std::pair<std::uint16_t, Action>>, 2>;
+    const Layers layers{readLayer(0), readLayer(1)};
     // Transparent Fn keys follow their Default key: rebinding that one is enough.
-    const auto fn = readConfigs(kFnStore, activeProfile());
+    const int active = activeProfile();
+    const auto fn = readConfigs(kFnStore, active);
 
     MacroDeletion out;
-    auto rebind = [&](bool removed) {
+    // Keys bound to the removed macro are unbound, keys bound to a later one follow it down.
+    auto rebind = [&](int profile, const Layers &on, const decltype(fn) &fnOn, bool removed, bool lowered) {
         for (int l = 0; l < 2; ++l)
-            for (const auto &[key, action] : layers[std::size_t(l)]) {
+            for (const auto &[key, action] : on[std::size_t(l)]) {
                 const auto b = macroBinding(action);
-                if (!b || (removed ? b->index != index : b->index <= index))
+                if (!b || b->index < index || (b->index == index ? !removed : !lowered))
                     continue;
-                if (l == 1 && fn[std::size_t(indexOf(key))] == Config{})
+                if (l == 1 && fnOn[std::size_t(indexOf(key))] == Config{})
                     continue;
                 Action next = kUnbound;
-                if (!removed) {
-                    auto lowered = *b;
-                    --lowered.index;
-                    next = macroAction(lowered);
+                if (b->index != index) {
+                    auto down = *b;
+                    --down.index;
+                    next = macroAction(down);
                 }
-                out.keys.push_back({l, key, setKey(l, key, next)});
+                out.keys.push_back({l, key, setKey(l, key, next), profile});
             }
     };
-    rebind(true);
+    rebind(-1, layers, fn, true, false);
     // Slots index.. move down one with their repeat counts; the last one used is emptied.
     const int used = int(macros.size());
     for (int s = index; s < used; ++s) {
@@ -1127,7 +1130,26 @@ RongYuanBoard::MacroDeletion RongYuanBoard::deleteMacro(int index)
     for (std::size_t i = 0; i < out.macros.size(); ++i)
         out.macros[i].name = expected[i].name;
     storeNames(out.macros);
-    rebind(false);
+    rebind(-1, layers, fn, false, true);
+    // The macros are the same on every profile: so are the slots the other profiles' keys play.
+    // Their tables are reached by switching to them (04), as the connect read does, then back.
+    try {
+        for (int q = 0; q < ry::kProfileCount; ++q) {
+            if (q == active)
+                continue;
+            setProfile(q);
+            const Layers on{readLayer(0), readLayer(1)};
+            rebind(q, on, readConfigs(kFnStore, q), true, true);
+        }
+    } catch (...) {
+        try {
+            setProfile(active);
+        } catch (const std::exception &) {
+        }
+        throw;
+    }
+    if (activeProfile() != active)
+        setProfile(active);
     return out;
 }
 

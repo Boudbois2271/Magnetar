@@ -124,6 +124,10 @@ struct Snapshot {
     // The read-back of every colour write since the last state the worker sent, with the profile
     // it was written to: the app's saved copy takes these in (Backend::applyState).
     std::vector<std::pair<int, akko::KeyColor>> colorsWritten;
+    // Keys a macro deletion rebound on profiles other than the active one (macros shared by every
+    // profile, Model::macrosShared): the backend puts them in the last known state. Cleared like
+    // colorsWritten once the backend has them.
+    std::vector<akko::Board::MacroDeletion::KeyChange> otherProfileKeys;
 
     int macrosProfile = -1;           // same, for the macros below (they are per profile)
     std::vector<akko::Macro> macros;  // in blob order

@@ -163,6 +163,8 @@ public:
             int layer;
             std::uint16_t key;
             Action action;
+            int profile = -1;  // -1: the active profile; another one on a board whose macros
+                               // are shared by every profile (Model::macrosShared)
         };
         std::vector<KeyChange> keys;
     };

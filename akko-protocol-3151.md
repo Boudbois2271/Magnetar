@@ -221,6 +221,11 @@ brightness, ← → direction, `\` colour, Home PgUp PgDn End → effects (`0d 0
 - `GET_MACRO` steps 512 bytes per index (documented firmware bug, v407): slot n is index n/2, pages
   `(n % 2) × 4` to `+3`. DECODED in part: index 0 page 0 = our macro 0, index 2 page 0 = erased.
 - Our macro 0 (DECODED): repeat 5, a b c Space typed with 30 ms delays.
+- One set of 16 macros for every profile (`8b`/`0b` carry no profile; DECODED from the frames,
+  unlike the v2's per-profile macros). Keys on every profile play the same slots, so a deletion
+  that moves slots down must renumber every profile's bindings: Magnetar switches to each profile
+  (`04`), rebinds, and switches back. On our board (2026-12-01, nothing bound): saving an empty
+  macro 0.30 s, deleting it with the three other profiles checked 0.76 s.
 - What Magnetar writes (its own convention, the firmware has no "in use" flag): a macro with no
   steps = repeat 1 (or the slot's count) and the end marker; a removed macro = repeat 0 and the end
   marker. Read back, a slot is in use when not erased and its repeat or steps are not 0.
