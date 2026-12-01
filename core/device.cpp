@@ -172,7 +172,14 @@ const FoundBoard *chooseBoard(std::span<const FoundBoard> boards, std::string_vi
         for (const FoundBoard &b : boards)
             if (b.model->id == wanted || b.identity == wanted)
                 return &b;
-    return boards.empty() ? nullptr : &boards.front();
+    // Automatic: the model that comes first in the registry (the v2 before the v1), whatever
+    // order the boards were found in; among boards of one model, the first found.
+    const auto all = models();
+    const FoundBoard *best = nullptr;
+    for (const FoundBoard &b : boards)
+        if (!best || b.model - all.data() < best->model - all.data())
+            best = &b;
+    return best;
 }
 
 FoundBoard findBoard(std::string_view wanted, const std::string &sysRoot)

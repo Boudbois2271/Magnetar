@@ -34,7 +34,8 @@ struct FoundBoard {
 std::vector<FoundBoard> findBoards(const std::string &sysRoot = "/sys/class/hidraw");
 
 // The board to talk to: the one `wanted` names (a model id or an identity) if it is plugged
-// in, else the first one (automatic). nullptr when there is none.
+// in, else automatic: the model first in the registry (v2 before v1), then the first found of
+// it. nullptr when there is none.
 const FoundBoard *chooseBoard(std::span<const FoundBoard> boards, std::string_view wanted = {});
 
 // chooseBoard(findBoards(sysRoot), wanted), or Error("keyboard not found (is it plugged in?)").

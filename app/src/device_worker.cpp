@@ -20,7 +20,7 @@ private:
     akko::Connection connection_;
 };
 
-// akko::chooseBoard falls back to the first board plugged in when the wanted one isn't there: a
+// akko::chooseBoard falls back to Automatic (the v2 first) when the wanted one isn't there: a
 // session on another board than the one picked is refused, as if no keyboard were plugged in.
 SessionFactory onlyWanted(SessionFactory open)
 {

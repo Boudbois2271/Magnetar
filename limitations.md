@@ -116,7 +116,8 @@ reflected in `akko-protocol.md`.
   wrap the second button to its own line only as far as needed, small gap between buttons, rows
   not spread far apart.
 - Keyboard to use: the last choice is remembered (correct). On Automatic with both boards plugged
-  in, the v2 must win over the v1; unchecked. More models later get a priority list.
+  in, the v2 wins over the v1 (`chooseBoard` picks by registry order, unit-tested; `magctl boards`
+  selects the v2 with both plugged in); not checked in the app on the board yet.
 - Pages: Keys (tabs Action, Travel, Advanced), Lighting (with per-key colours and the Visualiser
   effect), Macros, Settings (with Calibration, Backup and Device). Mural (workbench for app-streamed
   effects) has no sidebar entry: its code and tests stay, it comes back while a new effect is worked on. Sidebar
@@ -344,7 +345,8 @@ reflected in `akko-protocol.md`.
 - App, several keyboards (not checked on a board): the choice
   is a model id, so two boards of the same model plugged in at once can't be told apart (the
   first is used; `chooseBoard` also takes an identity, the app doesn't offer it). Automatic picks
-  the first in registry order when a session opens and doesn't switch while connected.
+  the model first in the registry (the v2) when a session opens, whatever the discovery order, and
+  doesn't switch while connected.
 - App on the v1: its events (report 05 on its consumer node, interface 1) map effect, brightness
   and profile directly, the rest to a read; the values (brightness 0–4, effect = LED mode,
   0-based profile) are assumed from the codec, not seen. That node also carries keystrokes,

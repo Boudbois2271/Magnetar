@@ -2121,7 +2121,7 @@ private slots:
         const std::vector<FoundBoard> boards{{v2, "/dev/hidraw7", "/dev/hidraw6", "usb-a-1"},
                                              {v1, "/dev/hidraw2", "/dev/hidraw1", "usb-a-2"},
                                              {v1, "/dev/hidraw9", "", "usb-a-3"}};
-        QCOMPARE(chooseBoard(boards), &boards[0]);                // automatic: the first
+        QCOMPARE(chooseBoard(boards), &boards[0]);                // automatic: the v2
         QCOMPARE(chooseBoard(boards, ""), &boards[0]);
         QCOMPARE(chooseBoard(boards, "tac75he-v1"), &boards[1]);  // by model: its first board
         QCOMPARE(chooseBoard(boards, "usb-a-3"), &boards[2]);     // by identity
@@ -2129,6 +2129,18 @@ private slots:
         QCOMPARE(chooseBoard(std::span(boards).subspan(1), "tac75he-v2"), &boards[1]);
         QCOMPARE(chooseBoard({}, "tac75he-v2"), nullptr);
         QCOMPARE(chooseBoard({}), nullptr);
+
+        // Automatic prefers the v2 whatever the discovery order; a named choice is kept.
+        const std::vector<FoundBoard> v1First{{v1, "/dev/hidraw2", "/dev/hidraw1", "usb-b-1"},
+                                              {v2, "/dev/hidraw7", "/dev/hidraw6", "usb-b-2"},
+                                              {v1, "/dev/hidraw9", "", "usb-b-3"}};
+        QCOMPARE(chooseBoard(v1First), &v1First[1]);
+        QCOMPARE(chooseBoard(v1First, "tac75he-v9"), &v1First[1]);
+        QCOMPARE(chooseBoard(v1First, kModelTac75heV1), &v1First[0]);
+        QCOMPARE(chooseBoard(v1First, "usb-b-3"), &v1First[2]);
+        QCOMPARE(chooseBoard(std::span(v1First).first(1)), &v1First[0]);  // only the v1
+        const std::vector<FoundBoard> twoV1{{v1, "/dev/hidraw2", "", "usb-c-2"}, {v1, "/dev/hidraw4", "", "usb-c-1"}};
+        QCOMPARE(chooseBoard(twoV1), &twoV1[0]);  // one model: the first found
 
         QTemporaryDir dir;
         addHidraw(dir.path(), "hidraw0", kAkkoUevent, kKeyboardRdesc);
