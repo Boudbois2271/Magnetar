@@ -4465,13 +4465,12 @@ private slots:
         QVERIFY(!f.value("mural").toBool());
         QVERIFY(f.value("visualiser").toBool());
         QCOMPARE(f.value("visualiserBands").toInt(), 16);
-        QVERIFY(!f.value("layerReset").toBool());
-        QCOMPARE(f.value("advancedTypes").toList(), QVariantList({"toggle", "modTap", "dks", "socd"}));
-        QCOMPARE(f.value("actionKinds").toList(), QVariantList({"key", "mouse", "consumer", "macro"}));
+        QVERIFY(f.value("layerReset").toBool());  // RongYuanBoard writes the factory tables back
+        QCOMPARE(f.value("advancedTypes").toList(), QVariantList({"dks", "socd"}));
+        QCOMPARE(f.value("actionKinds").toList(), QVariantList({"key", "mouse", "consumer", "macro", "lighting", "layer"}));
         QCOMPARE(f.value("baseSettings").toList(), QVariantList({"pollingRate"}));
         const auto sent = [&] { std::lock_guard lock(board.mutex); return board.written.size(); }();
         QVERIFY(!b.renameProfile(1, "Work"));
-        QVERIFY(!b.resetLayer(0));
         QVERIFY(!b.setKeyAction(2, 0x29, "00 00 00 04"));  // no Fn1 layer
         QVERIFY(!b.setPollingRate(333));
         b.setEffect(26);  // no such effect
@@ -4660,7 +4659,7 @@ private slots:
         QVERIFY(!w.item("renameProfile")->isVisible());
         QCOMPARE(w.item("profilePicker")->property("model").toList().size(), 3);  // the fake says 3
         QCOMPARE(w.item("layerSwitch")->property("model").toList().size(), 2);
-        QVERIFY(!w.item("resetLayer")->isVisible());
+        QVERIFY(w.item("resetLayer")->isVisible());
         QVERIFY(w.item("keysTab_1")->isVisible());
 
         w.show("lightingPage");
