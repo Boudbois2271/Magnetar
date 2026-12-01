@@ -72,7 +72,7 @@ public:
     // 04 xx, then 84 xx read back; returns the board's value. Throws before sending anything for a
     // value out of range (0-1, polling-rate codes 0-6), and after writing if the read-back differs.
     // A polling-rate change restarts the keyboard right after the read-back.
-    std::uint8_t setBaseSetting(BaseSetting setting, std::uint8_t value) override;
+    int setBaseSetting(BaseSetting setting, int value) override;
 
     // Keymap of the active profile. Layer 0 Default, 1 Fn, 2 Fn1.
     // readLayer: 10 × 83 LL, 9 keys per packet, in keyReadOrder(), like the vendor app.

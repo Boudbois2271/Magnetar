@@ -395,25 +395,12 @@ std::string runSettings(Board &kb, const Command &cmd)
             throw Error(model.name + " has no " + std::to_string(cmd.number) + " Hz polling rate (choose from " +
                         joinRates(rates) + ")");
         }
-        const std::uint8_t want =
-            static_cast<std::uint8_t>(s == BaseSetting::PollingRate ? kb.model().pollingRateCode(cmd.number) : cmd.number);
-        const std::uint8_t now = s == BaseSetting::WinKeyLock          ? b.winKeyLock
-                                 : s == BaseSetting::ComboOptimization ? b.comboOptimization
-                                 : s == BaseSetting::AdaptiveCalibration ? b.adaptiveCalibration
-                                                                         : b.pollingRate;
-        if (want != now) {
+        const int want = s == BaseSetting::PollingRate ? kb.model().pollingRateCode(cmd.number) : cmd.number;
+        if (want != baseValue(b, s)) {
             // The read-back of the one setting stands for the others: after a polling-rate change
             // the keyboard re-enumerates and can't be read again in this session.
-            const std::uint8_t back = kb.setBaseSetting(s, want);
-            switch (s) {
-            case BaseSetting::WinKeyLock: b.winKeyLock = back; break;
-            case BaseSetting::ComboOptimization: b.comboOptimization = back; break;
-            case BaseSetting::AdaptiveCalibration: b.adaptiveCalibration = back; break;
-            case BaseSetting::PollingRate:
-                b.pollingRate = back;
-                restarting = true;
-                break;
-            }
+            setBaseValue(b, s, kb.setBaseSetting(s, want));
+            restarting = s == BaseSetting::PollingRate;
         }
     }
     const auto flag = [](bool on) { return on ? "true" : "false"; };

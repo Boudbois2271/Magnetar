@@ -62,6 +62,9 @@ struct Model {
     int customEffect = -1;            // the effect that shows per-key colours, -1 = none
     std::vector<int> pollingRates;    // Hz, index = BaseFunctions::pollingRate code
     std::vector<BaseSetting> baseSettings;
+    int maxDebounce = 0;        // ms (BaseSetting::Debounce)
+    int maxRtStability = 0;     // BaseSetting::RtStability levels above off
+    int rtStabilityStepMs = 0;  // what one level adds
     std::vector<ActionKind> actionKinds;      // what a key can be set to
     std::vector<AdvancedType> advancedTypes;  // empty = no advanced keys
     bool travel = false;                      // per-key actuation, rapid trigger, dead zones
@@ -88,6 +91,7 @@ struct Model {
     int pollingRateHz(int code) const;         // 0 for an unknown code
     int pollingRateCode(int hz) const;         // -1 for a rate the board doesn't have
     bool has(BaseSetting s) const;
+    int baseSettingMax(BaseSetting s) const;  // the largest value setBaseSetting takes (min 0)
     bool has(ActionKind k) const;
     bool has(AdvancedType t) const;
     Action factoryAction(int layer, std::uint16_t key) const;  // factory, or akko::factoryAction

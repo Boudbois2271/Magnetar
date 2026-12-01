@@ -12,6 +12,11 @@ namespace akko {
 
 namespace {
 
+bool unknown(const KeyboardData &d, BaseSetting s)
+{
+    return std::find(d.unknownSettings.begin(), d.unknownSettings.end(), s) != d.unknownSettings.end();
+}
+
 // A profile as compared: advanced keys by key, macros as the board stores them.
 ProfileData comparable(ProfileData p)
 {
@@ -31,12 +36,9 @@ bool sameKeyboard(const KeyboardData &a, const KeyboardData &b, const Model &mod
     for (std::size_t p = 0; p < a.profiles.size(); ++p)
         if (comparable(a.profiles[p]) != comparable(b.profiles[p]))
             return false;
-    if (model.has(BaseSetting::PollingRate) && a.base.pollingRate != b.base.pollingRate)
-        return false;
-    if (model.has(BaseSetting::ComboOptimization) && a.base.comboOptimization != b.base.comboOptimization)
-        return false;
-    if (model.has(BaseSetting::AdaptiveCalibration) && a.base.adaptiveCalibration != b.base.adaptiveCalibration)
-        return false;
+    for (BaseSetting s : model.baseSettings)  // the Win key lock is per profile: in the profiles
+        if (s != BaseSetting::WinKeyLock && !unknown(a, s) && !unknown(b, s) && baseValue(a.base, s) != baseValue(b.base, s))
+            return false;
     return true;
 }
 
@@ -98,11 +100,19 @@ KeyboardPlan planKeyboard(const KeyboardData &want, const KeyboardData &now, con
             throw Error("profile " + std::to_string(p + 1) + ": " + e.what());
         }
     }
-    if (model.has(BaseSetting::ComboOptimization) && want.base.comboOptimization != now.base.comboOptimization)
-        plan.settings.push_back({BaseSetting::ComboOptimization, want.base.comboOptimization});
-    if (model.has(BaseSetting::AdaptiveCalibration) && want.base.adaptiveCalibration != now.base.adaptiveCalibration)
-        plan.settings.push_back({BaseSetting::AdaptiveCalibration, want.base.adaptiveCalibration});
-    if (model.has(BaseSetting::PollingRate) && want.base.pollingRate != now.base.pollingRate) {
+    // In the model's order, the Win key lock (in the profiles) and the polling rate (last) aside.
+    for (BaseSetting s : model.baseSettings) {
+        if (s == BaseSetting::WinKeyLock || s == BaseSetting::PollingRate || unknown(want, s))
+            continue;
+        const int value = baseValue(want.base, s);
+        if (value == baseValue(now.base, s))
+            continue;
+        if (value < 0 || value > model.baseSettingMax(s))
+            throw Error("setting value out of range: " + std::to_string(value));
+        plan.settings.push_back({s, value});
+    }
+    if (model.has(BaseSetting::PollingRate) && !unknown(want, BaseSetting::PollingRate)
+        && want.base.pollingRate != now.base.pollingRate) {
         if (model.pollingRateHz(want.base.pollingRate) == 0)
             throw Error("no such polling rate code: " + std::to_string(want.base.pollingRate));
         plan.settings.push_back({BaseSetting::PollingRate, want.base.pollingRate});

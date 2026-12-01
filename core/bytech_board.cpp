@@ -138,6 +138,7 @@ std::uint8_t baseSub(BaseSetting s)
     case BaseSetting::PollingRate: return 0x17;
     case BaseSetting::ComboOptimization: return 0x18;
     case BaseSetting::AdaptiveCalibration: return 0x19;
+    default: break;
     }
     throw Error("unknown base setting");
 }
@@ -165,13 +166,14 @@ BaseFunctions ByTechBoard::baseFunctions()
     return b;
 }
 
-std::uint8_t ByTechBoard::setBaseSetting(BaseSetting setting, std::uint8_t value)
+int ByTechBoard::setBaseSetting(BaseSetting setting, int value)
 {
+    if (!model().has(setting))
+        throw Error(model().name + " has no such setting");
     const auto sub = baseSub(setting);
-    const int max = setting == BaseSetting::PollingRate ? int(std::size(kPollingRates)) - 1 : 1;
-    if (value > max)
+    if (value < 0 || value > model().baseSettingMax(setting))
         throw Error("value " + std::to_string(value) + " out of range for " + commandName(0x04, sub));
-    const std::uint8_t p[] = {value};
+    const std::uint8_t p[] = {static_cast<std::uint8_t>(value)};
     transact(0x04, sub, p);
     const std::uint8_t back = transact(0x84, sub)[kPayloadOffset];
     if (back != value)

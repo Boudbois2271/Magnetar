@@ -148,6 +148,20 @@ bool Model::has(BaseSetting s) const
     return std::find(baseSettings.begin(), baseSettings.end(), s) != baseSettings.end();
 }
 
+int Model::baseSettingMax(BaseSetting s) const
+{
+    switch (s) {
+    case BaseSetting::PollingRate: return std::max(0, int(pollingRates.size()) - 1);
+    case BaseSetting::Debounce: return maxDebounce;
+    case BaseSetting::RtStability: return maxRtStability;
+    case BaseSetting::IdleSleepBt:
+    case BaseSetting::IdleSleep24g:
+    case BaseSetting::DeepSleepBt:
+    case BaseSetting::DeepSleep24g: return 0xFFFF;
+    default: return 1;
+    }
+}
+
 bool Model::has(ActionKind k) const
 {
     return std::find(actionKinds.begin(), actionKinds.end(), k) != actionKinds.end();

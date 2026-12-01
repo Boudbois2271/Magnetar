@@ -734,15 +734,15 @@ private slots:
         ByTechBoard kb(t);
         const auto vendor = loadFrames("vendor-frames.txt");
 
-        QCOMPARE(kb.setBaseSetting(BaseSetting::WinKeyLock, 1), std::uint8_t(1));
+        QCOMPARE(kb.setBaseSetting(BaseSetting::WinKeyLock, 1), 1);
         QCOMPARE(t.written.size(), std::size_t(2));
         QCOMPARE(Bytes(t.written[0].begin() + 1, t.written[0].end()), vendor[8].frame);  // 04 15 01
         QCOMPARE(Bytes(t.written[1].begin() + 1, t.written[1].end()), vendor[9].frame);  // 84 15
 
-        QCOMPARE(kb.setBaseSetting(BaseSetting::PollingRate, 3), std::uint8_t(3));
+        QCOMPARE(kb.setBaseSetting(BaseSetting::PollingRate, 3), 3);
         QCOMPARE(Bytes(t.written[2].begin() + 1, t.written[2].end()), vendor[10].frame);  // 04 17 03
-        QCOMPARE(kb.setBaseSetting(BaseSetting::AdaptiveCalibration, 0), std::uint8_t(0));
-        QCOMPARE(kb.setBaseSetting(BaseSetting::ComboOptimization, 0), std::uint8_t(0));
+        QCOMPARE(kb.setBaseSetting(BaseSetting::AdaptiveCalibration, 0), 0);
+        QCOMPARE(kb.setBaseSetting(BaseSetting::ComboOptimization, 0), 0);
         QVERIFY((board.base == std::map<std::uint8_t, std::uint8_t>{{0x15, 1}, {0x17, 3}, {0x18, 0}, {0x19, 0}}));
     }
 
@@ -754,6 +754,45 @@ private slots:
         QVERIFY_THROWS_EXCEPTION(Error, kb.setBaseSetting(BaseSetting::WinKeyLock, 2));
         QVERIFY_THROWS_EXCEPTION(Error, kb.setBaseSetting(BaseSetting::PollingRate, 7));
         QVERIFY(t.written.empty());
+    }
+
+    // The v1's debounce, options and sleep times: the v2 lacks them, refused before anything is sent.
+    void v2RefusesTheSettingsItLacks()
+    {
+        FakeTransport t;
+        t.respond = FakeKeyboard{};
+        ByTechBoard kb(t);
+        MemoryBoard memory(kb.model(), readKeyboard(kb));
+        t.written.clear();
+        for (BaseSetting s : {BaseSetting::Debounce, BaseSetting::WasdSwap, BaseSetting::AntiMistouch,
+                              BaseSetting::RtStability, BaseSetting::IdleSleepBt, BaseSetting::IdleSleep24g,
+                              BaseSetting::DeepSleepBt, BaseSetting::DeepSleep24g}) {
+            QVERIFY(!kb.model().has(s));
+            QVERIFY_THROWS_EXCEPTION(Error, kb.setBaseSetting(s, 0));
+            QVERIFY_THROWS_EXCEPTION(Error, memory.setBaseSetting(s, 0));
+        }
+        QVERIFY(t.written.empty());
+    }
+
+    // One setting's value in BaseFunctions, both ways.
+    void baseValuesRoundTrip()
+    {
+        const std::pair<BaseSetting, int> values[] = {
+            {BaseSetting::WinKeyLock, 1},    {BaseSetting::PollingRate, 3},   {BaseSetting::ComboOptimization, 0},
+            {BaseSetting::AdaptiveCalibration, 0}, {BaseSetting::Debounce, 12}, {BaseSetting::WasdSwap, 1},
+            {BaseSetting::AntiMistouch, 1},  {BaseSetting::RtStability, 4},   {BaseSetting::IdleSleepBt, 60},
+            {BaseSetting::IdleSleep24g, 90}, {BaseSetting::DeepSleepBt, 600}, {BaseSetting::DeepSleep24g, 65535},
+        };
+        BaseFunctions b;
+        for (const auto &[s, v] : values)
+            setBaseValue(b, s, v);
+        for (const auto &[s, v] : values)
+            QCOMPARE(baseValue(b, s), v);
+        QCOMPARE(b.debounce, 12);
+        QCOMPARE(b.deepSleep24g, 65535);
+        QVERIFY(b.wasdSwap && b.antiMistouch && b.winKeyLock && !b.comboOptimization);
+        QCOMPARE(findModel(kModelTac75heV2)->baseSettingMax(BaseSetting::PollingRate), 6);
+        QCOMPARE(findModel(kModelTac75heV2)->baseSettingMax(BaseSetting::WinKeyLock), 1);
     }
 
     void setBaseSettingFailsWhenTheBoardKeepsTheOldValue()
@@ -2482,7 +2521,7 @@ private slots:
         l[Lighting::Brightness] = 21;
         QVERIFY_THROWS_EXCEPTION(Error, kb.setLighting(l));
         QVERIFY_THROWS_EXCEPTION(Error, kb.setProfileName(0, "Café"));
-        QCOMPARE(kb.setBaseSetting(BaseSetting::PollingRate, 2), std::uint8_t(2));
+        QCOMPARE(kb.setBaseSetting(BaseSetting::PollingRate, 2), 2);
         QCOMPARE(kb.data().base.pollingRate, std::uint8_t(2));
         QVERIFY_THROWS_EXCEPTION(Error, kb.readCalibration());
         BandsHold hold;

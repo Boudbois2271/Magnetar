@@ -393,7 +393,7 @@ BaseFunctions RongYuanBoard::baseFunctions()
     return b;
 }
 
-std::uint8_t RongYuanBoard::setBaseSetting(BaseSetting setting, std::uint8_t value)
+int RongYuanBoard::setBaseSetting(BaseSetting setting, int value)
 {
     if (setting != BaseSetting::PollingRate)
         throw Error(model().name + " has no such setting");
@@ -401,7 +401,7 @@ std::uint8_t RongYuanBoard::setBaseSetting(BaseSetting setting, std::uint8_t val
     if (hz == 0)
         throw Error("value " + std::to_string(value) + " out of range for command 03");
     send(ry::setPollingRate(hz), true);
-    const std::uint8_t back = baseFunctions().pollingRate;
+    const int back = baseFunctions().pollingRate;
     if (back != value)
         throw Error("the keyboard kept " + std::to_string(back) + " after command 03");
     return back;

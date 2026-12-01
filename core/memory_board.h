@@ -33,7 +33,7 @@ public:
     std::uint16_t firmwareVersion() override { return 0; }
 
     BaseFunctions baseFunctions() override;
-    std::uint8_t setBaseSetting(BaseSetting setting, std::uint8_t value) override;  // no restart
+    int setBaseSetting(BaseSetting setting, int value) override;  // no restart
 
     std::vector<std::pair<std::uint16_t, Action>> readLayer(int layer) override;
     Action readKey(int layer, std::uint16_t key) override;

@@ -623,7 +623,7 @@ private slots:
         QCOMPARE(r.kb.firmwareVersion(), std::uint16_t(0x0502));
         QCOMPARE(QString::fromStdString(formatFirmware(r.kb.firmwareVersion())), QString("v5.02"));
         QCOMPARE(r.kb.baseFunctions().pollingRate, std::uint8_t(0));  // 8000 Hz, as read
-        QCOMPARE(r.kb.setBaseSetting(BaseSetting::PollingRate, 3), std::uint8_t(3));
+        QCOMPARE(r.kb.setBaseSetting(BaseSetting::PollingRate, 3), 3);
         QCOMPARE_FRAME(r.fake.writes[0], "03 00 03 00 00 00 00 f9");
         QCOMPARE(r.kb.model().pollingRateHz(r.kb.baseFunctions().pollingRate), 1000);
         QVERIFY_THROWS_EXCEPTION(Error, r.kb.setBaseSetting(BaseSetting::PollingRate, 7));

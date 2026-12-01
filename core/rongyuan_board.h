@@ -92,7 +92,7 @@ public:
 
     // Polling rate only (83 / 03): code = index into Model::pollingRates (8000 … 125 Hz).
     BaseFunctions baseFunctions() override;
-    std::uint8_t setBaseSetting(BaseSetting setting, std::uint8_t value) override;
+    int setBaseSetting(BaseSetting setting, int value) override;
 
     // Default = keymatrix layer 0 (8 pages), Fn = Windows Fn table (8 pages), active profile.
     // An empty Fn entry (00 00 00 00) is transparent: the key does what it does on Default, so
